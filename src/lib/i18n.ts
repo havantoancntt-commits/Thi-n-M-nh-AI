@@ -63,10 +63,13 @@ export const NAV_LABELS: Record<ScreenId, { vi: string; en: string }> = {
   'career-wealth': { vi: 'Tài vận & Sự nghiệp', en: 'Career & Wealth' },
   relationships: { vi: 'Quan hệ & Tình duyên', en: 'Relationships' },
   council: { vi: 'Hội đồng AI', en: 'AI Council' },
+  'timing-radar': { vi: 'Nhịp 12 tháng', en: 'Timing Radar' },
   forecast: { vi: 'Dự báo tương lai', en: 'Forecasts' },
   ledger: { vi: 'Sổ cái kiểm chứng', en: 'Ledger & Accuracy' },
+  calibration: { vi: 'Hộ chiếu Hiệu chuẩn', en: 'Calibration Passport' },
   report: { vi: 'Báo cáo tổng hợp', en: 'Master Report' },
   settings: { vi: 'Cài đặt & Riêng tư', en: 'Settings' },
+  admin: { vi: 'Quản trị hệ thống', en: 'Admin Console' },
 };
 
 export const TEXT = {
@@ -74,7 +77,7 @@ export const TEXT = {
     brand: 'Thiên Mệnh AI',
     intl: 'Omni Destiny Intelligence',
     slogan: 'Thấu hiểu bản thân · Nhìn nhận quy luật · Chủ động kiến tạo tương lai.',
-    demoBadge: 'Dữ liệu DEMO minh họa',
+    guestBadge: 'Phiên tạm chưa lưu máy chủ',
     liveBadge: 'Kết nối API trực tiếp',
     noApiTitle: 'Chưa cấu hình khóa Gemini API trên máy chủ',
     noApiBody:
@@ -84,7 +87,7 @@ export const TEXT = {
     brand: 'Thiên Mệnh AI',
     intl: 'Omni Destiny Intelligence',
     slogan: 'Understand yourself · Observe patterns · Shape your future proactively.',
-    demoBadge: 'Labeled DEMO Sample',
+    guestBadge: 'Temporary local session',
     liveBadge: 'Live API Connected',
     noApiTitle: 'Gemini API key is not configured on the server',
     noApiBody:

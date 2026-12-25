@@ -130,12 +130,12 @@ function getNewMoonDay(k: number, timeZone: number): number {
   const Mpr = 306.0253 + 385.81691806 * k + 0.0107306 * T2 + 0.00001236 * T3;
   const F = 21.2964 + 390.67050646 * k - 0.0016528 * T2 - 0.00000239 * T3;
   let C1 = (0.1734 - 0.000393 * T) * Math.sin(M * dr) + 0.0021 * Math.sin(2 * dr * M);
-  C1 -= 0.4068 * Math.sin(Mpr * dr) + 0.0161 * Math.sin(dr * 2 * Mpr);
-  C1 -= 0.0004 * Math.sin(dr * 3 * Mpr);
-  C1 += 0.0104 * Math.sin(dr * 2 * F) - 0.0051 * Math.sin(dr * (M + Mpr));
-  C1 -= 0.0074 * Math.sin(dr * (M - Mpr)) + 0.0004 * Math.sin(dr * (2 * F + M));
-  C1 -= 0.0004 * Math.sin(dr * (2 * F - M)) - 0.0006 * Math.sin(dr * (2 * F + Mpr));
-  C1 += 0.0010 * Math.sin(dr * (2 * F - Mpr)) + 0.0005 * Math.sin(dr * (2 * Mpr + M));
+  C1 = C1 - 0.4068 * Math.sin(Mpr * dr) + 0.0161 * Math.sin(dr * 2 * Mpr);
+  C1 = C1 - 0.0004 * Math.sin(dr * 3 * Mpr);
+  C1 = C1 + 0.0104 * Math.sin(dr * 2 * F) - 0.0051 * Math.sin(dr * (M + Mpr));
+  C1 = C1 - 0.0074 * Math.sin(dr * (M - Mpr)) + 0.0004 * Math.sin(dr * (2 * F + M));
+  C1 = C1 - 0.0004 * Math.sin(dr * (2 * F - M)) - 0.0006 * Math.sin(dr * (2 * F + Mpr));
+  C1 = C1 + 0.0010 * Math.sin(dr * (2 * F - Mpr)) + 0.0005 * Math.sin(dr * (2 * Mpr + M));
   const deltat =
     T < -11
       ? 0.001 + 0.000839 * T + 0.0002261 * T2 - 0.00000845 * T3 - 0.000000081 * T * T3
@@ -268,12 +268,14 @@ export function convertLunarToSolar(
   if (b11 - a11 > 365) {
     const leapOff = getLeapMonthOffset(a11, timeZone);
     let leapMonth = leapOff - 2;
-    if (leapMonth < 0) leapMonth += 12;
+    if (leapMonth <= 0) leapMonth += 12;
     if (lunarLeap && lunarMonth !== leapMonth) {
-      return { day: 1, month: 1, year: lunarYear };
+      throw new Error(`Tháng ${lunarMonth} năm ${lunarYear} không phải tháng nhuận.`);
     } else if (lunarLeap || off >= leapOff) {
       off += 1;
     }
+  } else if (lunarLeap) {
+    throw new Error(`Năm ${lunarYear} không có tháng nhuận.`);
   }
   const monthStart = getNewMoonDay(k + off, timeZone);
   return jdToDate(monthStart + lunarDay - 1);

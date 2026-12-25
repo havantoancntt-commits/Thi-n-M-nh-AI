@@ -12,12 +12,17 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        injectRegister: false,
+        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'push-sw.js'],
         manifest: {
           id: '/',
           name: 'Thiên Mệnh AI – Omni Destiny Intelligence',
           short_name: 'Thiên Mệnh',
           description: 'Thấu hiểu bản thân · Nhìn nhận quy luật · Chủ động kiến tạo tương lai.',
+          lang: 'vi',
+          dir: 'ltr',
+          categories: ['lifestyle', 'education', 'productivity'],
+          prefer_related_applications: false,
           theme_color: '#060913',
           background_color: '#060913',
           display: 'standalone',
@@ -44,9 +49,38 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Nhịp 12 tháng',
+              short_name: 'Nhịp năm',
+              description: 'Mở Radar nhịp thời gian 12 tháng và lịch tiết khí.',
+              url: '/?screen=timing-radar',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Hộ chiếu Hiệu chuẩn',
+              short_name: 'Hiệu chuẩn',
+              description: 'Kiểm tra độ chính xác xác suất Brier Score cá nhân.',
+              url: '/?screen=calibration',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Sổ cái kiểm chứng',
+              short_name: 'Sổ cái',
+              description: 'Theo dõi các dự báo đã khóa SHA-256.',
+              url: '/?screen=ledger',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
         },
         workbox: {
+          importScripts: ['/push-sw.js'],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
+          globIgnores: ['**/assets/aistudio/**'],
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
+          navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
@@ -78,8 +112,8 @@ export default defineConfig(() => {
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) return;
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
@@ -93,7 +127,7 @@ export default defineConfig(() => {
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

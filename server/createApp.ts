@@ -1,0 +1,1018 @@
+/**
+ * Shared Express API factory for Thiên Mệnh AI – Omni Destiny Intelligence.
+ * Reused by both AI Studio / Node entry (`server.ts`) and Vercel Serverless (`api/index.ts`).
+ */
+
+import express, { type Request, type Response, type NextFunction } from 'express';
+import fs from 'fs';
+import path from 'path';
+import zlib from 'zlib';
+import { z } from 'zod';
+import {
+  IS_SERVERLESS,
+  createAdminBroadcast,
+  createLockedPrediction,
+  createUser,
+  deleteUserData,
+  dismissNotification,
+  escapeCsvCell,
+  exportUserData,
+  getAdminAuditLogs,
+  getAdminOverview,
+  getUserByToken,
+  getUserNotificationPrefs,
+  getUserNotifications,
+  getUserPushSubscriptions,
+  getUserWorkspace,
+  isSystemAdmin,
+  listAdminUsers,
+  loginOrCreateGoogleUser,
+  loginUser,
+  logoutToken,
+  markAllNotificationsRead,
+  markNotificationRead,
+  recordVisitEvent,
+  removeExpiredPushSubscription,
+  removePushSubscription,
+  saveBehavior,
+  saveBigFive,
+  saveCouncilSession,
+  saveUserNotificationPrefs,
+  setAdminUserStatus,
+  syncUserSmartNotifications,
+  updateUserConsent,
+  upsertBirthProfile,
+  upsertPushSubscription,
+  verifyPredictionOutcome,
+} from './db';
+import { getVapidPublicInfo, sendWebPushMessage } from './pushService';
+import { isWithinQuietHours } from '../src/lib/notifications/smartEngine';
+import { COUNCIL_MODEL, isGeminiConfigured, runLiveGeminiCouncil } from './geminiCouncil';
+import type { ScreenId, UserAccount } from '../src/lib/types';
+
+// Sliding-window in-memory rate limiter (bounded cleanup to avoid unbounded growth)
+const rateBuckets = new Map<string, number[]>();
+function rateLimit(maxHits: number, windowMs: number) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const key = `${req.ip || 'unknown'}:${req.path}`;
+    const now = Date.now();
+    const hits = (rateBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
+    if (hits.length >= maxHits) {
+      res.status(429).json({
+        error: 'RATE_LIMITED',
+        message: 'Quá nhiều yêu cầu trong thời gian ngắn. Vui lòng thử lại sau ít phút.',
+      });
+      return;
+    }
+    hits.push(now);
+    rateBuckets.set(key, hits);
+    if (rateBuckets.size > 2000) {
+      for (const [bucketKey, timestamps] of rateBuckets.entries()) {
+        if (timestamps.length === 0 || now - timestamps[timestamps.length - 1] > windowMs) {
+          rateBuckets.delete(bucketKey);
+        }
+      }
+    }
+    next();
+  };
+}
+
+interface AuthedRequest extends Request {
+  authUser?: UserAccount;
+  authToken?: string;
+}
+
+function extractBearer(req: Request): string | undefined {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) return undefined;
+  return header.slice(7).trim();
+}
+
+function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+  const token = extractBearer(req);
+  const user = getUserByToken(token);
+  if (!user) {
+    res.status(401).json({
+      error: 'UNAUTHORIZED',
+      message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.',
+    });
+    return;
+  }
+  req.authUser = user;
+  req.authToken = token;
+  next();
+}
+
+function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (!req.authUser || !isSystemAdmin(req.authUser)) {
+    res.status(403).json({
+      error: 'FORBIDDEN_ADMIN_ONLY',
+      message: 'Khu vực này chỉ dành riêng cho tài khoản Quản trị hệ thống đã xác thực.',
+    });
+    return;
+  }
+  next();
+}
+
+function readFirebaseConfig(): { apiKey?: string; projectId?: string; oAuthClientId?: string } | null {
+  const envApiKey = process.env.FIREBASE_API_KEY?.trim() || process.env.VITE_FIREBASE_API_KEY?.trim();
+  const envProjectId = process.env.FIREBASE_PROJECT_ID?.trim() || process.env.VITE_FIREBASE_PROJECT_ID?.trim();
+  const envOAuthClientId =
+    process.env.FIREBASE_OAUTH_CLIENT_ID?.trim() || process.env.VITE_FIREBASE_OAUTH_CLIENT_ID?.trim();
+
+  if (envApiKey && envOAuthClientId) {
+    return { apiKey: envApiKey, projectId: envProjectId, oAuthClientId: envOAuthClientId };
+  }
+
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (!fs.existsSync(cfgPath)) return null;
+    return JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as {
+      apiKey?: string;
+      projectId?: string;
+      oAuthClientId?: string;
+    };
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Validation schemas ----------
+const registerSchema = z.object({
+  email: z.string().email().max(160),
+  password: z.string().min(8).max(128),
+  fullName: z.string().min(2).max(120),
+  consentAccepted: z.literal(true),
+});
+
+const loginSchema = z.object({
+  email: z.string().email().max(160),
+  password: z.string().min(1).max(128),
+});
+
+const googleAuthSchema = z.object({
+  idToken: z.string().min(20).max(4096),
+});
+
+const birthProfileSchema = z.object({
+  label: z.string().min(1).max(80).default('Hồ sơ chính'),
+  fullName: z.string().min(1).max(120),
+  inputType: z.enum(['solar', 'lunar']),
+  year: z.number().int().min(1900).max(2100),
+  month: z.number().int().min(1).max(12),
+  day: z.number().int().min(1).max(31),
+  hour: z.number().int().min(0).max(23),
+  minute: z.number().int().min(0).max(59),
+  isLunarLeapMonth: z.boolean().optional(),
+  timeCertainty: z.enum(['exact', 'approximate', 'unknown']),
+  genderConvention: z.enum(['male', 'female']),
+  birthPlace: z.string().min(1).max(160),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  timezoneOffsetHours: z.number().min(-12).max(14),
+  timezoneIana: z.string().min(1).max(80),
+  currentGoals: z.array(z.string().max(200)).max(10),
+});
+
+const bigFiveSchema = z.object({
+  openness: z.number().min(0).max(100),
+  conscientiousness: z.number().min(0).max(100),
+  extraversion: z.number().min(0).max(100),
+  agreeableness: z.number().min(0).max(100),
+  neuroticism: z.number().min(0).max(100),
+  itemCount: z.number().int().min(5).max(120),
+});
+
+const behaviorSchema = z.object({
+  decisionStyle: z.enum(['analytical', 'intuitive', 'balanced', 'cautious']),
+  financialHabit: z.enum(['conservative', 'balanced', 'growth', 'opportunistic']),
+  disciplineScore: z.number().int().min(1).max(10),
+  resilienceScore: z.number().int().min(1).max(10),
+  primarySkills: z.array(z.string().max(80)).max(15),
+  socialBoundaryStyle: z.enum(['open', 'selective', 'structured']),
+});
+
+const scenarioSchema = z.object({
+  label: z.enum(['OPTIMISTIC', 'BASELINE', 'ADVERSE']),
+  title: z.string().min(1).max(120),
+  description: z.string().min(1).max(500),
+  probabilityShare: z.number().min(0).max(100),
+  triggers: z.array(z.string().max(160)).max(6),
+});
+
+const predictionSchema = z.object({
+  predictionCategory: z.enum(['career', 'finance', 'learning', 'habit', 'relationship', 'project', 'other']),
+  targetEvent: z.string().min(8).max(400),
+  successDefinition: z.string().min(5).max(400),
+  predictionProbability: z.number().min(0.01).max(0.99),
+  baselineProbability: z.number().min(0.01).max(0.99).default(0.5),
+  forecastHorizonDays: z.number().int().min(1).max(1825),
+  targetDueDate: z.string().min(8).max(32),
+  evidenceSnapshot: z.string().min(3).max(800),
+  assumptions: z.array(z.string().max(240)).max(10),
+  uncertaintyFactors: z.array(z.string().max(240)).max(10),
+  verificationMethod: z.string().min(3).max(240),
+  scenarios: z
+    .array(scenarioSchema)
+    .length(3)
+    .refine(
+      (arr) => {
+        const sum = arr.reduce((a, b) => a + b.probabilityShare, 0);
+        return Math.abs(sum - 100) <= 1;
+      },
+      { message: 'Tổng tỷ trọng 3 kịch bản phải bằng 100%.' }
+    ),
+});
+
+const verifyOutcomeSchema = z.object({
+  status: z.enum(['SUCCEEDED', 'FAILED', 'INSUFFICIENT_DATA']),
+  observedResult: z.string().min(3).max(600),
+  verificationMethod: z.string().min(2).max(200),
+  verifierNote: z.string().max(500).default(''),
+});
+
+const councilSchema = z.object({
+  question: z.string().min(8).max(800),
+  domain: z.string().min(2).max(120),
+  language: z.enum(['vi', 'en']).default('vi'),
+  contextSnapshot: z.record(z.string(), z.unknown()).default({}),
+});
+
+const consentSchema = z.object({
+  storeBirthData: z.boolean(),
+  storeAssessmentData: z.boolean(),
+  personalIntelligenceMemory: z.boolean(),
+  aiCouncilProcessing: z.boolean(),
+});
+
+const visitTelemetrySchema = z.object({
+  sessionId: z.string().min(6).max(128),
+  screen: z.string().min(1).max(40),
+  device: z.enum(['mobile', 'desktop', 'tablet']).default('desktop'),
+  lang: z.enum(['vi', 'en']).default('vi'),
+  referrerHost: z.string().max(120).optional().nullable(),
+});
+
+const notificationPrefsSchema = z.object({
+  pushEnabled: z.boolean(),
+  predictionDue: z.boolean(),
+  solarTerm: z.boolean(),
+  calibrationCheck: z.boolean(),
+  profileNudge: z.boolean(),
+  adminAnnouncements: z.boolean(),
+  quietHoursEnabled: z.boolean(),
+  quietStartHour: z.number().int().min(0).max(23),
+  quietEndHour: z.number().int().min(0).max(23),
+  preferredHour: z.number().int().min(0).max(23),
+  maxDailyAlerts: z.number().int().min(1).max(5),
+});
+
+const pushSubscriptionSchema = z.object({
+  endpoint: z.string().url().max(2048),
+  expirationTime: z.number().nullable().optional(),
+  keys: z.object({
+    p256dh: z.string().min(16).max(256),
+    auth: z.string().min(8).max(128),
+  }),
+});
+
+const adminUserStatusSchema = z.object({
+  status: z.enum(['active', 'suspended']),
+});
+
+const ALLOWED_SCREENS = new Set<ScreenId>([
+  'landing',
+  'auth',
+  'dashboard',
+  'profile',
+  'birth-input',
+  'birth-chart',
+  'synthesis',
+  'tu-vi',
+  'bat-tu',
+  'kinh-dich',
+  'numerology',
+  'astrology',
+  'psychology',
+  'career-wealth',
+  'relationships',
+  'council',
+  'timing-radar',
+  'forecast',
+  'ledger',
+  'calibration',
+  'report',
+  'settings',
+  'admin',
+]);
+
+const adminBroadcastSchema = z.object({
+  audience: z.enum(['all', 'pending_predictions', 'missing_birth', 'push_only', 'single']),
+  targetUserId: z.string().max(120).optional(),
+  titleVi: z.string().min(3).max(120),
+  bodyVi: z.string().min(5).max(500),
+  titleEn: z.string().max(120).optional(),
+  bodyEn: z.string().max(500).optional(),
+  targetScreen: z.string().default('dashboard'),
+  priority: z.enum(['high', 'normal', 'low']).default('normal'),
+});
+
+export function createApiApp() {
+  const app = express();
+
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '512kb' }));
+
+  // Security headers (never set X-Frame-Options because AI Studio preview runs inside an iframe)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  // Lightweight built-in gzip compression for API JSON payloads
+  app.use((req, res, next) => {
+    const accept = req.headers['accept-encoding'] || '';
+    if (!accept.includes('gzip') || req.method === 'HEAD') {
+      next();
+      return;
+    }
+    const origJson = res.json.bind(res);
+    res.json = (body: unknown) => {
+      const raw = Buffer.from(JSON.stringify(body));
+      if (raw.length < 1024 || res.headersSent) {
+        return origJson(body);
+      }
+      zlib.gzip(raw, (err, compressed) => {
+        if (err || res.headersSent) {
+          origJson(body);
+          return;
+        }
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Content-Length', String(compressed.length));
+        res.end(compressed);
+      });
+      return res;
+    };
+    next();
+  });
+
+  // ---------- Public Health & Status ----------
+  app.get('/api/status', (_req, res) => {
+    const fb = readFirebaseConfig();
+    res.json({
+      geminiConfigured: isGeminiConfigured(),
+      googleAuthEnabled: Boolean(fb?.apiKey && fb?.oAuthClientId),
+      webPushConfigured: true,
+      storageMode: IS_SERVERLESS ? 'SERVERLESS_TMP_STORE' : 'SERVER_JSON_STORE',
+      schemaExportAvailable: fs.existsSync(path.resolve(process.cwd(), 'database/supabase_schema.sql')),
+      authMode: 'SESSION_BEARER_MEMORY',
+      version: '1.2.0',
+      modelName: COUNCIL_MODEL,
+    });
+  });
+
+  app.get('/api/schema/supabase', (_req, res) => {
+    const schemaPath = path.resolve(process.cwd(), 'database/supabase_schema.sql');
+    if (!fs.existsSync(schemaPath)) {
+      res.status(404).json({ error: 'NOT_FOUND', message: 'Schema file missing.' });
+      return;
+    }
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send(fs.readFileSync(schemaPath, 'utf-8'));
+  });
+
+  // ---------- Authentication ----------
+  app.post('/api/auth/register', rateLimit(15, 60_000), (req, res) => {
+    const parsed = registerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'VALIDATION_ERROR',
+        message: 'Vui lòng điền đủ thông tin (mật khẩu ≥ 8 ký tự) và đồng ý Chính sách bảo vệ dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP).',
+      });
+      return;
+    }
+    try {
+      const result = createUser(
+        parsed.data.email,
+        parsed.data.password,
+        parsed.data.fullName,
+        parsed.data.consentAccepted
+      );
+      res.status(201).json(result);
+    } catch (e) {
+      const code = (e as Error).message;
+      if (code === 'RESERVED_ADMIN_EMAIL') {
+        res.status(403).json({
+          error: 'RESERVED_ADMIN_EMAIL',
+          message: 'Email quản trị hệ thống chỉ cho phép đăng nhập qua Google (Gmail) đã xác thực.',
+        });
+        return;
+      }
+      if (code === 'EMAIL_EXISTS') {
+        res.status(409).json({ error: 'EMAIL_EXISTS', message: 'Email này đã được đăng ký.' });
+        return;
+      }
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: 'Không thể tạo tài khoản.' });
+    }
+  });
+
+  app.post('/api/auth/login', rateLimit(20, 60_000), (req, res) => {
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Email hoặc mật khẩu không hợp lệ.' });
+      return;
+    }
+    try {
+      const result = loginUser(parsed.data.email, parsed.data.password);
+      if (!result) {
+        res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'Email hoặc mật khẩu không chính xác.' });
+        return;
+      }
+      res.json(result);
+    } catch (e) {
+      if ((e as Error).message === 'ACCOUNT_SUSPENDED') {
+        res.status(403).json({
+          error: 'ACCOUNT_SUSPENDED',
+          message: 'Tài khoản này đang tạm bị khóa bởi Quản trị hệ thống.',
+        });
+        return;
+      }
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: 'Không thể đăng nhập.' });
+    }
+  });
+
+  app.post('/api/auth/google', rateLimit(20, 60_000), async (req, res) => {
+    const fb = readFirebaseConfig();
+    if (!fb?.apiKey || !fb?.oAuthClientId) {
+      res.status(503).json({
+        error: 'GOOGLE_AUTH_NOT_CONFIGURED',
+        message: 'Đăng nhập Google chưa được cấu hình trên máy chủ.',
+      });
+      return;
+    }
+
+    const parsed = googleAuthSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'VALIDATION_ERROR',
+        message: 'Mã xác thực Google không hợp lệ.',
+      });
+      return;
+    }
+
+    try {
+      const verifyRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fb.apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: parsed.data.idToken }),
+        }
+      );
+
+      if (!verifyRes.ok) {
+        res.status(401).json({
+          error: 'INVALID_GOOGLE_TOKEN',
+          message: 'Phiên xác thực Google không hợp lệ hoặc đã hết hạn.',
+        });
+        return;
+      }
+
+      const data = (await verifyRes.json()) as {
+        users?: Array<{
+          localId?: string;
+          email?: string;
+          emailVerified?: boolean;
+          displayName?: string;
+          photoUrl?: string;
+          providerUserInfo?: Array<{ providerId?: string; federatedId?: string; photoUrl?: string }>;
+        }>;
+      };
+
+      const gUser = data.users?.[0];
+      const googleProvider = gUser?.providerUserInfo?.find((p) => p.providerId === 'google.com');
+
+      if (!gUser?.email || !gUser.localId || !googleProvider) {
+        res.status(401).json({
+          error: 'NOT_GOOGLE_ACCOUNT',
+          message: 'Tài khoản này chưa được xác thực trực tiếp qua Google.',
+        });
+        return;
+      }
+
+      if (!gUser.emailVerified) {
+        res.status(403).json({
+          error: 'EMAIL_NOT_VERIFIED',
+          message: 'Địa chỉ Gmail chưa được Google xác minh.',
+        });
+        return;
+      }
+
+      const result = loginOrCreateGoogleUser({
+        email: gUser.email,
+        fullName: gUser.displayName || gUser.email.split('@')[0],
+        googleSub: googleProvider.federatedId || gUser.localId,
+        avatarUrl: gUser.photoUrl || googleProvider.photoUrl,
+        emailVerified: true,
+      });
+
+      res.json(result);
+    } catch (err) {
+      if ((err as Error).message === 'ACCOUNT_SUSPENDED') {
+        res.status(403).json({
+          error: 'ACCOUNT_SUSPENDED',
+          message: 'Tài khoản này đang tạm bị khóa bởi Quản trị hệ thống.',
+        });
+        return;
+      }
+      console.error('Google token verification failed:', err);
+      res.status(502).json({
+        error: 'GOOGLE_VERIFY_FAILED',
+        message: 'Không thể xác minh phiên đăng nhập với Google lúc này. Vui lòng thử lại.',
+      });
+    }
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    logoutToken(extractBearer(req));
+    res.json({ ok: true });
+  });
+
+  app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
+    res.json({ user: req.authUser });
+  });
+
+  // ---------- Protected User Workspace ----------
+  app.get('/api/workspace', requireAuth, (req: AuthedRequest, res) => {
+    res.json(getUserWorkspace(req.authUser!.id));
+  });
+
+  app.put('/api/birth-profile', requireAuth, (req: AuthedRequest, res) => {
+    if (!req.authUser!.consent.storeBirthData) {
+      res.status(403).json({
+        error: 'CONSENT_REQUIRED',
+        message: 'Bạn cần bật đồng ý lưu dữ liệu sinh trong mục Cài đặt & Riêng tư (Nghị định 13/2023/NĐ-CP).',
+      });
+      return;
+    }
+    const parsed = birthProfileSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Dữ liệu ngày giờ sinh chưa hợp lệ.' });
+      return;
+    }
+    const saved = upsertBirthProfile(req.authUser!.id, parsed.data);
+    res.json({ birthProfile: saved });
+  });
+
+  app.put('/api/assessments/big-five', requireAuth, (req: AuthedRequest, res) => {
+    if (!req.authUser!.consent.storeAssessmentData) {
+      res.status(403).json({
+        error: 'CONSENT_REQUIRED',
+        message: 'Bạn cần bật đồng ý lưu dữ liệu khảo sát tâm lý trong mục Cài đặt & Riêng tư (Nghị định 13/2023/NĐ-CP).',
+      });
+      return;
+    }
+    const parsed = bigFiveSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Điểm khảo sát Big Five chưa hợp lệ.' });
+      return;
+    }
+    const saved = saveBigFive(req.authUser!.id, {
+      ...parsed.data,
+      completedAt: new Date().toISOString(),
+    });
+    res.json({ bigFive: saved });
+  });
+
+  app.put('/api/assessments/behavior', requireAuth, (req: AuthedRequest, res) => {
+    if (!req.authUser!.consent.storeAssessmentData) {
+      res.status(403).json({
+        error: 'CONSENT_REQUIRED',
+        message: 'Bạn cần bật đồng ý lưu dữ liệu khảo sát hành vi trong mục Cài đặt & Riêng tư (Nghị định 13/2023/NĐ-CP).',
+      });
+      return;
+    }
+    const parsed = behaviorSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Dữ liệu hành vi chưa hợp lệ.' });
+      return;
+    }
+    const saved = saveBehavior(req.authUser!.id, {
+      ...parsed.data,
+      updatedAt: new Date().toISOString(),
+    });
+    res.json({ behavior: saved });
+  });
+
+  // ---------- Immutable Prediction Ledger ----------
+  app.post('/api/predictions', requireAuth, (req: AuthedRequest, res) => {
+    const parsed = predictionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Thông tin dự báo chưa đầy đủ hoặc sai định dạng.' });
+      return;
+    }
+    const record = createLockedPrediction(req.authUser!.id, {
+      ...parsed.data,
+      modelVersion: 'ODF-Forecast-v1.0',
+      epistemicClass: 'PROBABILISTIC',
+    });
+    res.status(201).json({ prediction: record });
+  });
+
+  app.post('/api/predictions/:id/verify', requireAuth, (req: AuthedRequest, res) => {
+    const parsed = verifyOutcomeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Kết quả xác minh chưa hợp lệ.' });
+      return;
+    }
+    try {
+      const updated = verifyPredictionOutcome(req.authUser!.id, String(req.params.id), parsed.data);
+      res.json({ prediction: updated });
+    } catch (e) {
+      const msg = (e as Error).message;
+      if (msg === 'NOT_FOUND') {
+        res.status(404).json({ error: 'NOT_FOUND', message: 'Không tìm thấy dự báo này.' });
+        return;
+      }
+      if (msg === 'ALREADY_VERIFIED') {
+        res.status(409).json({ error: 'ALREADY_VERIFIED', message: 'Dự báo này đã được xác minh và không thể sửa đổi.' });
+        return;
+      }
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: 'Không thể lưu kết quả xác minh.' });
+    }
+  });
+
+  app.put('/api/predictions/:id', requireAuth, (_req, res) => {
+    res.status(403).json({
+      error: 'IMMUTABLE_LEDGER',
+      message: 'Dự báo đã khóa vào Sổ cái kiểm chứng không thể chỉnh sửa nội dung gốc.',
+    });
+  });
+
+  app.delete('/api/predictions/:id', requireAuth, (_req, res) => {
+    res.status(403).json({
+      error: 'IMMUTABLE_LEDGER',
+      message: 'Không được phép xóa dự báo (bao gồm cả dự báo sai) khỏi Sổ cái kiểm chứng.',
+    });
+  });
+
+  // ---------- Live Gemini Multi-Agent Council ----------
+  app.post('/api/council/analyze', requireAuth, rateLimit(8, 60_000), async (req: AuthedRequest, res) => {
+    if (!req.authUser!.consent.aiCouncilProcessing) {
+      res.status(403).json({
+        error: 'CONSENT_REQUIRED',
+        message: 'Bạn cần bật đồng ý gửi ngữ cảnh tới Hội đồng AI trong mục Cài đặt & Riêng tư (Nghị định 13/2023/NĐ-CP).',
+      });
+      return;
+    }
+    if (!isGeminiConfigured()) {
+      res.status(503).json({
+        error: 'GEMINI_NOT_CONFIGURED',
+        message: 'Biến môi trường GEMINI_API_KEY chưa được cấu hình trên máy chủ. Hãy thêm khóa trong cấu hình môi trường.',
+      });
+      return;
+    }
+    const parsed = councilSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Câu hỏi tối thiểu 8 ký tự.' });
+      return;
+    }
+    try {
+      const session = await runLiveGeminiCouncil({
+        userId: req.authUser!.id,
+        ...parsed.data,
+      });
+      saveCouncilSession(req.authUser!.id, session);
+      res.status(201).json({ session });
+    } catch (err) {
+      console.error('Gemini Council error:', err);
+      res.status(502).json({
+        error: 'UPSTREAM_AI_ERROR',
+        message: 'Không thể nhận phản hồi hợp lệ từ dịch vụ Gemini lúc này. Vui lòng thử lại hoặc kiểm tra GEMINI_API_KEY.',
+      });
+    }
+  });
+
+  // ---------- Privacy, Consent, Export & Delete ----------
+  app.put('/api/user/consent', requireAuth, (req: AuthedRequest, res) => {
+    const parsed = consentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Tùy chọn quyền riêng tư chưa hợp lệ.' });
+      return;
+    }
+    const updated = updateUserConsent(req.authUser!.id, parsed.data);
+    res.json({ user: updated });
+  });
+
+  app.get('/api/user/export', requireAuth, (req: AuthedRequest, res) => {
+    const payload = exportUserData(req.authUser!.id);
+    res.setHeader('Content-Disposition', 'attachment; filename="thien-menh-ai-export.json"');
+    res.json(payload);
+  });
+
+  app.delete('/api/user/account', requireAuth, (req: AuthedRequest, res) => {
+    deleteUserData(req.authUser!.id);
+    res.json({ ok: true });
+  });
+
+  // ---------- Privacy-Safe Visit Telemetry ----------
+  app.post('/api/telemetry/visit', rateLimit(120, 60_000), (req, res) => {
+    const parsed = visitTelemetrySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR' });
+      return;
+    }
+    const maybeUser = getUserByToken(extractBearer(req));
+    const safeScreen = ALLOWED_SCREENS.has(parsed.data.screen as ScreenId)
+      ? parsed.data.screen
+      : 'dashboard';
+    recordVisitEvent({
+      sessionId: parsed.data.sessionId,
+      userId: maybeUser?.id ?? null,
+      screen: safeScreen,
+      device: parsed.data.device,
+      lang: parsed.data.lang,
+      referrerHost: parsed.data.referrerHost ?? null,
+    });
+    res.status(204).end();
+  });
+
+  // ---------- Smart Notifications & Web Push ----------
+  app.get('/api/notifications', requireAuth, (req: AuthedRequest, res) => {
+    const notifications = getUserNotifications(req.authUser!.id);
+    const preferences = getUserNotificationPrefs(req.authUser!.id);
+    const pushSubscribed = getUserPushSubscriptions(req.authUser!.id).length > 0;
+    res.json({
+      notifications,
+      unreadCount: notifications.filter((n) => !n.readAt).length,
+      preferences,
+      pushSubscribed,
+    });
+  });
+
+  app.post('/api/notifications/sync', requireAuth, rateLimit(20, 60_000), async (req: AuthedRequest, res) => {
+    const { created, notifications } = syncUserSmartNotifications(req.authUser!.id);
+    const prefs = getUserNotificationPrefs(req.authUser!.id);
+    const subs = getUserPushSubscriptions(req.authUser!.id);
+
+    const clientHourRaw = Number(req.body?.localHour);
+    const localHour = Number.isFinite(clientHourRaw) ? clientHourRaw : new Date().getHours();
+    const canPushNow = prefs.pushEnabled && subs.length > 0 && !isWithinQuietHours(localHour, prefs);
+
+    let pushAttempted = 0;
+    let pushDelivered = 0;
+    if (canPushNow && created.length > 0) {
+      const topAlert = created[0];
+      const isEn = req.authUser!.preferredLanguage === 'en';
+      for (const sub of subs) {
+        pushAttempted += 1;
+        const result = await sendWebPushMessage(sub, {
+          title: isEn ? topAlert.titleEn : topAlert.titleVi,
+          body: isEn ? topAlert.bodyEn : topAlert.bodyVi,
+          tag: topAlert.dedupeKey,
+          targetScreen: topAlert.targetScreen,
+        });
+        if (result.ok) pushDelivered += 1;
+        if (result.expired) removeExpiredPushSubscription(sub.endpoint);
+      }
+    }
+
+    res.json({
+      createdCount: created.length,
+      pushAttempted,
+      pushDelivered,
+      notifications,
+      unreadCount: notifications.filter((n) => !n.readAt).length,
+    });
+  });
+
+  app.post('/api/notifications/:id/read', requireAuth, (req: AuthedRequest, res) => {
+    const item = markNotificationRead(req.authUser!.id, String(req.params.id));
+    if (!item) {
+      res.status(404).json({ error: 'NOT_FOUND', message: 'Không tìm thấy thông báo.' });
+      return;
+    }
+    res.json({ notification: item });
+  });
+
+  app.post('/api/notifications/read-all', requireAuth, (req: AuthedRequest, res) => {
+    const count = markAllNotificationsRead(req.authUser!.id);
+    res.json({ updated: count });
+  });
+
+  app.delete('/api/notifications/:id', requireAuth, (req: AuthedRequest, res) => {
+    const ok = dismissNotification(req.authUser!.id, String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: 'NOT_FOUND', message: 'Không tìm thấy thông báo.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/notifications/preferences', requireAuth, (req: AuthedRequest, res) => {
+    res.json({ preferences: getUserNotificationPrefs(req.authUser!.id) });
+  });
+
+  app.put('/api/notifications/preferences', requireAuth, (req: AuthedRequest, res) => {
+    const parsed = notificationPrefsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Cài đặt thông báo không hợp lệ.' });
+      return;
+    }
+    const saved = saveUserNotificationPrefs(req.authUser!.id, parsed.data);
+    res.json({ preferences: saved });
+  });
+
+  app.get('/api/push/public-key', (_req, res) => {
+    res.json(getVapidPublicInfo());
+  });
+
+  app.post('/api/push/subscribe', requireAuth, rateLimit(15, 60_000), (req: AuthedRequest, res) => {
+    const parsed = pushSubscriptionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Đăng ký thông báo đẩy không hợp lệ.' });
+      return;
+    }
+    try {
+      upsertPushSubscription(
+        req.authUser!.id,
+        parsed.data,
+        String(req.headers['user-agent'] || '')
+      );
+      res.status(201).json({ ok: true });
+    } catch (e) {
+      if ((e as Error).message === 'INVALID_PUSH_ENDPOINT') {
+        res.status(400).json({ error: 'INVALID_ENDPOINT', message: 'Endpoint thông báo đẩy không an toàn.' });
+        return;
+      }
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: 'Không thể đăng ký thông báo đẩy.' });
+    }
+  });
+
+  app.delete('/api/push/unsubscribe', requireAuth, (req: AuthedRequest, res) => {
+    const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint : undefined;
+    removePushSubscription(req.authUser!.id, endpoint);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/push/test', requireAuth, rateLimit(6, 60_000), async (req: AuthedRequest, res) => {
+    const subs = getUserPushSubscriptions(req.authUser!.id);
+    if (subs.length === 0) {
+      res.status(400).json({
+        error: 'NO_PUSH_SUBSCRIPTION',
+        message: 'Thiết bị này chưa bật quyền thông báo đẩy.',
+      });
+      return;
+    }
+    let delivered = 0;
+    let lastError: string | undefined;
+    for (const sub of subs) {
+      const result = await sendWebPushMessage(sub, {
+        title: 'Thiên Mệnh AI · Thử nghiệm thành công',
+        body: 'Thông báo đẩy thông minh cá nhân hóa đã sẵn sàng hoạt động trên thiết bị này.',
+        tag: 'tm-push-test',
+        targetScreen: 'dashboard',
+      });
+      if (result.ok) delivered += 1;
+      else {
+        lastError = result.error;
+        if (result.expired) removeExpiredPushSubscription(sub.endpoint);
+      }
+    }
+    res.json({ delivered, total: subs.length, lastError });
+  });
+
+  // ---------- System Administration (Strictly prof.toan@gmail.com) ----------
+  app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
+    const vapid = getVapidPublicInfo();
+    res.json(getAdminOverview(vapid.mode, isGeminiConfigured()));
+  });
+
+  app.get('/api/admin/users', requireAuth, requireAdmin, (req, res) => {
+    const search = typeof req.query.q === 'string' ? req.query.q : '';
+    const filter = typeof req.query.filter === 'string' ? req.query.filter : 'all';
+    res.json({ users: listAdminUsers(search, filter) });
+  });
+
+  app.patch('/api/admin/users/:id/status', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    const parsed = adminUserStatusSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Trạng thái không hợp lệ.' });
+      return;
+    }
+    try {
+      const updated = setAdminUserStatus(req.authUser!.id, String(req.params.id), parsed.data.status);
+      if (!updated) {
+        res.status(404).json({ error: 'NOT_FOUND', message: 'Không tìm thấy người dùng.' });
+        return;
+      }
+      res.json({ user: updated });
+    } catch (e) {
+      if ((e as Error).message === 'CANNOT_SUSPEND_ADMIN') {
+        res.status(403).json({
+          error: 'CANNOT_SUSPEND_ADMIN',
+          message: 'Không thể tạm khóa tài khoản Quản trị hệ thống gốc.',
+        });
+        return;
+      }
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: 'Không thể cập nhật trạng thái tài khoản.' });
+    }
+  });
+
+  app.get('/api/admin/audit', requireAuth, requireAdmin, (req, res) => {
+    const limit = Number(req.query.limit || 100);
+    res.json({ logs: getAdminAuditLogs(Number.isFinite(limit) ? limit : 100) });
+  });
+
+  app.get('/api/admin/export-csv', requireAuth, requireAdmin, (_req, res) => {
+    const rows = listAdminUsers('', 'all');
+    const header = [
+      'email',
+      'fullName',
+      'role',
+      'status',
+      'authProvider',
+      'emailVerified',
+      'hasBirthProfile',
+      'predictionCount',
+      'verifiedCount',
+      'councilCount',
+      'pushSubscribed',
+      'visitCount',
+      'createdAt',
+      'lastActiveAt',
+    ];
+    const lines = [
+      header.map(escapeCsvCell).join(','),
+      ...rows.map((r) =>
+        [
+          r.email,
+          r.fullName,
+          r.role,
+          r.status,
+          r.authProvider,
+          r.emailVerified,
+          r.hasBirthProfile,
+          r.predictionCount,
+          r.verifiedCount,
+          r.councilCount,
+          r.pushSubscribed,
+          r.visitCount,
+          r.createdAt,
+          r.lastActiveAt ?? '',
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      ),
+    ];
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="thien-menh-users-report.csv"');
+    res.send('\uFEFF' + lines.join('\r\n'));
+  });
+
+  app.post('/api/admin/notifications/send', requireAuth, requireAdmin, rateLimit(20, 60_000), async (req: AuthedRequest, res) => {
+    const parsed = adminBroadcastSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Nội dung thông báo chưa đầy đủ.' });
+      return;
+    }
+    const safeScreen = ALLOWED_SCREENS.has(parsed.data.targetScreen as ScreenId)
+      ? (parsed.data.targetScreen as ScreenId)
+      : 'dashboard';
+
+    const { count, pushTargets } = createAdminBroadcast({
+      adminId: req.authUser!.id,
+      audience: parsed.data.audience,
+      targetUserId: parsed.data.targetUserId,
+      titleVi: parsed.data.titleVi,
+      bodyVi: parsed.data.bodyVi,
+      titleEn: parsed.data.titleEn,
+      bodyEn: parsed.data.bodyEn,
+      targetScreen: safeScreen,
+      priority: parsed.data.priority,
+    });
+
+    let pushDelivered = 0;
+    for (const target of pushTargets) {
+      const result = await sendWebPushMessage(target.subscription, {
+        title: target.title,
+        body: target.body,
+        tag: target.tag,
+        targetScreen: target.targetScreen,
+      });
+      if (result.ok) pushDelivered += 1;
+      if (result.expired) removeExpiredPushSubscription(target.subscription.endpoint);
+    }
+
+    res.status(201).json({
+      inAppSent: count,
+      pushTargets: pushTargets.length,
+      pushDelivered,
+    });
+  });
+
+  return app;
+}

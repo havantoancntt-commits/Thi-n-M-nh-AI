@@ -128,10 +128,13 @@ export async function runLiveGeminiCouncil(params: {
     `5. FORECASTING (probabilistic scenario framing, uncertainty - PROBABILISTIC; NEVER invent arbitrary percentages without empirical basis)`,
     `6. CRITICAL_THINKING (detects Barnum effect, confirmation bias, missing evidence, contradictions)`,
     `7. SUPREME_SYNTHESIS (integrates clearly separating VERIFIED, PROBABILISTIC, SYMBOLIC, HYPOTHESIS, UNKNOWN)`,
-    `Ethics rules (NON-NEGOTIABLE):`,
-    `- Never predict death, lifespan, medical diagnosis, guaranteed wealth, or betrayal.`,
-    `- Never label other people as dangerous/toxic based on birth date or zodiac.`,
+    `Ethics & Legal Compliance rules (NON-NEGOTIABLE, Vietnam Decree 147/2024/NĐ-CP & Penal Code Art. 320):`,
+    `- Frame ALL Eastern/Western metaphysics strictly as cultural reflection and philosophical symbolism — never superstition ("mê tín dị đoan").`,
+    `- Never predict death, lifespan, severe illness, disaster, guaranteed wealth, or betrayal.`,
+    `- Never recommend rituals, talismans, "giải hạn", "cúng sao", "bùa ngải", or paid fortune-fixing.`,
+    `- Never label other people as dangerous/toxic/tiểu nhân based on birth date or zodiac.`,
     `- Never advise stopping medical treatment, taking debt, gambling, or divorcing based on astrology/metaphysics.`,
+    `- Never use fear-mongering language or claim certainty over fate.`,
     `- Never reveal hidden chain-of-thought; only provide auditable arguments, assumptions, sources, and limitations.`,
     `- If context data is insufficient to answer a specific factual claim, explicitly set status to INSUFFICIENT_DATA.`,
   ].join('\n');
@@ -173,6 +176,18 @@ export async function runLiveGeminiCouncil(params: {
     throw new Error('INVALID_JSON_FROM_GEMINI');
   }
 
+  if (!Array.isArray(parsed.agents) || parsed.agents.length !== 7 || !parsed.synthesis) {
+    throw new Error('INVALID_COUNCIL_STRUCTURE');
+  }
+
+  // Enforce epistemic honesty on symbolic traditions regardless of model drift
+  const sanitizedAgents = parsed.agents.map((ag) => {
+    if (ag.agentId === 'EASTERN_METAPHYSICS' || ag.agentId === 'WESTERN_ASTROLOGY') {
+      return { ...ag, epistemicClass: 'SYMBOLIC' as const };
+    }
+    return ag;
+  });
+
   return {
     sessionId: `CS-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
     userId: params.userId,
@@ -182,5 +197,6 @@ export async function runLiveGeminiCouncil(params: {
     modelVersion: COUNCIL_MODEL,
     createdAt: new Date().toISOString(),
     ...parsed,
+    agents: sanitizedAgents,
   };
 }

@@ -91,7 +91,7 @@ export function calculateNumerology(profile: BirthProfile, referenceYear = new D
   const lifePath = reduceNumerology(dRed + mRed + yRed, true);
   const birthdayNumber = reduceNumerology(solar.day, true);
 
-  const letters = stripVietnamese(profile.fullName || 'AN');
+  const letters = stripVietnamese(profile.fullName || '');
   let totalExpr = 0;
   let totalVowel = 0;
   let totalConsonant = 0;
@@ -101,9 +101,9 @@ export function calculateNumerology(profile: BirthProfile, referenceYear = new D
     if (VOWELS.has(ch)) totalVowel += val;
     else totalConsonant += val;
   }
-  const expressionNumber = reduceNumerology(totalExpr, true);
-  const soulUrgeNumber = reduceNumerology(totalVowel, true);
-  const personalityNumber = reduceNumerology(totalConsonant, true);
+  const expressionNumber = letters ? reduceNumerology(totalExpr, true) : 0;
+  const soulUrgeNumber = letters ? reduceNumerology(totalVowel, true) : 0;
+  const personalityNumber = letters ? reduceNumerology(totalConsonant, true) : 0;
   const personalYear = reduceNumerology(sumDigits(solar.day) + sumDigits(solar.month) + sumDigits(referenceYear), false);
 
   const dateDigits = `${solar.day}${solar.month}${solar.year}`.split('').map(Number).filter((x) => x > 0);

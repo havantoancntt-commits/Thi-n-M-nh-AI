@@ -8,17 +8,43 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { calculateBatTu } from '../src/lib/calculations/battu';
+import { calculateNatalChart } from '../src/lib/calculations/astrology';
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  buildPersonalizedNotifications,
+  isValidPushEndpointUrl,
+} from '../src/lib/notifications/smartEngine';
 import type {
+  AdminOverviewStats,
+  AdminUserRow,
   AuditLogEntry,
   BehaviorProfile,
   BigFiveScores,
   BirthProfile,
   CouncilSession,
+  Language,
+  NotificationItem,
+  NotificationPreferences,
+  NotificationPriority,
   PredictionOutcomeRecord,
   PredictionRecord,
+  PushSubscriptionPayload,
+  ScreenId,
   UserAccount,
   UserConsent,
 } from '../src/lib/types';
+
+export const SYSTEM_ADMIN_EMAIL = 'prof.toan@gmail.com';
+
+export function isSystemAdmin(user: UserAccount | null | undefined): boolean {
+  if (!user) return false;
+  return (
+    user.role === 'admin' &&
+    user.email.trim().toLowerCase() === SYSTEM_ADMIN_EMAIL &&
+    Boolean(user.emailVerified)
+  );
+}
 
 interface StoredUser extends UserAccount {
   passwordHash: string;
@@ -32,6 +58,26 @@ interface StoredSession {
   expiresAt: string;
 }
 
+interface StoredVisitEvent {
+  id: string;
+  sessionHash: string;
+  userId: string | null;
+  screen: string;
+  device: 'mobile' | 'desktop' | 'tablet';
+  lang: Language;
+  referrerHost: string | null;
+  timestamp: string;
+}
+
+interface StoredPushSubscription {
+  id: string;
+  userId: string;
+  subscription: PushSubscriptionPayload;
+  userAgent: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 interface DatabaseState {
   users: StoredUser[];
   sessions: StoredSession[];
@@ -41,9 +87,18 @@ interface DatabaseState {
   predictions: PredictionRecord[];
   councilSessions: CouncilSession[];
   auditLogs: AuditLogEntry[];
+  visitEvents: StoredVisitEvent[];
+  notifications: NotificationItem[];
+  notificationPrefs: Record<string, NotificationPreferences>;
+  pushSubscriptions: StoredPushSubscription[];
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+export const IS_SERVERLESS = Boolean(
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+);
+const DATA_DIR = IS_SERVERLESS
+  ? path.join('/tmp', 'thien-menh-data')
+  : path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'thien_menh_store.json');
 
 function ensureEmptyState(): DatabaseState {
@@ -56,6 +111,10 @@ function ensureEmptyState(): DatabaseState {
     predictions: [],
     councilSessions: [],
     auditLogs: [],
+    visitEvents: [],
+    notifications: [],
+    notificationPrefs: {},
+    pushSubscriptions: [],
   };
 }
 
@@ -70,10 +129,18 @@ function loadState(): DatabaseState {
     if (fs.existsSync(DB_FILE)) {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       const parsed = JSON.parse(raw) as Partial<DatabaseState>;
-      stateCache = {
+      const loaded: DatabaseState = {
         ...ensureEmptyState(),
         ...parsed,
       };
+      // Enforce strict admin ownership rule on load
+      for (const u of loaded.users) {
+        const isAllowedAdmin =
+          u.email.trim().toLowerCase() === SYSTEM_ADMIN_EMAIL && Boolean(u.emailVerified);
+        u.role = isAllowedAdmin ? 'admin' : 'user';
+        if (!u.status) u.status = 'active';
+      }
+      stateCache = loaded;
       return stateCache;
     }
   } catch (err) {
@@ -100,6 +167,7 @@ export function hashPassword(password: string): string {
 }
 
 export function verifyPassword(password: string, stored: string): boolean {
+  if (!stored || !stored.includes(':')) return false;
   const [salt, keyHex] = stored.split(':');
   if (!salt || !keyHex) return false;
   const derived = crypto.scryptSync(password, salt, 64);
@@ -175,9 +243,17 @@ export function logAudit(
   }
 }
 
-export function createUser(email: string, password: string, fullName: string): { user: UserAccount; token: string } {
+export function createUser(
+  email: string,
+  password: string,
+  fullName: string,
+  consentAccepted = false
+): { user: UserAccount; token: string } {
   const state = loadState();
   const normalized = email.trim().toLowerCase();
+  if (normalized === SYSTEM_ADMIN_EMAIL) {
+    throw new Error('RESERVED_ADMIN_EMAIL');
+  }
   if (state.users.some((u) => u.email === normalized)) {
     throw new Error('EMAIL_EXISTS');
   }
@@ -186,15 +262,18 @@ export function createUser(email: string, password: string, fullName: string): {
     id: crypto.randomUUID(),
     email: normalized,
     fullName: fullName.trim(),
-    role: state.users.length === 0 ? 'admin' : 'user',
+    role: 'user',
+    status: 'active',
+    authProvider: 'password',
     createdAt: now,
+    lastActiveAt: now,
     preferredLanguage: 'vi',
     passwordHash: hashPassword(password),
     consent: {
-      storeBirthData: true,
-      storeAssessmentData: true,
-      personalIntelligenceMemory: true,
-      aiCouncilProcessing: true,
+      storeBirthData: consentAccepted,
+      storeAssessmentData: consentAccepted,
+      personalIntelligenceMemory: consentAccepted,
+      aiCouncilProcessing: consentAccepted,
       updatedAt: now,
     },
   };
@@ -219,9 +298,17 @@ export function loginUser(email: string, password: string): { user: UserAccount;
   if (!found || !verifyPassword(password, found.passwordHash)) {
     return null;
   }
+  if (found.status === 'suspended') {
+    throw new Error('ACCOUNT_SUSPENDED');
+  }
   const rawToken = crypto.randomBytes(32).toString('base64url');
   const now = new Date().toISOString();
   const exp = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+  found.lastActiveAt = now;
+  found.role =
+    found.email.trim().toLowerCase() === SYSTEM_ADMIN_EMAIL && Boolean(found.emailVerified)
+      ? 'admin'
+      : 'user';
   state.sessions = state.sessions.filter((s) => new Date(s.expiresAt).getTime() > Date.now());
   state.sessions.push({
     tokenHash: hashToken(rawToken),
@@ -251,26 +338,29 @@ export function loginOrCreateGoogleUser(params: {
   );
   let isNewUser = false;
 
+  const isAdminEmail = normalized === SYSTEM_ADMIN_EMAIL && params.emailVerified;
+
   if (!found) {
     isNewUser = true;
     const storedUser: StoredUser = {
       id: crypto.randomUUID(),
       email: normalized,
       fullName: params.fullName.trim() || normalized.split('@')[0],
-      role: state.users.length === 0 ? 'admin' : 'user',
+      role: isAdminEmail ? 'admin' : 'user',
+      status: 'active',
       authProvider: 'google',
       googleSub: params.googleSub,
       avatarUrl: safeAvatar,
       emailVerified: params.emailVerified,
       createdAt: now,
+      lastActiveAt: now,
       preferredLanguage: 'vi',
-      // Unusable random sentinel hash prevents password login on Google-only accounts
       passwordHash: '',
       consent: {
-        storeBirthData: true,
-        storeAssessmentData: true,
-        personalIntelligenceMemory: true,
-        aiCouncilProcessing: true,
+        storeBirthData: false,
+        storeAssessmentData: false,
+        personalIntelligenceMemory: false,
+        aiCouncilProcessing: false,
         updatedAt: now,
       },
     };
@@ -282,12 +372,19 @@ export function loginOrCreateGoogleUser(params: {
       'USER_GOOGLE_REGISTERED',
       'user',
       storedUser.id,
-      'Khởi tạo tài khoản bằng Google (Gmail) đã xác thực.'
+      isAdminEmail
+        ? 'Khởi tạo tài khoản Quản trị hệ thống qua Google (Gmail) xác thực.'
+        : 'Khởi tạo tài khoản bằng Google (Gmail) đã xác thực.'
     );
   } else {
+    if (found.status === 'suspended' && !isAdminEmail) {
+      throw new Error('ACCOUNT_SUSPENDED');
+    }
     found.authProvider = 'google';
     found.googleSub = params.googleSub;
     found.emailVerified = params.emailVerified || found.emailVerified;
+    found.role = isAdminEmail ? 'admin' : 'user';
+    found.lastActiveAt = now;
     if (safeAvatar) {
       found.avatarUrl = safeAvatar;
     }
@@ -327,7 +424,8 @@ export function getUserByToken(rawToken: string | undefined): UserAccount | null
     return null;
   }
   const user = state.users.find((u) => u.id === sess.userId);
-  return user ? toPublicUser(user) : null;
+  if (!user || user.status === 'suspended') return null;
+  return toPublicUser(user);
 }
 
 export function logoutToken(rawToken: string | undefined): void {
@@ -492,8 +590,11 @@ export function deleteUserData(userId: string): void {
   state.birthProfiles = state.birthProfiles.filter((b) => b.userId !== userId);
   delete state.bigFive[userId];
   delete state.behaviors[userId];
+  delete state.notificationPrefs[userId];
   state.predictions = state.predictions.filter((p) => p.userId !== userId);
   state.councilSessions = state.councilSessions.filter((c) => c.userId !== userId);
+  state.notifications = state.notifications.filter((n) => n.userId !== userId);
+  state.pushSubscriptions = state.pushSubscriptions.filter((s) => s.userId !== userId);
   state.auditLogs = state.auditLogs.filter((a) => a.userId !== userId);
   state.sessions = state.sessions.filter((s) => s.userId !== userId);
   state.users = state.users.filter((u) => u.id !== userId);
@@ -508,5 +609,503 @@ export function exportUserData(userId: string) {
     exportedAt: new Date().toISOString(),
     user: toPublicUser(user),
     ...getUserWorkspace(userId),
+    notifications: state.notifications.filter((n) => n.userId === userId),
+    notificationPreferences: getUserNotificationPrefs(userId),
   };
+}
+
+/* =========================================================================
+ * Privacy-Safe Visit Telemetry (Zero Raw IPs, Decree 13/2023 Compliant)
+ * ========================================================================= */
+
+export function recordVisitEvent(params: {
+  sessionId: string;
+  userId?: string | null;
+  screen: string;
+  device: 'mobile' | 'desktop' | 'tablet';
+  lang: Language;
+  referrerHost?: string | null;
+}): void {
+  const state = loadState();
+  const now = new Date().toISOString();
+  const sessionHash = crypto
+    .createHash('sha256')
+    .update(params.sessionId.slice(0, 128))
+    .digest('hex')
+    .slice(0, 16);
+
+  state.visitEvents.unshift({
+    id: crypto.randomUUID(),
+    sessionHash,
+    userId: params.userId ?? null,
+    screen: params.screen.slice(0, 40),
+    device: params.device,
+    lang: params.lang,
+    referrerHost: params.referrerHost ? params.referrerHost.slice(0, 120) : null,
+    timestamp: now,
+  });
+  if (state.visitEvents.length > 5000) {
+    state.visitEvents = state.visitEvents.slice(0, 5000);
+  }
+
+  if (params.userId) {
+    const u = state.users.find((usr) => usr.id === params.userId);
+    if (u) u.lastActiveAt = now;
+  }
+  saveState(state);
+}
+
+/* =========================================================================
+ * Smart Notifications & Web Push Subscriptions
+ * ========================================================================= */
+
+export function getUserNotificationPrefs(userId: string): NotificationPreferences {
+  const state = loadState();
+  return state.notificationPrefs[userId] ?? {
+    ...DEFAULT_NOTIFICATION_PREFERENCES,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function saveUserNotificationPrefs(
+  userId: string,
+  prefs: Omit<NotificationPreferences, 'updatedAt'>
+): NotificationPreferences {
+  const state = loadState();
+  const saved: NotificationPreferences = {
+    ...prefs,
+    quietStartHour: Math.max(0, Math.min(23, Math.floor(prefs.quietStartHour))),
+    quietEndHour: Math.max(0, Math.min(23, Math.floor(prefs.quietEndHour))),
+    preferredHour: Math.max(0, Math.min(23, Math.floor(prefs.preferredHour))),
+    maxDailyAlerts: Math.max(1, Math.min(5, Math.floor(prefs.maxDailyAlerts))),
+    updatedAt: new Date().toISOString(),
+  };
+  state.notificationPrefs[userId] = saved;
+  saveState(state);
+  return saved;
+}
+
+export function getUserNotifications(userId: string): NotificationItem[] {
+  const state = loadState();
+  return state.notifications
+    .filter((n) => n.userId === userId && !n.dismissedAt)
+    .slice(0, 60);
+}
+
+export function syncUserSmartNotifications(userId: string): {
+  created: NotificationItem[];
+  notifications: NotificationItem[];
+} {
+  const state = loadState();
+  const birth = state.birthProfiles.find((b) => b.userId === userId) ?? null;
+  const batTu = birth ? calculateBatTu(birth) : null;
+  const natal = birth ? calculateNatalChart(birth) : null;
+  const predictions = state.predictions.filter((p) => p.userId === userId);
+  const hasBigFive = Boolean(state.bigFive[userId]);
+  const preferences = state.notificationPrefs[userId] ?? DEFAULT_NOTIFICATION_PREFERENCES;
+  const existingDedupeKeys = new Set(
+    state.notifications.filter((n) => n.userId === userId).map((n) => n.dedupeKey)
+  );
+
+  const candidates = buildPersonalizedNotifications({
+    userId,
+    birth,
+    batTu,
+    natal,
+    predictions,
+    hasBigFive,
+    preferences,
+    existingDedupeKeys,
+  });
+
+  const created: NotificationItem[] = candidates.map((c) => ({
+    ...c,
+    id: crypto.randomUUID(),
+  }));
+
+  if (created.length > 0) {
+    state.notifications.unshift(...created);
+    if (state.notifications.length > 2000) {
+      state.notifications = state.notifications.slice(0, 2000);
+    }
+    saveState(state);
+  }
+
+  return {
+    created,
+    notifications: state.notifications
+      .filter((n) => n.userId === userId && !n.dismissedAt)
+      .slice(0, 60),
+  };
+}
+
+export function markNotificationRead(userId: string, notifId: string): NotificationItem | null {
+  const state = loadState();
+  const item = state.notifications.find((n) => n.id === notifId && n.userId === userId);
+  if (!item) return null;
+  if (!item.readAt) {
+    item.readAt = new Date().toISOString();
+    saveState(state);
+  }
+  return item;
+}
+
+export function markAllNotificationsRead(userId: string): number {
+  const state = loadState();
+  const now = new Date().toISOString();
+  let updated = 0;
+  for (const n of state.notifications) {
+    if (n.userId === userId && !n.readAt && !n.dismissedAt) {
+      n.readAt = now;
+      updated += 1;
+    }
+  }
+  if (updated > 0) saveState(state);
+  return updated;
+}
+
+export function dismissNotification(userId: string, notifId: string): boolean {
+  const state = loadState();
+  const item = state.notifications.find((n) => n.id === notifId && n.userId === userId);
+  if (!item) return false;
+  item.dismissedAt = new Date().toISOString();
+  saveState(state);
+  return true;
+}
+
+export function upsertPushSubscription(
+  userId: string,
+  subscription: PushSubscriptionPayload,
+  userAgent: string
+): void {
+  if (!isValidPushEndpointUrl(subscription.endpoint)) {
+    throw new Error('INVALID_PUSH_ENDPOINT');
+  }
+  const state = loadState();
+  const now = new Date().toISOString();
+  const existing = state.pushSubscriptions.find(
+    (s) => s.userId === userId && s.subscription.endpoint === subscription.endpoint
+  );
+  if (existing) {
+    existing.subscription = subscription;
+    existing.updatedAt = now;
+    existing.userAgent = userAgent.slice(0, 180);
+  } else {
+    state.pushSubscriptions.unshift({
+      id: crypto.randomUUID(),
+      userId,
+      subscription,
+      userAgent: userAgent.slice(0, 180),
+      createdAt: now,
+      updatedAt: now,
+    });
+    // Cap at 5 devices per user
+    const userSubs = state.pushSubscriptions.filter((s) => s.userId === userId);
+    if (userSubs.length > 5) {
+      const keepIds = new Set(userSubs.slice(0, 5).map((s) => s.id));
+      state.pushSubscriptions = state.pushSubscriptions.filter(
+        (s) => s.userId !== userId || keepIds.has(s.id)
+      );
+    }
+  }
+  const prefs = state.notificationPrefs[userId] ?? {
+    ...DEFAULT_NOTIFICATION_PREFERENCES,
+    updatedAt: now,
+  };
+  prefs.pushEnabled = true;
+  prefs.updatedAt = now;
+  state.notificationPrefs[userId] = prefs;
+  saveState(state);
+}
+
+export function removePushSubscription(userId: string, endpoint?: string): void {
+  const state = loadState();
+  if (endpoint) {
+    state.pushSubscriptions = state.pushSubscriptions.filter(
+      (s) => !(s.userId === userId && s.subscription.endpoint === endpoint)
+    );
+  } else {
+    state.pushSubscriptions = state.pushSubscriptions.filter((s) => s.userId !== userId);
+  }
+  const stillHas = state.pushSubscriptions.some((s) => s.userId === userId);
+  if (!stillHas && state.notificationPrefs[userId]) {
+    state.notificationPrefs[userId].pushEnabled = false;
+    state.notificationPrefs[userId].updatedAt = new Date().toISOString();
+  }
+  saveState(state);
+}
+
+export function removeExpiredPushSubscription(endpoint: string): void {
+  const state = loadState();
+  state.pushSubscriptions = state.pushSubscriptions.filter(
+    (s) => s.subscription.endpoint !== endpoint
+  );
+  saveState(state);
+}
+
+export function getUserPushSubscriptions(userId: string): PushSubscriptionPayload[] {
+  const state = loadState();
+  return state.pushSubscriptions
+    .filter((s) => s.userId === userId)
+    .map((s) => s.subscription);
+}
+
+/* =========================================================================
+ * System Administration (Strictly Authorized for prof.toan@gmail.com)
+ * ========================================================================= */
+
+export function escapeCsvCell(value: unknown): string {
+  const raw = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+export function getAdminOverview(
+  vapidMode: 'env' | 'ephemeral',
+  geminiConfigured: boolean
+): AdminOverviewStats {
+  const state = loadState();
+  const now = Date.now();
+  const dayMs = 86_400_000;
+  const todayStr = new Date(now).toISOString().slice(0, 10);
+
+  const active24h = state.users.filter((u) => {
+    const t = Date.parse(u.lastActiveAt || u.createdAt);
+    return !Number.isNaN(t) && now - t <= dayMs;
+  }).length;
+  const active7d = state.users.filter((u) => {
+    const t = Date.parse(u.lastActiveAt || u.createdAt);
+    return !Number.isNaN(t) && now - t <= 7 * dayMs;
+  }).length;
+
+  const visits7d = state.visitEvents.filter((v) => {
+    const t = Date.parse(v.timestamp);
+    return !Number.isNaN(t) && now - t <= 7 * dayMs;
+  });
+
+  // 14-day daily visits series
+  const dailyMap = new Map<string, { visits: number; sessions: Set<string> }>();
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(now - i * dayMs).toISOString().slice(0, 10);
+    dailyMap.set(d, { visits: 0, sessions: new Set<string>() });
+  }
+  const screenCounts = new Map<string, number>();
+  const deviceSplit = { mobile: 0, desktop: 0, tablet: 0 };
+  const languageSplit = { vi: 0, en: 0 };
+  let todayVisits = 0;
+
+  for (const v of state.visitEvents) {
+    const day = v.timestamp.slice(0, 10);
+    if (day === todayStr) todayVisits += 1;
+    const bucket = dailyMap.get(day);
+    if (bucket) {
+      bucket.visits += 1;
+      bucket.sessions.add(v.sessionHash);
+    }
+    screenCounts.set(v.screen, (screenCounts.get(v.screen) ?? 0) + 1);
+    deviceSplit[v.device] += 1;
+    languageSplit[v.lang] += 1;
+  }
+
+  const dailyVisits14d = Array.from(dailyMap.entries()).map(([date, info]) => ({
+    date,
+    visits: info.visits,
+    uniqueSessions: info.sessions.size,
+  }));
+
+  const topScreens = Array.from(screenCounts.entries())
+    .map(([screen, count]) => ({ screen, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8);
+
+  const uniquePushUsers = new Set(state.pushSubscriptions.map((s) => s.userId)).size;
+
+  return {
+    generatedAt: new Date(now).toISOString(),
+    adminEmail: SYSTEM_ADMIN_EMAIL,
+    totals: {
+      users: state.users.length,
+      verifiedGoogleUsers: state.users.filter((u) => u.authProvider === 'google' && u.emailVerified).length,
+      activeUsers24h: active24h,
+      activeUsers7d: active7d,
+      suspendedUsers: state.users.filter((u) => u.status === 'suspended').length,
+      totalVisits: state.visitEvents.length,
+      todayVisits,
+      uniqueSessions7d: new Set(visits7d.map((v) => v.sessionHash)).size,
+      predictionsTotal: state.predictions.length,
+      predictionsVerified: state.predictions.filter((p) => Boolean(p.outcome)).length,
+      councilSessionsTotal: state.councilSessions.length,
+      pushSubscribers: uniquePushUsers,
+      notificationsSent: state.notifications.length,
+      notificationsRead: state.notifications.filter((n) => Boolean(n.readAt)).length,
+    },
+    dailyVisits14d,
+    topScreens,
+    deviceSplit,
+    languageSplit,
+    recentAudit: state.auditLogs.slice(0, 40),
+    vapidMode,
+    geminiConfigured,
+  };
+}
+
+export function listAdminUsers(search = '', filter = 'all'): AdminUserRow[] {
+  const state = loadState();
+  const q = search.trim().toLowerCase();
+  const rows: AdminUserRow[] = state.users.map((u) => {
+    const preds = state.predictions.filter((p) => p.userId === u.id);
+    const verifiedCount = preds.filter((p) => Boolean(p.outcome)).length;
+    const councilCount = state.councilSessions.filter((c) => c.userId === u.id).length;
+    const visitCount = state.visitEvents.filter((v) => v.userId === u.id).length;
+    return {
+      id: u.id,
+      email: u.email,
+      fullName: u.fullName,
+      role: u.role,
+      status: u.status ?? 'active',
+      authProvider: u.authProvider ?? 'password',
+      emailVerified: Boolean(u.emailVerified),
+      createdAt: u.createdAt,
+      lastActiveAt: u.lastActiveAt ?? null,
+      hasBirthProfile: state.birthProfiles.some((b) => b.userId === u.id),
+      hasBigFive: Boolean(state.bigFive[u.id]),
+      predictionCount: preds.length,
+      verifiedCount,
+      councilCount,
+      pushSubscribed: state.pushSubscriptions.some((s) => s.userId === u.id),
+      visitCount,
+    };
+  });
+
+  return rows
+    .filter((r) => {
+      if (q && !r.email.toLowerCase().includes(q) && !r.fullName.toLowerCase().includes(q)) {
+        return false;
+      }
+      if (filter === 'google') return r.authProvider === 'google';
+      if (filter === 'password') return r.authProvider === 'password';
+      if (filter === 'suspended') return r.status === 'suspended';
+      if (filter === 'has-birth') return r.hasBirthProfile;
+      if (filter === 'push') return r.pushSubscribed;
+      return true;
+    })
+    .sort((a, b) => Date.parse(b.lastActiveAt || b.createdAt) - Date.parse(a.lastActiveAt || a.createdAt));
+}
+
+export function setAdminUserStatus(
+  adminId: string,
+  targetUserId: string,
+  status: 'active' | 'suspended'
+): AdminUserRow | null {
+  const state = loadState();
+  const target = state.users.find((u) => u.id === targetUserId);
+  if (!target) return null;
+  if (target.email.trim().toLowerCase() === SYSTEM_ADMIN_EMAIL) {
+    throw new Error('CANNOT_SUSPEND_ADMIN');
+  }
+  target.status = status;
+  if (status === 'suspended') {
+    state.sessions = state.sessions.filter((s) => s.userId !== targetUserId);
+  }
+  logAudit(
+    state,
+    adminId,
+    status === 'suspended' ? 'ADMIN_SUSPENDED_USER' : 'ADMIN_REACTIVATED_USER',
+    'user',
+    targetUserId,
+    `${status === 'suspended' ? 'Tạm khóa' : 'Mở khóa'} tài khoản ${target.email}.`
+  );
+  saveState(state);
+  return listAdminUsers('', 'all').find((r) => r.id === targetUserId) ?? null;
+}
+
+export function createAdminBroadcast(params: {
+  adminId: string;
+  audience: 'all' | 'pending_predictions' | 'missing_birth' | 'push_only' | 'single';
+  targetUserId?: string;
+  titleVi: string;
+  bodyVi: string;
+  titleEn?: string;
+  bodyEn?: string;
+  targetScreen: ScreenId;
+  priority: NotificationPriority;
+}): { count: number; pushTargets: { userId: string; subscription: PushSubscriptionPayload; title: string; body: string; tag: string; targetScreen: ScreenId }[] } {
+  const state = loadState();
+  const now = new Date().toISOString();
+  const batchKey = `admin-msg:${Date.now()}`;
+
+  const recipients = state.users.filter((u) => {
+    if (u.status === 'suspended') return false;
+    const prefs = state.notificationPrefs[u.id] ?? DEFAULT_NOTIFICATION_PREFERENCES;
+    if (params.audience !== 'single' && !prefs.adminAnnouncements) return false;
+    if (params.audience === 'single') return u.id === params.targetUserId;
+    if (params.audience === 'pending_predictions') {
+      return state.predictions.some((p) => p.userId === u.id && !p.outcome);
+    }
+    if (params.audience === 'missing_birth') {
+      return !state.birthProfiles.some((b) => b.userId === u.id);
+    }
+    if (params.audience === 'push_only') {
+      return state.pushSubscriptions.some((s) => s.userId === u.id);
+    }
+    return true;
+  });
+
+  const created: NotificationItem[] = [];
+  const pushTargets: { userId: string; subscription: PushSubscriptionPayload; title: string; body: string; tag: string; targetScreen: ScreenId }[] = [];
+
+  for (const u of recipients) {
+    const item: NotificationItem = {
+      id: crypto.randomUUID(),
+      userId: u.id,
+      category: 'admin_message',
+      priority: params.priority,
+      titleVi: params.titleVi.trim(),
+      titleEn: (params.titleEn?.trim() || params.titleVi.trim()),
+      bodyVi: params.bodyVi.trim(),
+      bodyEn: (params.bodyEn?.trim() || params.bodyVi.trim()),
+      targetScreen: params.targetScreen,
+      dedupeKey: `${batchKey}:${u.id}`,
+      createdAt: now,
+      readAt: null,
+      dismissedAt: null,
+      senderRole: 'admin',
+    };
+    created.push(item);
+
+    const subs = state.pushSubscriptions.filter((s) => s.userId === u.id);
+    for (const sub of subs) {
+      pushTargets.push({
+        userId: u.id,
+        subscription: sub.subscription,
+        title: u.preferredLanguage === 'en' ? item.titleEn : item.titleVi,
+        body: u.preferredLanguage === 'en' ? item.bodyEn : item.bodyVi,
+        tag: batchKey,
+        targetScreen: item.targetScreen,
+      });
+    }
+  }
+
+  if (created.length > 0) {
+    state.notifications.unshift(...created);
+    if (state.notifications.length > 2000) {
+      state.notifications = state.notifications.slice(0, 2000);
+    }
+  }
+  logAudit(
+    state,
+    params.adminId,
+    'ADMIN_SENT_NOTIFICATION',
+    'notification',
+    batchKey,
+    `Gửi thông báo "${params.titleVi.slice(0, 60)}" tới ${created.length} người dùng (${params.audience}).`
+  );
+  saveState(state);
+
+  return { count: created.length, pushTargets };
+}
+
+export function getAdminAuditLogs(limit = 100): AuditLogEntry[] {
+  const state = loadState();
+  return state.auditLogs.slice(0, Math.max(10, Math.min(300, limit)));
 }

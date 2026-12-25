@@ -231,7 +231,7 @@ export function calculateNatalChart(profile: BirthProfile, referenceDate = new D
   const jdUT = getJulianDayUT(solar.year, solar.month, solar.day, utcHourDec);
   const d = jdUT - 2451545.0;
 
-  const { ascLon, mcLon } = computeAscAndMC(jdUT, profile.latitude || 10.7769, profile.longitude || 106.7009);
+  const { ascLon, mcLon } = computeAscAndMC(jdUT, profile.latitude ?? 10.7769, profile.longitude ?? 106.7009);
   const ascInfo = signFromLon(ascLon);
   const mcInfo = signFromLon(mcLon);
 

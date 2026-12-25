@@ -17,17 +17,20 @@ import {
 import { CosmicImage } from '../ui/Primitives';
 import { GoogleSignInButton } from '../ui/GoogleBrand';
 import { StarfieldCanvas } from '../ui/SmartEffects';
+import { SacredMandala } from '../ui/SacredEffects';
 
 export function AuthScreen({
   lang,
   onBack,
   onAuthenticated,
-  onEnterDemo,
+  onStartGuest,
+  onOpenLegal,
 }: {
   lang: Language;
   onBack: () => void;
   onAuthenticated: (user: UserAccount, token: string) => void;
-  onEnterDemo: () => void;
+  onStartGuest: () => void;
+  onOpenLegal: (tab?: 'terms' | 'privacy' | 'donation') => void;
 }) {
   const isVi = lang === 'vi';
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -36,6 +39,7 @@ export function AuthScreen({
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [consentAccepted, setConsentAccepted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [statusNote, setStatusNote] = useState('');
@@ -81,11 +85,21 @@ export function AuthScreen({
     e.preventDefault();
     setError('');
     setStatusNote('');
+    if (mode === 'register' && !consentAccepted) {
+      setError(
+        isVi
+          ? 'Vui lòng đánh dấu đồng ý Chính sách bảo vệ dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP) để tạo tài khoản.'
+          : 'Please accept the Privacy Policy to create an account.'
+      );
+      return;
+    }
     setLoading(true);
     try {
       const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const body =
-        mode === 'login' ? { email, password } : { fullName, email, password };
+        mode === 'login'
+          ? { email, password }
+          : { fullName, email, password, consentAccepted: true };
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -110,7 +124,7 @@ export function AuthScreen({
   };
 
   return (
-    <div className="relative flex min-h-dvh w-full flex-col items-center justify-start overflow-x-clip bg-[#060913] px-3.5 py-5 sm:justify-center sm:px-6 sm:py-8 lg:px-8">
+    <div className="sacred-sky-canvas relative flex min-h-dvh w-full flex-col items-center justify-start overflow-x-clip px-3.5 py-5 sm:justify-center sm:px-6 sm:py-8 lg:px-8">
       {/* Ambient subtle cosmic gold glow & starfield */}
       <StarfieldCanvas className="pointer-events-none fixed inset-0 h-full w-full opacity-55" density={28} />
       <div
@@ -134,8 +148,12 @@ export function AuthScreen({
 
         <div className="panel-luxury grid w-full min-w-0 overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#0A1020]/92 shadow-[0_24px_80px_rgba(0,0,0,0.62)] backdrop-blur-md sm:rounded-3xl lg:grid-cols-12">
           {/* Left Editorial Identity Panel (Desktop) */}
-          <div className="relative hidden flex-col justify-between border-r border-[#D4AF37]/15 bg-gradient-to-br from-[#0A1020] via-[#070C1A] to-[#060913] p-10 lg:col-span-6 lg:flex">
-            <div className="space-y-6">
+          <div className="relative hidden flex-col justify-between overflow-hidden border-r border-[#D4AF37]/15 bg-gradient-to-br from-[#0A1020] via-[#070C1A] to-[#060913] p-10 lg:col-span-6 lg:flex">
+            <SacredMandala
+              className="absolute -bottom-24 -right-24 h-[380px] w-[380px]"
+              subtle
+            />
+            <div className="relative z-10 space-y-6">
               <div className="flex items-center gap-4">
                 <CosmicImage
                   src="/src/assets/images/oracle_hexagram_emblem_1798168386195.jpg"
@@ -166,7 +184,7 @@ export function AuthScreen({
               </div>
             </div>
 
-            <div className="space-y-4 border-t border-[#D4AF37]/15 pt-6">
+            <div className="relative z-10 space-y-4 border-t border-[#D4AF37]/15 pt-6">
               {[
                 {
                   icon: <EyeOff className="h-4 w-4 text-[#E5C76B]" aria-hidden="true" />,
@@ -337,31 +355,39 @@ export function AuthScreen({
 
               {showEmailForm && (
                 <div className="space-y-4 rounded-2xl border border-[#F5F2EA]/10 bg-[#060913]/70 p-4">
-                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#0A1020] p-1">
+                  <div
+                    role="tablist"
+                    aria-label={isVi ? 'Chế độ tài khoản' : 'Account mode'}
+                    className="grid grid-cols-2 gap-1 rounded-xl border border-[#D4AF37]/15 bg-[#0A1020] p-1"
+                  >
                     <button
                       type="button"
+                      role="tab"
+                      aria-selected={mode === 'login'}
                       onClick={() => {
                         setMode('login');
                         setError('');
                       }}
-                      className={`min-h-[38px] rounded-lg text-xs font-medium transition cursor-pointer ${
+                      className={`seg-tab min-h-[40px] rounded-lg cursor-pointer ${
                         mode === 'login'
-                          ? 'bg-[#D4AF37] text-[#060913]'
-                          : 'text-slate-300 hover:text-[#F5F2EA]'
+                          ? 'seg-tab-active'
+                          : 'text-slate-300 hover:bg-[#F5F2EA]/5 hover:text-[#F8E8B0]'
                       }`}
                     >
                       {isVi ? 'Đăng nhập' : 'Sign In'}
                     </button>
                     <button
                       type="button"
+                      role="tab"
+                      aria-selected={mode === 'register'}
                       onClick={() => {
                         setMode('register');
                         setError('');
                       }}
-                      className={`min-h-[38px] rounded-lg text-xs font-medium transition cursor-pointer ${
+                      className={`seg-tab min-h-[40px] rounded-lg cursor-pointer ${
                         mode === 'register'
-                          ? 'bg-[#D4AF37] text-[#060913]'
-                          : 'text-slate-300 hover:text-[#F5F2EA]'
+                          ? 'seg-tab-active'
+                          : 'text-slate-300 hover:bg-[#F5F2EA]/5 hover:text-[#F8E8B0]'
                       }`}
                     >
                       {isVi ? 'Đăng ký' : 'Register'}
@@ -383,7 +409,7 @@ export function AuthScreen({
                           required
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
-                          placeholder="Nguyễn Minh An"
+                          placeholder={isVi ? 'Nhập họ và tên của bạn' : 'Enter your full name'}
                           className="min-h-[42px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#0A1020] px-3.5 text-sm text-[#F5F2EA] focus:border-[#D4AF37] focus:outline-none"
                         />
                       </div>
@@ -425,6 +451,36 @@ export function AuthScreen({
                       />
                     </div>
 
+                    {mode === 'register' && (
+                      <label className="flex items-start gap-2.5 text-[11px] leading-relaxed text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={consentAccepted}
+                          onChange={(e) => setConsentAccepted(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 shrink-0 accent-[#D4AF37]"
+                        />
+                        <span>
+                          {isVi ? 'Tôi đồng ý xử lý dữ liệu cá nhân theo ' : 'I consent to data processing under the '}
+                          <button
+                            type="button"
+                            onClick={() => onOpenLegal('privacy')}
+                            className="font-medium text-[#E5C76B] underline underline-offset-2 cursor-pointer"
+                          >
+                            {isVi ? 'Nghị định 13/2023/NĐ-CP' : 'Privacy Policy'}
+                          </button>
+                          {isVi ? ' và ' : ' and '}
+                          <button
+                            type="button"
+                            onClick={() => onOpenLegal('terms')}
+                            className="font-medium text-[#E5C76B] underline underline-offset-2 cursor-pointer"
+                          >
+                            {isVi ? 'Điều khoản sử dụng' : 'Terms'}
+                          </button>
+                          .
+                        </span>
+                      </label>
+                    )}
+
                     <button
                       type="submit"
                       disabled={loading}
@@ -452,24 +508,29 @@ export function AuthScreen({
 
             <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
               <div className="h-px flex-1 bg-[#F5F2EA]/10" />
-              <span>{isVi ? 'hoặc xem trước' : 'or preview'}</span>
+              <span>{isVi ? 'hoặc tiếp tục nhanh' : 'or continue'}</span>
               <div className="h-px flex-1 bg-[#F5F2EA]/10" />
             </div>
 
             <button
               type="button"
-              onClick={onEnterDemo}
+              onClick={onStartGuest}
               className="min-h-[44px] w-full min-w-0 rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/[0.04] px-3.5 py-2.5 text-center text-xs font-medium leading-snug text-[#E5C76B] transition hover:bg-[#D4AF37]/10 active:scale-[0.985] cursor-pointer"
             >
               {isVi
-                ? 'Trải nghiệm nhanh bản DEMO'
-                : 'Explore with labeled DEMO data'}
+                ? 'Vào không gian tạm (tự nhập dữ liệu)'
+                : 'Continue as guest (local only)'}
             </button>
 
             <p className="mt-4 px-1 text-center text-[11px] leading-relaxed text-slate-400/90 text-balance">
-              {isVi
-                ? 'Phiên làm việc được xác minh phía máy chủ và giữ trong bộ nhớ. Xuất hoặc xóa dữ liệu bất kỳ lúc nào.'
-                : 'Sessions are server-verified and kept in app memory. Export or delete all data anytime.'}
+              {isVi ? 'Tuân thủ Nghị định 13/2023/NĐ-CP & 147/2024/NĐ-CP. ' : 'Privacy-first design. '}
+              <button
+                type="button"
+                onClick={() => onOpenLegal('privacy')}
+                className="text-[#E5C76B] underline underline-offset-2 cursor-pointer"
+              >
+                {isVi ? 'Xem chính sách' : 'View policy'}
+              </button>
             </p>
           </div>
         </div>

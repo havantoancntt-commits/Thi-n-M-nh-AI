@@ -182,7 +182,7 @@ export function interpretIChingLines(
 }
 
 /**
- * Deterministic seed-based 3-coin simulation (useful for unit tests and reproducible demos).
+ * Deterministic seed-based 3-coin simulation (useful for unit tests and reproducible verification).
  */
 export function castIChingDeterministic(seed: string, question: string): IChingCastingResult {
   let hash = 2166136261;

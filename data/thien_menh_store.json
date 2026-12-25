@@ -18,7 +18,8 @@
         "personalIntelligenceMemory": true,
         "aiCouncilProcessing": true,
         "updatedAt": "2026-12-25T03:37:41.053Z"
-      }
+      },
+      "status": "active"
     }
   ],
   "sessions": [
@@ -431,5 +432,9 @@
       "summary": "Khởi tạo tài khoản bằng Google (Gmail) đã xác thực.",
       "timestamp": "2026-12-25T03:37:41.054Z"
     }
-  ]
+  ],
+  "visitEvents": [],
+  "notifications": [],
+  "notificationPrefs": {},
+  "pushSubscriptions": []
 }

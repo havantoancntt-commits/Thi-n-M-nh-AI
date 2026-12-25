@@ -62,9 +62,11 @@ export function SectionHeader({
 }
 
 export function Panel({
+  id,
   children,
   className = '',
 }: {
+  id?: string;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -77,6 +79,7 @@ export function Panel({
 
   return (
     <section
+      id={id}
       onPointerMove={handlePointerMove}
       className={`panel-luxury rounded-2xl border border-[#F5F2EA]/10 bg-[#0A1020]/88 p-5 sm:p-6 backdrop-blur-sm print-surface ${className}`}
     >
@@ -90,11 +93,13 @@ export function CosmicImage({
   alt,
   className = '',
   imgClassName = '',
+  priority = false,
 }: {
   src: string;
   alt: string;
   className?: string;
   imgClassName?: string;
+  priority?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
   if (failed) {
@@ -117,6 +122,9 @@ export function CosmicImage({
       <img
         src={src}
         alt={alt}
+        loading={priority ? 'eager' : 'lazy'}
+        decoding="async"
+        fetchPriority={priority ? 'high' : 'auto'}
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
         className={`h-full w-full object-cover ${imgClassName}`}

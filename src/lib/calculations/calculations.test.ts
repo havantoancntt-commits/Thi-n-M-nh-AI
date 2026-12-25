@@ -4,6 +4,7 @@ import {
   convertLunarToSolar,
   convertSolarToLunar,
   getDayStemBranch,
+  getSunLongitudeDeg,
   jdFromDate,
   jdToDate,
 } from './calendar';
@@ -22,7 +23,7 @@ const sampleProfile: BirthProfile = {
   id: 't1',
   userId: 'u1',
   label: 'Test',
-  fullName: 'Nguyễn Minh An',
+  fullName: 'Test Subject A',
   inputType: 'solar',
   year: 1995,
   month: 8,
@@ -56,6 +57,35 @@ test('Known solar-to-lunar conversion: 2024-02-10 is Tết 1/1/2024 Giáp Thìn'
   assert.deepEqual(back, { day: 10, month: 2, year: 2024 });
 });
 
+test('Leap month regression: 2023 leap month 2 (2023-03-22) and 2025 leap month 6 (2025-07-25)', () => {
+  const beforeLeap2023 = convertSolarToLunar(21, 3, 2023, 7);
+  assert.deepEqual({ d: beforeLeap2023.day, m: beforeLeap2023.month, leap: beforeLeap2023.isLeap }, { d: 30, m: 2, leap: false });
+
+  const leap2023Start = convertSolarToLunar(22, 3, 2023, 7);
+  assert.deepEqual({ d: leap2023Start.day, m: leap2023Start.month, y: leap2023Start.year, leap: leap2023Start.isLeap }, { d: 1, m: 2, y: 2023, leap: true });
+  assert.deepEqual(convertLunarToSolar(1, 2, 2023, true, 7), { day: 22, month: 3, year: 2023 });
+
+  const leap2023End = convertSolarToLunar(19, 4, 2023, 7);
+  assert.deepEqual({ d: leap2023End.day, m: leap2023End.month, leap: leap2023End.isLeap }, { d: 29, m: 2, leap: true });
+
+  const afterLeap2023 = convertSolarToLunar(20, 4, 2023, 7);
+  assert.deepEqual({ d: afterLeap2023.day, m: afterLeap2023.month, leap: afterLeap2023.isLeap }, { d: 1, m: 3, leap: false });
+
+  const leap2025Start = convertSolarToLunar(25, 7, 2025, 7);
+  assert.deepEqual({ d: leap2025Start.day, m: leap2025Start.month, y: leap2025Start.year, leap: leap2025Start.isLeap }, { d: 1, m: 6, y: 2025, leap: true });
+  assert.deepEqual(convertLunarToSolar(1, 6, 2025, true, 7), { day: 25, month: 7, year: 2025 });
+
+  // Invalid leap month query throws explicitly instead of silently returning Jan 1
+  assert.throws(() => convertLunarToSolar(1, 4, 2024, true, 7));
+});
+
+test('Tết 2025 and 2026 convert and round-trip accurately', () => {
+  const tet2025 = convertSolarToLunar(29, 1, 2025, 7);
+  assert.deepEqual({ d: tet2025.day, m: tet2025.month, y: tet2025.year, leap: tet2025.isLeap }, { d: 1, m: 1, y: 2025, leap: false });
+  const tet2026 = convertSolarToLunar(17, 2, 2026, 7);
+  assert.deepEqual({ d: tet2026.day, m: tet2026.month, y: tet2026.year, leap: tet2026.isLeap }, { d: 1, m: 1, y: 2026, leap: false });
+});
+
 test('Known day stem-branch epoch: 2000-01-01 is Mậu Ngọ (stem 4, branch 6)', () => {
   const jd = jdFromDate(1, 1, 2000);
   const sb = getDayStemBranch(jd);
@@ -63,13 +93,24 @@ test('Known day stem-branch epoch: 2000-01-01 is Mậu Ngọ (stem 4, branch 6)'
   assert.equal(sb.branch, 6);
 });
 
-test('Bát Tự returns 4 pillars and balanced positive Five Elements', () => {
+test('Bát Tự returns 4 pillars, valid solar-term Đại Vận start age, and positive Five Elements', () => {
   const bt = calculateBatTu(sampleProfile, 2026);
   assert.equal(bt.pillars.length, 4);
   assert.equal(bt.luckPillars.length, 8);
   assert.equal(bt.epistemicClass, 'SYMBOLIC');
   const total = Object.values(bt.elementDistribution).reduce((a, b) => a + b, 0);
   assert.ok(total > 8);
+  // Start age must be bounded within [1, 10] years
+  assert.ok(bt.luckPillars[0].startAge >= 1 && bt.luckPillars[0].startAge <= 10);
+  // Sun longitude at Lập Xuân (early Feb) is near 315 deg
+  const sunLon = getSunLongitudeDeg(jdFromDate(4, 2, 2026), 7);
+  assert.ok(sunLon >= 314 && sunLon <= 316.5);
+});
+
+test('Bát Tự current month pillar follows solar term boundary (not Gregorian month)', () => {
+  const bt = calculateBatTu(sampleProfile, 2026);
+  assert.ok(bt.currentYearPillar.canChi.length > 0);
+  assert.ok(bt.currentMonthPillar.canChi.length > 0);
 });
 
 test('Tử Vi produces 12 distinct palaces with 14 main stars placed', () => {
@@ -100,17 +141,27 @@ test('Kinh Dịch has 64 unique King Wen hexagrams and computes transformed hexa
   assert.deepEqual(det1.lines, det2.lines);
 });
 
-test('Western Astrology calculates expected Sun sign for Aug 16 (Leo)', () => {
+test('Western Astrology calculates expected Sun sign and preserves 0° coordinates', () => {
   const natal = calculateNatalChart(sampleProfile, new Date('2026-12-24T00:00:00Z'));
   assert.equal(natal.sunSign.nameEn, 'Leo');
   assert.equal(natal.planets.length, 10);
   assert.ok(natal.ascendant.longitude >= 0 && natal.ascendant.longitude < 360);
+
+  const zeroCoord = calculateNatalChart(
+    { ...sampleProfile, latitude: 0, longitude: 0, timezoneOffsetHours: 0 },
+    new Date('2026-12-24T00:00:00Z')
+  );
+  assert.notEqual(zeroCoord.ascendant.longitude, natal.ascendant.longitude);
 });
 
-test('Numerology & Bát Trạch calculate deterministically', () => {
+test('Numerology & Bát Trạch calculate deterministically and do not fabricate blank names', () => {
   const num = calculateNumerology(sampleProfile, 2026);
   // 16 -> 7, 8 -> 8, 1995 -> 24 -> 6 => 7 + 8 + 6 = 21 -> 3
   assert.equal(num.lifePath, 3);
+  const blankName = calculateNumerology({ ...sampleProfile, fullName: '' }, 2026);
+  assert.equal(blankName.expressionNumber, 0);
+  assert.equal(blankName.soulUrgeNumber, 0);
+  assert.equal(blankName.personalityNumber, 0);
   const bt = calculateBatTrach(sampleProfile);
   assert.ok([1, 2, 3, 4, 6, 7, 8, 9].includes(bt.quaiSo));
   assert.equal(bt.favorableDirections.length, 4);

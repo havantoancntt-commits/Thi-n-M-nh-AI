@@ -28,21 +28,25 @@ export type ScreenId =
   | 'career-wealth'
   | 'relationships'
   | 'council'
+  | 'timing-radar'
   | 'forecast'
   | 'ledger'
+  | 'calibration'
   | 'report'
-  | 'settings';
+  | 'settings'
+  | 'admin';
 
 export interface UserAccount {
   id: string;
   email: string;
   fullName: string;
   role: 'user' | 'admin';
+  status?: 'active' | 'suspended';
   authProvider?: 'password' | 'google';
   avatarUrl?: string;
   emailVerified?: boolean;
-  isDemo?: boolean;
   createdAt: string;
+  lastActiveAt?: string;
   preferredLanguage: Language;
   consent: UserConsent;
 }
@@ -141,7 +145,6 @@ export interface PredictionRecord {
   verificationMethod: string;
   scenarios: ScenarioBlock[];
   epistemicClass: 'PROBABILISTIC';
-  isDemo?: boolean;
   outcome?: PredictionOutcomeRecord;
 }
 
@@ -192,7 +195,7 @@ export interface CouncilSession {
   userId: string;
   question: string;
   domain: string;
-  mode: 'LIVE_GEMINI' | 'DEMO_SAMPLE';
+  mode: 'LIVE_GEMINI';
   modelVersion: string;
   createdAt: string;
   overallStatus: 'COMPLETED' | 'INSUFFICIENT_DATA';
@@ -274,10 +277,115 @@ export interface KnowledgeEdge {
     | 'INVALIDATED_BY';
 }
 
+export type NotificationCategory =
+  | 'prediction_due'
+  | 'solar_term'
+  | 'calibration_check'
+  | 'profile_nudge'
+  | 'admin_message';
+
+export type NotificationPriority = 'high' | 'normal' | 'low';
+
+export interface NotificationItem {
+  id: string;
+  userId: string;
+  category: NotificationCategory;
+  priority: NotificationPriority;
+  titleVi: string;
+  titleEn: string;
+  bodyVi: string;
+  bodyEn: string;
+  targetScreen: ScreenId;
+  dedupeKey: string;
+  createdAt: string;
+  readAt?: string | null;
+  dismissedAt?: string | null;
+  deliveredViaPush?: boolean;
+  senderRole?: 'system' | 'admin';
+}
+
+export interface NotificationPreferences {
+  pushEnabled: boolean;
+  predictionDue: boolean;
+  solarTerm: boolean;
+  calibrationCheck: boolean;
+  profileNudge: boolean;
+  adminAnnouncements: boolean;
+  quietHoursEnabled: boolean;
+  quietStartHour: number; // 0..23
+  quietEndHour: number; // 0..23
+  preferredHour: number; // 0..23
+  maxDailyAlerts: number; // 1..5
+  updatedAt: string;
+}
+
+export interface PushSubscriptionPayload {
+  endpoint: string;
+  expirationTime?: number | null;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+}
+
+export interface AdminUserRow {
+  id: string;
+  email: string;
+  fullName: string;
+  role: 'user' | 'admin';
+  status: 'active' | 'suspended';
+  authProvider: 'password' | 'google';
+  emailVerified: boolean;
+  createdAt: string;
+  lastActiveAt: string | null;
+  hasBirthProfile: boolean;
+  hasBigFive: boolean;
+  predictionCount: number;
+  verifiedCount: number;
+  councilCount: number;
+  pushSubscribed: boolean;
+  visitCount: number;
+}
+
+export interface AdminDailyVisit {
+  date: string; // YYYY-MM-DD
+  visits: number;
+  uniqueSessions: number;
+}
+
+export interface AdminOverviewStats {
+  generatedAt: string;
+  adminEmail: string;
+  totals: {
+    users: number;
+    verifiedGoogleUsers: number;
+    activeUsers24h: number;
+    activeUsers7d: number;
+    suspendedUsers: number;
+    totalVisits: number;
+    todayVisits: number;
+    uniqueSessions7d: number;
+    predictionsTotal: number;
+    predictionsVerified: number;
+    councilSessionsTotal: number;
+    pushSubscribers: number;
+    notificationsSent: number;
+    notificationsRead: number;
+  };
+  dailyVisits14d: AdminDailyVisit[];
+  topScreens: { screen: string; count: number }[];
+  deviceSplit: { mobile: number; desktop: number; tablet: number };
+  languageSplit: { vi: number; en: number };
+  recentAudit: AuditLogEntry[];
+  vapidMode: 'env' | 'ephemeral';
+  geminiConfigured: boolean;
+}
+
 export interface AppConfigStatus {
   geminiConfigured: boolean;
   googleAuthEnabled?: boolean;
-  storageMode: 'SERVER_JSON_STORE';
+  webPushConfigured?: boolean;
+  storageMode: 'SERVER_JSON_STORE' | 'SERVERLESS_TMP_STORE';
   schemaExportAvailable: boolean;
   authMode: 'SESSION_BEARER_MEMORY';
   version: string;

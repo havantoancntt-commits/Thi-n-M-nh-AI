@@ -1,0 +1,904 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Award,
+  Bell,
+  BookOpen,
+  Brain,
+  Briefcase,
+  Calendar,
+  CalendarRange,
+  Compass,
+  FileText,
+  Flame,
+  Hash,
+  Heart,
+  HeartHandshake,
+  LayoutDashboard,
+  LogIn,
+  Menu,
+  Network,
+  Orbit,
+  Scale,
+  Search,
+  Settings,
+  Shield,
+  Sparkles,
+  Sun,
+  TrendingUp,
+  UserRound,
+  X,
+} from 'lucide-react';
+import type {
+  AppConfigStatus,
+  BehaviorProfile,
+  BigFiveScores,
+  BirthProfile,
+  CouncilSession,
+  Language,
+  NotificationItem,
+  NotificationPreferences,
+  PredictionCategory,
+  PredictionRecord,
+  ScreenId,
+  UserAccount,
+  UserConsent,
+} from '../lib/types';
+import { calculateBatTu } from '../lib/calculations/battu';
+import { calculateTuVi } from '../lib/calculations/tuvi';
+import { calculateNatalChart } from '../lib/calculations/astrology';
+import { calculateBatTrach, calculateNumerology } from '../lib/calculations/numerology';
+import { build12LifeCategories } from '../lib/knowledge/graph';
+import { NAV_LABELS } from '../lib/i18n';
+import { UserAvatar } from './ui/GoogleBrand';
+import { BirthRequiredCard } from './ui/BirthRequiredCard';
+import type { LegalTab } from './ui/LegalModal';
+import {
+  BackToTopButton,
+  CommandPalette,
+  ScrollProgressRail,
+} from './ui/SmartEffects';
+import {
+  AmbientCursorHalo,
+  SacredAudioToggle,
+} from './ui/SacredEffects';
+import {
+  BirthChartGraphScreen,
+  BirthInputScreen,
+  DashboardScreen,
+  ProfileScreen,
+  SynthesisScreen,
+} from './screens/OverviewScreens';
+import {
+  BatTuScreen,
+  KinhDichScreen,
+  NumerologyScreen,
+  TuViScreen,
+} from './screens/EasternScreens';
+import {
+  AstrologyScreen,
+  CareerWealthScreen,
+  PsychologyScreen,
+  RelationshipsScreen,
+} from './screens/WesternHumanScreens';
+import {
+  CouncilScreen,
+  ForecastScreen,
+  LedgerScreen,
+  MasterReportScreen,
+  SettingsScreen,
+} from './screens/CouncilForecastScreens';
+
+import {
+  CalibrationPassportScreen,
+  TimingRadarScreen,
+} from './screens/ExclusiveScreens';
+import { AdminConsoleScreen } from './screens/AdminConsoleScreen';
+import { NotificationCenterDrawer } from './ui/NotificationCenter';
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  buildPersonalizedNotifications,
+} from '../lib/notifications/smartEngine';
+import { trackVisitEvent } from '../lib/notifications/pushClient';
+
+const SIDEBAR_GROUPS: { titleVi: string; titleEn: string; items: ScreenId[] }[] = [
+  { titleVi: 'Trung tâm', titleEn: 'Core', items: ['dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis'] },
+  { titleVi: 'Phương Đông', titleEn: 'Eastern', items: ['tu-vi', 'bat-tu', 'kinh-dich', 'numerology'] },
+  { titleVi: 'Phương Tây & Tâm lý', titleEn: 'Western & Human', items: ['astrology', 'psychology', 'career-wealth', 'relationships'] },
+  { titleVi: 'AI & Kiểm chứng', titleEn: 'AI & Verification', items: ['council', 'timing-radar', 'forecast', 'ledger', 'calibration', 'report', 'settings'] },
+];
+
+const NAV_ICONS: Partial<Record<ScreenId, React.ReactNode>> = {
+  dashboard: <LayoutDashboard className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  profile: <UserRound className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  'birth-input': <Calendar className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  'birth-chart': <Network className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  synthesis: <Compass className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  'tu-vi': <Orbit className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  'bat-tu': <Flame className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  'kinh-dich': <BookOpen className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  numerology: <Hash className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  astrology: <Sun className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  psychology: <Brain className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  'career-wealth': <Briefcase className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  relationships: <HeartHandshake className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  council: <Sparkles className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  'timing-radar': <CalendarRange className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  forecast: <TrendingUp className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  ledger: <Scale className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  calibration: <Award className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  report: <FileText className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  settings: <Settings className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  admin: <Shield className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+};
+
+export default function WorkspaceShell({
+  lang,
+  onToggleLang,
+  user,
+  token,
+  screen,
+  setScreen,
+  configStatus,
+  birth,
+  bigFive,
+  behavior,
+  predictions,
+  councilSessions,
+  onSaveBirth,
+  onSaveBigFive,
+  onSaveBehavior,
+  onCreatePrediction,
+  onVerifyPrediction,
+  onSessionAdded,
+  onConsentUpdate,
+  onDeleteAccount,
+  onLogout,
+  onOpenAuth,
+  onOpenSupport,
+  onOpenLegal,
+}: {
+  lang: Language;
+  onToggleLang: () => void;
+  user: UserAccount | null;
+  token: string | null;
+  screen: ScreenId;
+  setScreen: (s: ScreenId) => void;
+  configStatus: AppConfigStatus | null;
+  birth: BirthProfile | null;
+  bigFive: BigFiveScores | null;
+  behavior: BehaviorProfile | null;
+  predictions: PredictionRecord[];
+  councilSessions: CouncilSession[];
+  onSaveBirth: (p: Omit<BirthProfile, 'id' | 'userId' | 'updatedAt'>) => Promise<void>;
+  onSaveBigFive: (s: BigFiveScores) => Promise<void>;
+  onSaveBehavior: (b: BehaviorProfile) => Promise<void>;
+  onCreatePrediction: (input: {
+    predictionCategory: PredictionCategory;
+    targetEvent: string;
+    successDefinition: string;
+    predictionProbability: number;
+    baselineProbability: number;
+    forecastHorizonDays: number;
+    targetDueDate: string;
+    evidenceSnapshot: string;
+    assumptions: string[];
+    uncertaintyFactors: string[];
+    verificationMethod: string;
+    scenarios: PredictionRecord['scenarios'];
+  }) => Promise<void>;
+  onVerifyPrediction: (
+    id: string,
+    status: 'SUCCEEDED' | 'FAILED' | 'INSUFFICIENT_DATA',
+    note: string,
+    method: string
+  ) => Promise<void>;
+  onSessionAdded: (s: CouncilSession) => void;
+  onConsentUpdate: (consent: Omit<UserConsent, 'updatedAt'>) => Promise<void>;
+  onDeleteAccount: () => Promise<void>;
+  onLogout: () => Promise<void>;
+  onOpenAuth: () => void;
+  onOpenSupport: () => void;
+  onOpenLegal: (tab?: LegalTab) => void;
+}) {
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [syncingNotifs, setSyncingNotifs] = useState(false);
+
+  const isSystemAdminUser = Boolean(
+    user && user.role === 'admin' && user.email.toLowerCase() === 'prof.toan@gmail.com'
+  );
+
+  // Global Cmd/Ctrl + K shortcut for instant Command Palette
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Listen for Service Worker push notification click navigation messages
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMsg = (e: MessageEvent) => {
+      if (e.data?.type === 'TM_NAVIGATE_SCREEN' && typeof e.data.screen === 'string') {
+        setScreen(e.data.screen as ScreenId);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMsg);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMsg);
+  }, [setScreen]);
+
+  // Privacy-safe screen visit tracking
+  useEffect(() => {
+    trackVisitEvent({ screen, lang, token });
+  }, [screen, lang, token]);
+
+  // Deterministic calculations strictly computed from real user birth data
+  const batTu = useMemo(() => (birth ? calculateBatTu(birth) : null), [birth]);
+  const tuVi = useMemo(() => (birth ? calculateTuVi(birth) : null), [birth]);
+  const natal = useMemo(() => (birth ? calculateNatalChart(birth) : null), [birth]);
+  const numerology = useMemo(() => (birth ? calculateNumerology(birth) : null), [birth]);
+  const batTrach = useMemo(() => (birth ? calculateBatTrach(birth) : null), [birth]);
+  const categories = useMemo(
+    () =>
+      birth && batTu && tuVi && natal && numerology
+        ? build12LifeCategories({
+            birth,
+            batTu,
+            tuVi,
+            natal,
+            numerology,
+            bigFive,
+            behavior,
+            predictions,
+          })
+        : [],
+    [birth, batTu, tuVi, natal, numerology, bigFive, behavior, predictions]
+  );
+
+  // Sync smart personalized notifications (server-backed when signed in, deterministic local when guest)
+  const syncNotifications = React.useCallback(async () => {
+    setSyncingNotifs(true);
+    try {
+      if (token && user) {
+        await fetch('/api/notifications/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ localHour: new Date().getHours() }),
+        }).catch(() => {});
+        const res = await fetch('/api/notifications', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
+          if (data.preferences) setNotifPrefs(data.preferences);
+          setPushSubscribed(Boolean(data.pushSubscribed));
+        }
+      } else {
+        const localItems = buildPersonalizedNotifications({
+          userId: 'local-guest',
+          birth,
+          batTu,
+          natal,
+          predictions,
+          hasBigFive: Boolean(bigFive),
+          preferences: notifPrefs,
+        }).map((item, idx) => ({ ...item, id: `local-${idx}-${item.dedupeKey}` }));
+        setNotifications(localItems);
+        setPushSubscribed(false);
+      }
+    } finally {
+      setSyncingNotifs(false);
+    }
+  }, [token, user, birth, batTu, natal, predictions, bigFive, notifPrefs]);
+
+  useEffect(() => {
+    syncNotifications();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, user?.id, birth?.updatedAt, predictions.length]);
+
+  const unreadNotifCount = notifications.filter((n) => !n.readAt).length;
+
+  const handleMarkNotifRead = async (id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, readAt: new Date().toISOString() } : n)));
+    if (token && user && !id.startsWith('local-')) {
+      await fetch(`/api/notifications/${encodeURIComponent(id)}/read`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+  };
+
+  const handleMarkAllNotifsRead = async () => {
+    const nowIso = new Date().toISOString();
+    setNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? nowIso })));
+    if (token && user) {
+      await fetch('/api/notifications/read-all', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+  };
+
+  const handleDismissNotif = async (id: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    if (token && user && !id.startsWith('local-')) {
+      await fetch(`/api/notifications/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+  };
+
+  const handleSaveNotifPrefs = async (prefs: Omit<NotificationPreferences, 'updatedAt'>) => {
+    const updated = { ...prefs, updatedAt: new Date().toISOString() };
+    setNotifPrefs(updated);
+    if (token && user) {
+      const res = await fetch('/api/notifications/preferences', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(prefs),
+      });
+      if (res.ok) {
+        const d = await res.json();
+        if (d.preferences) setNotifPrefs(d.preferences);
+      }
+    }
+  };
+
+  const sidebarGroupsVisible = useMemo(() => {
+    if (!isSystemAdminUser) return SIDEBAR_GROUPS;
+    return [
+      ...SIDEBAR_GROUPS,
+      { titleVi: 'Quản trị', titleEn: 'Admin', items: ['admin' as ScreenId] },
+    ];
+  }, [isSystemAdminUser]);
+
+  const navigate = (next: ScreenId) => {
+    setScreen(next);
+    setMobileDrawerOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const renderMain = () => {
+    switch (screen) {
+      case 'dashboard':
+        return (
+          <DashboardScreen
+            lang={lang}
+            user={user}
+            birth={birth}
+            batTu={batTu}
+            tuVi={tuVi}
+            natal={natal}
+            numerology={numerology}
+            predictions={predictions}
+            bigFive={bigFive}
+            onNavigate={navigate}
+          />
+        );
+      case 'profile':
+        return (
+          <ProfileScreen
+            lang={lang}
+            user={user}
+            birth={birth}
+            bigFive={bigFive}
+            behavior={behavior}
+            onNavigate={navigate}
+          />
+        );
+      case 'birth-input':
+        return <BirthInputScreen lang={lang} initial={birth} onSave={onSaveBirth} />;
+      case 'birth-chart':
+        return birth && batTu && tuVi && natal && numerology ? (
+          <BirthChartGraphScreen
+            lang={lang}
+            birth={birth}
+            batTu={batTu}
+            tuVi={tuVi}
+            natal={natal}
+            numerology={numerology}
+            bigFive={bigFive}
+            behavior={behavior}
+            predictions={predictions}
+          />
+        ) : (
+          <BirthRequiredCard lang={lang} titleVi="Nhập thông tin sinh để dựng bản đồ tri thức" titleEn="Enter birth data to build the knowledge graph" onNavigate={navigate} />
+        );
+      case 'synthesis':
+        return birth && categories.length > 0 ? (
+          <SynthesisScreen lang={lang} categories={categories} />
+        ) : (
+          <BirthRequiredCard lang={lang} titleVi="Nhập thông tin sinh để xem 12 chuyên mục ODF" titleEn="Enter birth data for 12-domain synthesis" onNavigate={navigate} />
+        );
+      case 'tu-vi':
+        return tuVi ? (
+          <TuViScreen lang={lang} chart={tuVi} />
+        ) : (
+          <BirthRequiredCard lang={lang} titleVi="Nhập ngày giờ sinh để lập lá số Tử Vi" titleEn="Enter birth data for Tử Vi chart" onNavigate={navigate} />
+        );
+      case 'bat-tu':
+        return batTu ? (
+          <BatTuScreen lang={lang} chart={batTu} />
+        ) : (
+          <BirthRequiredCard lang={lang} titleVi="Nhập ngày giờ sinh để lập lá số Bát Tự" titleEn="Enter birth data for Four Pillars chart" onNavigate={navigate} />
+        );
+      case 'kinh-dich':
+        return <KinhDichScreen lang={lang} />;
+      case 'numerology':
+        return numerology && batTrach ? (
+          <NumerologyScreen lang={lang} numerology={numerology} batTrach={batTrach} />
+        ) : (
+          <BirthRequiredCard lang={lang} titleVi="Nhập ngày sinh để tính Thần số học & Bát Trạch" titleEn="Enter birth data for Numerology & Bát Trạch" onNavigate={navigate} />
+        );
+      case 'astrology':
+        return natal ? (
+          <AstrologyScreen lang={lang} chart={natal} />
+        ) : (
+          <BirthRequiredCard lang={lang} titleVi="Nhập ngày giờ sinh để tính bản đồ sao phương Tây" titleEn="Enter birth data for Western Natal Chart" onNavigate={navigate} />
+        );
+      case 'psychology':
+        return (
+          <PsychologyScreen
+            lang={lang}
+            bigFive={bigFive}
+            behavior={behavior}
+            onSaveBigFive={onSaveBigFive}
+            onSaveBehavior={onSaveBehavior}
+          />
+        );
+      case 'career-wealth':
+        return birth ? (
+          <CareerWealthScreen lang={lang} birth={birth} behavior={behavior} onNavigate={navigate} />
+        ) : (
+          <BirthRequiredCard lang={lang} titleVi="Nhập thông tin sinh để tham khảo hướng sự nghiệp" titleEn="Enter birth data for career & finance reflection" onNavigate={navigate} />
+        );
+      case 'relationships':
+        return natal ? (
+          <RelationshipsScreen lang={lang} behavior={behavior} natal={natal} />
+        ) : (
+          <BirthRequiredCard lang={lang} titleVi="Nhập thông tin sinh để tham khảo tương hợp quan hệ" titleEn="Enter birth data for relationship reflection" onNavigate={navigate} />
+        );
+      case 'council':
+        return (
+          <CouncilScreen
+            lang={lang}
+            user={user}
+            token={token}
+            configStatus={configStatus}
+            birth={birth}
+            batTu={batTu}
+            tuVi={tuVi}
+            natal={natal}
+            bigFive={bigFive}
+            behavior={behavior}
+            sessions={councilSessions}
+            onSessionAdded={onSessionAdded}
+            onNavigate={navigate}
+          />
+        );
+      case 'timing-radar':
+        return birth && batTu && natal ? (
+          <TimingRadarScreen lang={lang} birth={birth} batTu={batTu} natal={natal} />
+        ) : (
+          <BirthRequiredCard
+            lang={lang}
+            titleVi="Nhập ngày giờ sinh để lập Bản đồ Nhịp 12 tháng"
+            titleEn="Enter birth data for your 12-Month Timing Radar"
+            onNavigate={navigate}
+          />
+        );
+      case 'forecast':
+        return <ForecastScreen lang={lang} onCreatePrediction={onCreatePrediction} />;
+      case 'ledger':
+        return (
+          <LedgerScreen
+            lang={lang}
+            predictions={predictions}
+            onVerify={onVerifyPrediction}
+            onNavigate={navigate}
+          />
+        );
+      case 'calibration':
+        return (
+          <CalibrationPassportScreen
+            lang={lang}
+            predictions={predictions}
+            onNavigate={navigate}
+          />
+        );
+      case 'report':
+        return birth && categories.length > 0 ? (
+          <MasterReportScreen lang={lang} birth={birth} categories={categories} predictions={predictions} />
+        ) : (
+          <BirthRequiredCard lang={lang} titleVi="Nhập thông tin sinh để xuất báo cáo tổng hợp" titleEn="Enter birth data to generate the master report" onNavigate={navigate} />
+        );
+      case 'settings':
+        return (
+          <SettingsScreen
+            lang={lang}
+            user={user}
+            token={token}
+            configStatus={configStatus}
+            onToggleLang={onToggleLang}
+            onConsentUpdate={onConsentUpdate}
+            onDeleteAccount={onDeleteAccount}
+            onLogout={onLogout}
+            onOpenAuth={onOpenAuth}
+            onOpenLegal={onOpenLegal}
+          />
+        );
+      case 'admin':
+        return <AdminConsoleScreen lang={lang} user={user} token={token} />;
+      default:
+        return null;
+    }
+  };
+
+  const bottomTabs: { id: ScreenId; label: string; icon: React.ReactNode }[] = [
+    { id: 'dashboard', label: lang === 'vi' ? 'Tổng quan' : 'Home', icon: <LayoutDashboard className="h-5 w-5" /> },
+    { id: 'synthesis', label: lang === 'vi' ? 'Bản mệnh' : 'Synthesis', icon: <Compass className="h-5 w-5" /> },
+    { id: 'council', label: lang === 'vi' ? 'Hội đồng' : 'Council', icon: <Sparkles className="h-5 w-5" /> },
+    { id: 'ledger', label: lang === 'vi' ? 'Sổ cái' : 'Ledger', icon: <Scale className="h-5 w-5" /> },
+    { id: 'settings', label: lang === 'vi' ? 'Cài đặt' : 'Settings', icon: <Settings className="h-5 w-5" /> },
+  ];
+
+  return (
+    <div className="sacred-sky-canvas relative flex min-h-screen text-[#F5F2EA]">
+      <AmbientCursorHalo />
+      <ScrollProgressRail />
+      {/* Desktop Sidebar */}
+      <aside className="no-print hidden w-64 shrink-0 border-r border-[#D4AF37]/15 bg-[#0A1020] lg:flex lg:flex-col">
+        <div className="flex h-16 items-center justify-between border-b border-[#D4AF37]/15 px-5">
+          <button
+            type="button"
+            onClick={() => navigate('dashboard')}
+            className="text-left cursor-pointer"
+          >
+            <div className="font-display text-2xl font-semibold leading-none text-[#F5F2EA] whitespace-nowrap">
+              Thiên Mệnh AI
+            </div>
+            <div className="mt-1 font-mono text-[9px] tracking-[0.18em] text-[#D4AF37]/80">
+              BY PROF.TOAN
+            </div>
+          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setNotifOpen(true)}
+              aria-label={lang === 'vi' ? 'Mở thông báo thông minh' : 'Open notifications'}
+              className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-[#D4AF37]/20 bg-[#060913]/70 text-slate-300 transition hover:border-[#D4AF37]/50 hover:text-[#E5C76B] cursor-pointer"
+            >
+              <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+              {unreadNotifCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#D4AF37] px-1 font-mono text-[9px] font-bold text-[#060913]">
+                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              aria-label={lang === 'vi' ? 'Tìm nhanh module (Ctrl+K)' : 'Quick Search (Ctrl+K)'}
+              title="Ctrl+K"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D4AF37]/20 bg-[#060913]/70 text-slate-300 transition hover:border-[#D4AF37]/50 hover:text-[#E5C76B] cursor-pointer"
+            >
+              <Search className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <nav className="flex-1 space-y-5 overflow-y-auto px-3.5 py-5" aria-label="Điều hướng chính">
+          {sidebarGroupsVisible.map((grp) => (
+            <div key={grp.titleEn}>
+              <p className="nav-group-label mb-2 px-2.5">
+                {lang === 'vi' ? grp.titleVi : grp.titleEn}
+              </p>
+              <ul className="space-y-1">
+                {grp.items.map((id) => {
+                  const isActive = screen === id;
+                  return (
+                    <li key={id}>
+                      <button
+                        type="button"
+                        aria-current={isActive ? 'page' : undefined}
+                        onClick={() => navigate(id)}
+                        className="nav-tab-item flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-3 text-left whitespace-nowrap cursor-pointer"
+                      >
+                        <span className={isActive ? 'text-[#E5C76B]' : 'text-slate-400/80'}>
+                          {NAV_ICONS[id]}
+                        </span>
+                        <span className="truncate">{NAV_LABELS[id][lang]}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </nav>
+
+        <div className="space-y-2.5 border-t border-[#D4AF37]/15 p-4 text-[11px] text-slate-400">
+          {user ? (
+            <button
+              type="button"
+              onClick={() => navigate('profile')}
+              className="flex w-full items-center gap-2.5 text-left transition hover:opacity-90 cursor-pointer"
+            >
+              <UserAvatar user={user} size="sm" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium text-[#F5F2EA]">{user.fullName}</div>
+                <div className="truncate text-[10px] text-slate-400">
+                  {user.authProvider === 'google' ? 'Google Verified' : user.email}
+                </div>
+              </div>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-3 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/20 cursor-pointer"
+            >
+              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{lang === 'vi' ? 'Đăng nhập để lưu dữ liệu' : 'Sign in to save'}</span>
+            </button>
+          )}
+
+          <div className="flex flex-col gap-1 border-t border-[#F5F2EA]/5 pt-2">
+            <button
+              type="button"
+              onClick={onOpenSupport}
+              className="flex min-h-[34px] w-full items-center gap-2 rounded-lg px-2 text-left text-[11px] font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/10 cursor-pointer"
+            >
+              <Heart className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{lang === 'vi' ? 'Ủng hộ nghiên cứu' : 'Support Research'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLegal('terms')}
+              className="flex min-h-[32px] w-full items-center gap-2 rounded-lg px-2 text-left text-[11px] text-slate-400 transition hover:bg-[#F5F2EA]/5 hover:text-[#F5F2EA] cursor-pointer"
+            >
+              <Scale className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{lang === 'vi' ? 'Pháp lý & Riêng tư' : 'Legal & Privacy'}</span>
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 border-t border-[#F5F2EA]/5 pt-2">
+            <SacredAudioToggle lang={lang} compact />
+            <button
+              type="button"
+              onClick={onToggleLang}
+              className="shrink-0 font-medium text-[#E5C76B] hover:underline cursor-pointer"
+            >
+              {lang === 'vi' ? 'EN' : 'VI'}
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Compact Mobile Top Header */}
+        <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#D4AF37]/15 bg-[#060913]/95 px-4 backdrop-blur-sm lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen(true)}
+            aria-label={lang === 'vi' ? 'Mở danh sách 20 màn hình' : 'Open navigation menu'}
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#F5F2EA] cursor-pointer"
+          >
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <span className="truncate font-display text-[22px] font-semibold tracking-[0.015em] text-[#F5F2EA]">
+            {NAV_LABELS[screen][lang]}
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setNotifOpen(true)}
+              aria-label={lang === 'vi' ? 'Mở thông báo thông minh' : 'Open notifications'}
+              className="relative flex min-h-[44px] min-w-[40px] items-center justify-center rounded-xl text-[#F5F2EA] cursor-pointer"
+            >
+              <Bell className="h-5 w-5" aria-hidden="true" />
+              {unreadNotifCount > 0 && (
+                <span className="absolute right-1 top-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#D4AF37] px-1 font-mono text-[9px] font-bold text-[#060913]">
+                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => (user ? navigate('profile') : onOpenAuth())}
+              aria-label={user ? (lang === 'vi' ? 'Hồ sơ cá nhân' : 'Profile') : (lang === 'vi' ? 'Đăng nhập' : 'Sign in')}
+              className="flex min-h-[44px] min-w-[40px] items-center justify-center rounded-xl cursor-pointer"
+            >
+              {user ? (
+                <UserAvatar user={user} size="xs" />
+              ) : (
+                <div className="flex h-8 w-8 items-center justify-center rounded-full border border-[#D4AF37]/35 bg-[#D4AF37]/10 text-[#E5C76B]">
+                  <UserRound className="h-4 w-4" aria-hidden="true" />
+                </div>
+              )}
+            </button>
+          </div>
+        </header>
+
+        <main className="relative mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-12">
+          <div
+            key={`sweep-${screen}`}
+            aria-hidden="true"
+            className="animate-horizon-sweep pointer-events-none mx-auto mb-3 h-px max-w-xl bg-gradient-to-r from-transparent via-[#E5C76B]/65 to-transparent"
+          />
+          <div key={screen} className="animate-screen-in">
+            {renderMain()}
+          </div>
+        </main>
+      </div>
+
+      {/* Mobile Bottom Thumb-Zone Tab Bar */}
+      <nav
+        aria-label={lang === 'vi' ? 'Thanh điều hướng dưới' : 'Bottom navigation'}
+        className="no-print fixed bottom-0 left-0 right-0 z-40 grid h-[64px] grid-cols-5 items-center border-t border-[#D4AF37]/20 bg-[#0A1020]/95 backdrop-blur-sm pb-safe lg:hidden"
+      >
+        {bottomTabs.map((tab) => {
+          const active = screen === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-current={active ? 'page' : undefined}
+              onClick={() => navigate(tab.id)}
+              className={`relative flex min-h-[50px] flex-col items-center justify-center gap-1 transition active:scale-[0.94] cursor-pointer ${
+                active ? 'text-[#E5C76B]' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="animate-indicator absolute top-0 h-[2px] w-9 rounded-full bg-gradient-to-r from-[#D4AF37] via-[#F8E8B0] to-[#D4AF37] shadow-[0_0_10px_rgba(229,199,107,0.65)]"
+                />
+              )}
+              <span className={`transition-transform duration-200 ${active ? 'scale-[1.06]' : ''}`}>
+                {tab.icon}
+              </span>
+              <span className={`bottom-tab-label whitespace-nowrap ${active ? 'bottom-tab-label-active' : ''}`}>
+                {tab.label}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Mobile Slide-Over All-Modules Drawer */}
+      {mobileDrawerOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setMobileDrawerOpen(false)} />
+          <div className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-[#D4AF37]/25 bg-[#0A1020]">
+            <div className="flex h-14 items-center justify-between border-b border-[#D4AF37]/15 px-4">
+              <span className="font-display text-2xl font-semibold tracking-[0.015em] text-[#F5F2EA]">Thiên Mệnh AI</span>
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                aria-label="Đóng menu"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center text-slate-300 cursor-pointer"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="flex-1 space-y-5 overflow-y-auto px-3.5 py-4">
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    setCommandOpen(true);
+                  }}
+                  className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl border border-[#D4AF37]/25 bg-[#060913]/80 px-3 text-[13px] font-medium text-slate-300 transition hover:border-[#D4AF37]/50 cursor-pointer"
+                >
+                  <Search className="h-4 w-4 text-[#E5C76B]" aria-hidden="true" />
+                  <span>{lang === 'vi' ? 'Tìm nhanh module…' : 'Jump to module…'}</span>
+                </button>
+                <SacredAudioToggle lang={lang} compact />
+              </div>
+              {sidebarGroupsVisible.map((grp) => (
+                <div key={grp.titleEn}>
+                  <p className="nav-group-label mb-1.5 px-2.5">
+                    {lang === 'vi' ? grp.titleVi : grp.titleEn}
+                  </p>
+                  <div className="space-y-0.5">
+                    {grp.items.map((id) => {
+                      const isActive = screen === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          aria-current={isActive ? 'page' : undefined}
+                          onClick={() => navigate(id)}
+                          className="nav-tab-item flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-left cursor-pointer"
+                        >
+                          <span className={isActive ? 'text-[#E5C76B]' : 'text-slate-400/80'}>
+                            {NAV_ICONS[id]}
+                          </span>
+                          <span className="truncate">{NAV_LABELS[id][lang]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              <div className="space-y-1.5 border-t border-[#D4AF37]/15 pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    onOpenSupport();
+                  }}
+                  className="flex min-h-[42px] w-full items-center gap-2 rounded-xl px-3 text-left text-xs font-medium text-[#E5C76B] hover:bg-[#D4AF37]/10 cursor-pointer"
+                >
+                  <Heart className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{lang === 'vi' ? 'Ủng hộ nghiên cứu (Vietcombank / ZaloPay)' : 'Support Research'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    onOpenLegal('terms');
+                  }}
+                  className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 text-left text-xs text-slate-300 hover:bg-[#F5F2EA]/5 cursor-pointer"
+                >
+                  <Scale className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{lang === 'vi' ? 'Pháp lý & Bảo vệ dữ liệu' : 'Legal & Privacy'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleLang}
+                  className="flex min-h-[40px] w-full items-center justify-between rounded-xl px-3 text-left text-xs text-slate-300 hover:bg-[#F5F2EA]/5 cursor-pointer"
+                >
+                  <span>{lang === 'vi' ? 'Ngôn ngữ' : 'Language'}</span>
+                  <span className="font-semibold text-[#E5C76B]">{lang === 'vi' ? 'Tiếng Việt' : 'English'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <BackToTopButton lang={lang} />
+      <CommandPalette
+        open={commandOpen}
+        lang={lang}
+        onClose={() => setCommandOpen(false)}
+        onNavigate={navigate}
+        onToggleLang={onToggleLang}
+      />
+      <NotificationCenterDrawer
+        open={notifOpen}
+        lang={lang}
+        user={user}
+        token={token}
+        notifications={notifications}
+        preferences={notifPrefs}
+        pushSubscribed={pushSubscribed}
+        syncing={syncingNotifs}
+        onClose={() => setNotifOpen(false)}
+        onSync={syncNotifications}
+        onMarkRead={handleMarkNotifRead}
+        onMarkAllRead={handleMarkAllNotifsRead}
+        onDismiss={handleDismissNotif}
+        onSavePreferences={handleSaveNotifPrefs}
+        onPushStatusChange={setPushSubscribed}
+        onNavigate={navigate}
+        onOpenAuth={onOpenAuth}
+      />
+    </div>
+  );
+}

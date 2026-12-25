@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi" class="dark">
+<html lang="vi" class="dark" style="background-color:#060913">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -9,23 +9,56 @@
     <meta property="og:title" content="Thiên Mệnh AI – Omni Destiny Intelligence | Prof.TOAN" />
     <meta property="og:description" content="Công trình của Giáo Sư - Prof.TOAN: Thấu hiểu bản thân, nhìn nhận quy luật, chủ động kiến tạo tương lai bằng khoa học xác suất và huyền học Đông – Tây minh bạch." />
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="vi_VN" />
+    <meta property="og:image" content="/pwa-512x512.png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="Thiên Mệnh AI – Omni Destiny Intelligence" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Thiên Mệnh AI – Omni Destiny Intelligence | Prof.TOAN" />
+    <meta name="twitter:description" content="Thấu hiểu bản thân, nhìn nhận quy luật, chủ động kiến tạo tương lai bằng khoa học xác suất và huyền học Đông – Tây minh bạch." />
+    <meta name="twitter:image" content="/pwa-512x512.png" />
+    <meta name="format-detection" content="telephone=no" />
     <meta name="theme-color" content="#060913" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Thiên Mệnh" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="preload" as="image" href="/src/assets/images/cosmic_astrolabe_hero_1798168386535.jpg" fetchpriority="high" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
+      rel="preload"
+      as="style"
       href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
-      rel="stylesheet"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
+    <style>
+      html,body{margin:0;background:#060913;color:#F5F2EA;font-family:system-ui,-apple-system,BlinkMacSystemFont,sans-serif}
+      .tm-boot{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(ellipse 80% 50% at 50% -10%,rgba(212,175,55,.12),transparent 65%),#060913}
+      .tm-ring{width:46px;height:46px;border-radius:9999px;border:1.5px solid rgba(212,175,55,.2);border-top-color:#E5C76B;animation:tm-spin .9s linear infinite}
+      .tm-title{font-family:Georgia,"Times New Roman",serif;font-size:22px;font-weight:600;letter-spacing:.04em;color:#F5F2EA}
+      .tm-sub{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:rgba(229,199,107,.78)}
+      @keyframes tm-spin{to{transform:rotate(360deg)}}
+    </style>
   </head>
   <body class="bg-[#060913] text-[#F5F2EA] antialiased selection:bg-[#D4AF37]/30 selection:text-[#F5F2EA]">
-    <div id="root"></div>
+    <div id="root">
+      <div class="tm-boot" role="status" aria-label="Đang tải Thiên Mệnh AI">
+        <div class="tm-ring" aria-hidden="true"></div>
+        <div class="tm-title">Thiên Mệnh AI</div>
+        <div class="tm-sub">Omni Destiny Intelligence</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -21,6 +21,7 @@ import { ElementBalanceChart, KnowledgeGraphSVG, NatalWheelSVG } from '../charts
 import { EpistemicText, Panel, SectionHeader } from '../ui/Primitives';
 import { UserAvatar } from '../ui/GoogleBrand';
 import { AnimatedNumber } from '../ui/SmartEffects';
+import { MeridianHeaderLine, SacredMandala } from '../ui/SacredEffects';
 
 const CITY_PRESETS = [
   { label: 'TP. Hồ Chí Minh, Việt Nam', lat: 10.7769, lon: 106.7009, tz: 7, iana: 'Asia/Ho_Chi_Minh' },
@@ -45,12 +46,12 @@ export function DashboardScreen({
   onNavigate,
 }: {
   lang: Language;
-  user: UserAccount;
-  birth: BirthProfile;
-  batTu: BatTuChart;
-  tuVi: TuViChart;
-  natal: NatalChart;
-  numerology: NumerologyReport;
+  user: UserAccount | null;
+  birth: BirthProfile | null;
+  batTu: BatTuChart | null;
+  tuVi: TuViChart | null;
+  natal: NatalChart | null;
+  numerology: NumerologyReport | null;
   predictions: PredictionRecord[];
   bigFive: BigFiveScores | null;
   onNavigate: (s: ScreenId) => void;
@@ -60,25 +61,58 @@ export function DashboardScreen({
 
   return (
     <div className="space-y-6">
-      <SectionHeader
-        eyebrow={user.isDemo ? (isVi ? 'Chế độ DEMO minh họa' : 'Demo Workspace') : isVi ? 'Không gian cá nhân' : 'Personal Workspace'}
-        title={isVi ? `Xin chào, ${birth.fullName}` : `Welcome, ${birth.fullName}`}
-        subtitle={
-          isVi
-            ? `${birth.day}/${birth.month}/${birth.year} · ${birth.birthPlace} · Lưu niên ${batTu.currentYearPillar.year} (${batTu.currentYearPillar.canChi})`
-            : `${birth.day}/${birth.month}/${birth.year} · ${birth.birthPlace} · Year ${batTu.currentYearPillar.year} (${batTu.currentYearPillar.canChi})`
-        }
-        lang={lang}
-        action={
-          <button
-            type="button"
-            onClick={() => onNavigate('birth-input')}
-            className="min-h-[42px] rounded-xl border border-[#D4AF37]/35 px-4 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/10 whitespace-nowrap cursor-pointer"
-          >
-            {isVi ? 'Cập nhật dữ liệu sinh' : 'Edit Birth Data'}
-          </button>
-        }
-      />
+      <div className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/15 bg-[#0A1020]/55 px-5 py-5 sm:px-6">
+        <SacredMandala
+          className="absolute -right-24 -top-24 hidden h-64 w-64 sm:block"
+          subtle
+        />
+        <div className="relative z-10">
+          <SectionHeader
+            eyebrow={
+              user
+                ? isVi
+                  ? 'Không gian cá nhân'
+                  : 'Personal Workspace'
+                : isVi
+                ? 'Phiên tạm chưa lưu máy chủ'
+                : 'Temporary Local Session'
+            }
+            title={
+              birth?.fullName
+                ? isVi
+                  ? `Xin chào, ${birth.fullName}`
+                  : `Welcome, ${birth.fullName}`
+                : user?.fullName
+                ? isVi
+                  ? `Xin chào, ${user.fullName}`
+                  : `Welcome, ${user.fullName}`
+                : isVi
+                ? 'Không gian Thiên Mệnh AI'
+                : 'Thiên Mệnh AI Workspace'
+            }
+            subtitle={
+              birth && batTu
+                ? isVi
+                  ? `${birth.day}/${birth.month}/${birth.year} · ${birth.birthPlace} · Lưu niên ${batTu.currentYearPillar.year} (${batTu.currentYearPillar.canChi})`
+                  : `${birth.day}/${birth.month}/${birth.year} · ${birth.birthPlace} · Year ${batTu.currentYearPillar.year} (${batTu.currentYearPillar.canChi})`
+                : isVi
+                ? 'Nhập ngày giờ sinh thật của bạn để tính toán lá số xác định — không sử dụng dữ liệu mẫu giả lập.'
+                : 'Enter your real birth details to compute deterministic charts — zero fake data.'
+            }
+            lang={lang}
+            action={
+              <button
+                type="button"
+                onClick={() => onNavigate('birth-input')}
+                className="btn-sheen min-h-[42px] rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/8 px-4 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/15 whitespace-nowrap cursor-pointer"
+              >
+                {isVi ? 'Cập nhật dữ liệu sinh' : 'Edit Birth Data'}
+              </button>
+            }
+          />
+          <MeridianHeaderLine lang={lang} className="mt-3" />
+        </div>
+      </div>
 
       {/* Core Metric Strip — Clean single-level cards with tabular numbers */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -88,10 +122,16 @@ export function DashboardScreen({
             <EpistemicText kind="SYMBOLIC" lang={lang} />
           </div>
           <p className="font-display text-2xl font-semibold text-[#F5F2EA]">
-            {batTu.dayMaster.stemName} · {batTu.dayMaster.element}
+            {batTu ? `${batTu.dayMaster.stemName} · ${batTu.dayMaster.element}` : '—'}
           </p>
           <p className="text-xs text-slate-400">
-            {isVi ? `Ước tính ${batTu.dayMaster.strengthEstimate} (${batTu.dayMaster.strengthScore}/100 quy ước)` : `${batTu.dayMaster.strengthEstimate} (${batTu.dayMaster.strengthScore}/100)`}
+            {batTu
+              ? isVi
+                ? `Ước tính ${batTu.dayMaster.strengthEstimate} (${batTu.dayMaster.strengthScore}/100 quy ước)`
+                : `${batTu.dayMaster.strengthEstimate} (${batTu.dayMaster.strengthScore}/100)`
+              : isVi
+              ? 'Chưa nhập dữ liệu sinh'
+              : 'No birth data yet'}
           </p>
         </Panel>
 
@@ -101,9 +141,11 @@ export function DashboardScreen({
             <EpistemicText kind="SYMBOLIC" lang={lang} />
           </div>
           <p className="font-display text-2xl font-semibold text-[#F5F2EA]">
-            {tuVi.menhBranchName} · {tuVi.cucName}
+            {tuVi ? `${tuVi.menhBranchName} · ${tuVi.cucName}` : '—'}
           </p>
-          <p className="text-xs text-slate-400">{tuVi.lunarDateLabel}</p>
+          <p className="text-xs text-slate-400">
+            {tuVi ? tuVi.lunarDateLabel : isVi ? 'Chưa nhập dữ liệu sinh' : 'No birth data yet'}
+          </p>
         </Panel>
 
         <Panel className="space-y-1.5">
@@ -112,10 +154,18 @@ export function DashboardScreen({
             <EpistemicText kind="SYMBOLIC" lang={lang} />
           </div>
           <p className="font-display text-2xl font-semibold text-[#F5F2EA]">
-            {natal.sunSign.nameVi} · {isVi ? `Số ${numerology.lifePath}` : `Path ${numerology.lifePath}`}
+            {natal && numerology
+              ? `${natal.sunSign.nameVi} · ${isVi ? `Số ${numerology.lifePath}` : `Path ${numerology.lifePath}`}`
+              : '—'}
           </p>
           <p className="text-xs text-slate-400">
-            {isVi ? `Mọc ${natal.ascendant.sign.nameVi} · Trăng ${natal.moonSign.nameVi}` : `ASC ${natal.ascendant.sign.nameEn} · Moon ${natal.moonSign.nameEn}`}
+            {natal
+              ? isVi
+                ? `Mọc ${natal.ascendant.sign.nameVi} · Trăng ${natal.moonSign.nameVi}`
+                : `ASC ${natal.ascendant.sign.nameEn} · Moon ${natal.moonSign.nameEn}`
+              : isVi
+              ? 'Chưa nhập dữ liệu sinh'
+              : 'No birth data yet'}
           </p>
         </Panel>
 
@@ -125,7 +175,11 @@ export function DashboardScreen({
             <EpistemicText kind="VERIFIED" lang={lang} />
           </div>
           <p className="font-mono text-2xl font-semibold text-[#7DD3FC]">
-            <AnimatedNumber value={stats.brierScore} decimals={3} />
+            {stats.brierScore !== null ? (
+              <AnimatedNumber value={stats.brierScore} decimals={3} />
+            ) : (
+              '—'
+            )}
           </p>
           <p className="text-xs tabular-nums text-slate-400">
             {isVi
@@ -144,18 +198,46 @@ export function DashboardScreen({
             </h2>
             <button
               type="button"
-              onClick={() => onNavigate('bat-tu')}
+              onClick={() => onNavigate(batTu ? 'bat-tu' : 'birth-input')}
               className="text-xs text-[#E5C76B] hover:underline cursor-pointer"
             >
-              {isVi ? 'Xem chi tiết Tứ Trụ' : 'Open Four Pillars'}
+              {batTu
+                ? isVi
+                  ? 'Xem chi tiết Tứ Trụ'
+                  : 'Open Four Pillars'
+                : isVi
+                ? 'Nhập ngày sinh'
+                : 'Enter Birth Data'}
             </button>
           </div>
-          <ElementBalanceChart distribution={batTu.elementDistribution} />
-          <p className="text-xs leading-relaxed text-slate-400">
-            {isVi
-              ? `Tiết khí lúc sinh: ${batTu.solarTermAtBirth}. Nhóm hành bổ trợ theo quy ước Tử Bình: ${batTu.dayMaster.favorableElements.join(', ')}.`
-              : `Birth solar term: ${batTu.solarTermAtBirth}. Balanced support elements: ${batTu.dayMaster.favorableElements.join(', ')}.`}
-          </p>
+          {batTu ? (
+            <>
+              <ElementBalanceChart distribution={batTu.elementDistribution} />
+              <p className="text-xs leading-relaxed text-slate-400">
+                {isVi
+                  ? `Tiết khí lúc sinh: ${batTu.solarTermAtBirth}. Nhóm hành bổ trợ theo quy ước Tử Bình: ${batTu.dayMaster.favorableElements.join(', ')}.`
+                  : `Birth solar term: ${batTu.solarTermAtBirth}. Balanced support elements: ${batTu.dayMaster.favorableElements.join(', ')}.`}
+              </p>
+            </>
+          ) : (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#D4AF37]/25 bg-[#060913]/50 px-5 py-10 text-center">
+              <p className="text-sm font-medium text-[#F5F2EA]">
+                {isVi ? 'Chưa có biểu đồ Ngũ Hành' : 'No Five Elements chart yet'}
+              </p>
+              <p className="mt-1.5 max-w-sm text-xs text-slate-400">
+                {isVi
+                  ? 'Hãy nhập ngày, giờ và nơi sinh thật của bạn để hệ thống tính toán Tứ Trụ theo đúng Tiết Khí thiên văn.'
+                  : 'Enter your real birth date, time, and city to compute accurate solar-term pillars.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('birth-input')}
+                className="mt-4 min-h-[40px] rounded-xl bg-[#D4AF37] px-5 text-xs font-semibold text-[#060913] cursor-pointer"
+              >
+                {isVi ? 'Nhập dữ liệu sinh' : 'Enter Birth Data'}
+              </button>
+            </div>
+          )}
         </Panel>
 
         <Panel className="lg:col-span-5 flex flex-col justify-between space-y-4">
@@ -166,7 +248,9 @@ export function DashboardScreen({
             <ul className="space-y-2.5 text-sm">
               <li className="flex items-center justify-between border-b border-[#F5F2EA]/5 pb-2">
                 <span className="text-slate-300">{isVi ? 'Dữ liệu sinh & múi giờ' : 'Birth & timezone data'}</span>
-                <span className="text-xs text-emerald-300">{isVi ? 'Đã sẵn sàng' : 'Ready'}</span>
+                <span className={`text-xs ${birth ? 'text-emerald-300' : 'text-amber-300'}`}>
+                  {birth ? (isVi ? 'Đã sẵn sàng' : 'Ready') : isVi ? 'Chưa nhập' : 'Missing'}
+                </span>
               </li>
               <li className="flex items-center justify-between border-b border-[#F5F2EA]/5 pb-2">
                 <span className="text-slate-300">{isVi ? 'Khảo sát tâm lý Big Five' : 'Big Five assessment'}</span>
@@ -180,7 +264,7 @@ export function DashboardScreen({
               </li>
               <li className="flex items-center justify-between">
                 <span className="text-slate-300">{isVi ? 'Kỹ năng & Mục tiêu' : 'Goals recorded'}</span>
-                <span className="font-mono text-xs tabular-nums text-[#E5C76B]">{birth.currentGoals.length}</span>
+                <span className="font-mono text-xs tabular-nums text-[#E5C76B]">{birth?.currentGoals.length ?? 0}</span>
               </li>
             </ul>
           </div>
@@ -205,8 +289,10 @@ export function DashboardScreen({
       </div>
 
       {/* Quick Module Launchers */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {[
+          { id: 'timing-radar' as ScreenId, title: isVi ? 'Nhịp 12 tháng · Xuất .ics' : '12-Month Timing Radar', sub: isVi ? 'Bát Tự · Transits · Thần số' : 'Eastern · Western · Numerology' },
+          { id: 'calibration' as ScreenId, title: isVi ? 'Hộ chiếu Hiệu chuẩn' : 'Calibration Passport', sub: isVi ? 'Brier · Bias · Reliability Curve' : 'Empirical calibration score' },
           { id: 'synthesis' as ScreenId, title: isVi ? '12 Chuyên mục cuộc đời' : '12 Life Categories', sub: isVi ? 'Tổng hợp 5 lớp ODF' : 'ODF 5-layer synthesis' },
           { id: 'tu-vi' as ScreenId, title: isVi ? 'Lá số Tử Vi 12 cung' : 'Tu Vi 12 Palaces', sub: isVi ? 'Nam Phái · 14 chính tinh' : '14 primary stars' },
           { id: 'kinh-dich' as ScreenId, title: isVi ? 'Gieo quẻ Kinh Dịch' : 'I Ching 64 Hexagrams', sub: isVi ? 'Quẻ chủ, quẻ biến, hào động' : 'Primary & transformed' },
@@ -239,8 +325,8 @@ export function ProfileScreen({
   onNavigate,
 }: {
   lang: Language;
-  user: UserAccount;
-  birth: BirthProfile;
+  user: UserAccount | null;
+  birth: BirthProfile | null;
   bigFive: BigFiveScores | null;
   behavior: BehaviorProfile | null;
   onNavigate: (s: ScreenId) => void;
@@ -257,34 +343,60 @@ export function ProfileScreen({
       />
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel className="space-y-4">
-          <div className="flex items-center gap-3.5 border-b border-[#F5F2EA]/10 pb-4">
-            <UserAvatar user={user} size="lg" />
-            <div className="min-w-0">
-              <h2 className="truncate font-display text-2xl font-semibold text-[#F5F2EA]">{user.fullName}</h2>
-              <p className="truncate font-mono text-xs text-slate-400">{user.email}</p>
+          {user ? (
+            <>
+              <div className="flex items-center gap-3.5 border-b border-[#F5F2EA]/10 pb-4">
+                <UserAvatar user={user} size="lg" />
+                <div className="min-w-0">
+                  <h2 className="truncate font-display text-2xl font-semibold text-[#F5F2EA]">{user.fullName}</h2>
+                  <p className="truncate font-mono text-xs text-slate-400">{user.email}</p>
+                </div>
+              </div>
+              <dl className="space-y-2 text-sm">
+                <div className="flex justify-between border-b border-[#F5F2EA]/5 pb-2">
+                  <dt className="text-slate-400">{isVi ? 'Phương thức đăng nhập' : 'Sign-in method'}</dt>
+                  <dd className="text-[#E5C76B]">
+                    {user.authProvider === 'google'
+                      ? isVi
+                        ? 'Google (Gmail) · Đã xác minh'
+                        : 'Google · Verified'
+                      : isVi
+                      ? 'Email & Mật khẩu'
+                      : 'Email & Password'}
+                  </dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-slate-400">{isVi ? 'Múi giờ' : 'Timezone'}</dt>
+                  <dd className="font-mono text-xs text-slate-300">
+                    {birth ? `${birth.timezoneIana} (UTC+${birth.timezoneOffsetHours})` : '—'}
+                  </dd>
+                </div>
+              </dl>
+            </>
+          ) : (
+            <div className="space-y-3">
+              <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
+                {isVi ? 'Phiên khách tạm thời' : 'Temporary Guest Session'}
+              </h2>
+              <p className="text-xs leading-relaxed text-slate-400">
+                {isVi
+                  ? 'Dữ liệu bạn nhập hiện chỉ lưu trong bộ nhớ trình duyệt và sẽ được xóa khi tải lại trang. Đăng nhập Google (Gmail) hoặc Email để đồng bộ an toàn.'
+                  : 'Entered data stays strictly in memory until reload. Sign in to save securely.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('auth')}
+                className="min-h-[42px] rounded-xl bg-[#D4AF37] px-5 text-xs font-semibold text-[#060913] cursor-pointer"
+              >
+                {isVi ? 'Đăng nhập / Đăng ký' : 'Sign In / Register'}
+              </button>
             </div>
-          </div>
-          <dl className="space-y-2 text-sm">
-            <div className="flex justify-between border-b border-[#F5F2EA]/5 pb-2">
-              <dt className="text-slate-400">{isVi ? 'Phương thức đăng nhập' : 'Sign-in method'}</dt>
-              <dd className="text-[#E5C76B]">
-                {user.isDemo
-                  ? 'DEMO'
-                  : user.authProvider === 'google'
-                  ? isVi ? 'Google (Gmail) · Đã xác minh' : 'Google · Verified'
-                  : isVi ? 'Email & Mật khẩu' : 'Email & Password'}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-slate-400">{isVi ? 'Múi giờ' : 'Timezone'}</dt>
-              <dd className="font-mono text-xs text-slate-300">{birth.timezoneIana} (UTC+{birth.timezoneOffsetHours})</dd>
-            </div>
-          </dl>
+          )}
         </Panel>
 
         <Panel className="space-y-3">
           <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">{isVi ? 'Mục tiêu ưu tiên' : 'Active Goals'}</h2>
-          {birth.currentGoals.length === 0 ? (
+          {!birth || birth.currentGoals.length === 0 ? (
             <p className="text-sm text-slate-400">{isVi ? 'Chưa có mục tiêu nào.' : 'No active goals yet.'}</p>
           ) : (
             <ul className="space-y-2 text-sm text-slate-300">
@@ -323,31 +435,32 @@ export function BirthInputScreen({
   onSave,
 }: {
   lang: Language;
-  initial: BirthProfile;
+  initial: BirthProfile | null;
   onSave: (p: Omit<BirthProfile, 'id' | 'userId' | 'updatedAt'>) => Promise<void>;
 }) {
   const isVi = lang === 'vi';
   const [form, setForm] = useState({
-    label: initial.label,
-    fullName: initial.fullName,
-    inputType: initial.inputType,
-    year: initial.year,
-    month: initial.month,
-    day: initial.day,
-    hour: initial.hour,
-    minute: initial.minute,
-    isLunarLeapMonth: Boolean(initial.isLunarLeapMonth),
-    timeCertainty: initial.timeCertainty,
-    genderConvention: initial.genderConvention,
-    birthPlace: initial.birthPlace,
-    latitude: initial.latitude,
-    longitude: initial.longitude,
-    timezoneOffsetHours: initial.timezoneOffsetHours,
-    timezoneIana: initial.timezoneIana,
-    goalsText: initial.currentGoals.join('\n'),
+    label: initial?.label ?? 'Hồ sơ chính',
+    fullName: initial?.fullName ?? '',
+    inputType: initial?.inputType ?? ('solar' as 'solar' | 'lunar'),
+    year: initial?.year ?? ('' as number | ''),
+    month: initial?.month ?? ('' as number | ''),
+    day: initial?.day ?? ('' as number | ''),
+    hour: initial?.hour ?? 12,
+    minute: initial?.minute ?? 0,
+    isLunarLeapMonth: Boolean(initial?.isLunarLeapMonth),
+    timeCertainty: initial?.timeCertainty ?? ('exact' as BirthProfile['timeCertainty']),
+    genderConvention: initial?.genderConvention ?? ('male' as 'male' | 'female'),
+    birthPlace: initial?.birthPlace ?? 'TP. Hồ Chí Minh, Việt Nam',
+    latitude: initial?.latitude ?? 10.7769,
+    longitude: initial?.longitude ?? 106.7009,
+    timezoneOffsetHours: initial?.timezoneOffsetHours ?? 7,
+    timezoneIana: initial?.timezoneIana ?? 'Asia/Ho_Chi_Minh',
+    goalsText: initial?.currentGoals.join('\n') ?? '',
   });
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
 
   const handleCityPreset = (label: string) => {
     const city = CITY_PRESETS.find((c) => c.label === label);
@@ -366,14 +479,22 @@ export function BirthInputScreen({
     e.preventDefault();
     setSaving(true);
     setNotice('');
+    setError('');
     try {
+      const y = Number(form.year);
+      const m = Number(form.month);
+      const d = Number(form.day);
+      if (!y || !m || !d || y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) {
+        setError(isVi ? 'Vui lòng nhập đầy đủ ngày, tháng, năm sinh hợp lệ (1900–2100).' : 'Please enter a valid birth date (1900–2100).');
+        return;
+      }
       await onSave({
         label: form.label,
-        fullName: form.fullName,
+        fullName: form.fullName.trim(),
         inputType: form.inputType,
-        year: Number(form.year),
-        month: Number(form.month),
-        day: Number(form.day),
+        year: y,
+        month: m,
+        day: d,
         hour: Number(form.hour),
         minute: Number(form.minute),
         isLunarLeapMonth: form.isLunarLeapMonth,
@@ -391,8 +512,8 @@ export function BirthInputScreen({
           .slice(0, 10),
       });
       setNotice(isVi ? 'Đã lưu dữ liệu sinh và tính toán lại toàn bộ lá số Đông – Tây.' : 'Saved and recalculated all Eastern & Western charts.');
-    } catch {
-      setNotice(isVi ? 'Không thể lưu dữ liệu. Vui lòng kiểm tra lại.' : 'Failed to save birth profile.');
+    } catch (err) {
+      setError((err as Error).message || (isVi ? 'Không thể lưu dữ liệu. Vui lòng kiểm tra lại.' : 'Failed to save birth profile.'));
     } finally {
       setSaving(false);
     }
@@ -456,15 +577,15 @@ export function BirthInputScreen({
             </div>
             <div>
               <label htmlFor="bi-day" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Ngày' : 'Day'}</label>
-              <input id="bi-day" type="number" min={1} max={31} value={form.day} onChange={(e) => setForm({ ...form, day: Number(e.target.value) })} className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 font-mono text-sm text-[#F5F2EA]" />
+              <input id="bi-day" type="number" required min={1} max={31} placeholder="16" value={form.day} onChange={(e) => setForm({ ...form, day: e.target.value ? Number(e.target.value) : '' })} className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 font-mono text-sm text-[#F5F2EA]" />
             </div>
             <div>
               <label htmlFor="bi-month" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Tháng' : 'Month'}</label>
-              <input id="bi-month" type="number" min={1} max={12} value={form.month} onChange={(e) => setForm({ ...form, month: Number(e.target.value) })} className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 font-mono text-sm text-[#F5F2EA]" />
+              <input id="bi-month" type="number" required min={1} max={12} placeholder="08" value={form.month} onChange={(e) => setForm({ ...form, month: e.target.value ? Number(e.target.value) : '' })} className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 font-mono text-sm text-[#F5F2EA]" />
             </div>
             <div>
               <label htmlFor="bi-year" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Năm (1900–2100)' : 'Year'}</label>
-              <input id="bi-year" type="number" min={1900} max={2100} value={form.year} onChange={(e) => setForm({ ...form, year: Number(e.target.value) })} className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 font-mono text-sm text-[#F5F2EA]" />
+              <input id="bi-year" type="number" required min={1900} max={2100} placeholder="1995" value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value ? Number(e.target.value) : '' })} className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 font-mono text-sm text-[#F5F2EA]" />
             </div>
           </div>
 
@@ -559,6 +680,7 @@ export function BirthInputScreen({
               <Save className="h-4 w-4" aria-hidden="true" />
               <span>{saving ? (isVi ? 'Đang tính toán…' : 'Calculating…') : (isVi ? 'Lưu & Tính toán lại' : 'Save & Recalculate')}</span>
             </button>
+            {error && <span role="alert" className="text-xs text-rose-300">{error}</span>}
             {notice && <span className="text-xs text-emerald-300">{notice}</span>}
           </div>
         </form>

@@ -72,6 +72,17 @@ test('evaluatePredictions returns null scores when no verified outcomes exist', 
   assert.ok(res.warnings.length > 0);
 });
 
+test('evaluatePredictions handles empty list cleanly with null scores', () => {
+  const res = evaluatePredictions([]);
+  assert.equal(res.totalPredictions, 0);
+  assert.equal(res.verifiedCount, 0);
+  assert.equal(res.pendingCount, 0);
+  assert.equal(res.brierScore, null);
+  assert.equal(res.logLoss, null);
+  assert.equal(res.accuracyAt50, null);
+  assert.equal(res.brierSkillScore, null);
+});
+
 test('wilsonCI95 returns bounded probabilities', () => {
   const ci = wilsonCI95(8, 10);
   assert.ok(ci !== null);

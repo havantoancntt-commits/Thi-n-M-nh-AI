@@ -243,8 +243,8 @@ export function calculateBatTu(profile: BirthProfile, referenceYear = new Date()
     (profile.genderConvention === 'female' && !isYangYear);
   const step = isForward ? 1 : -1;
 
-  // Simplified transparent start age based on days to next/prev solar term (3 days = 1 year rule)
-  const degInTerm = sunLon % 30;
+  // Start age based on ecliptic degrees to next/prev Tiết (solar term boundary starts at 315° Lập Xuân, 3° ≈ 1 year)
+  const degInTerm = (sunLon - 315 + 360) % 30;
   const distDeg = isForward ? 30 - degInTerm : degInTerm;
   const startAge = Math.max(1, Math.min(10, Math.round(distDeg / 3)));
 
@@ -265,11 +265,17 @@ export function calculateBatTu(profile: BirthProfile, referenceYear = new Date()
     };
   });
 
-  const curYearStem = ((referenceYear + 6) % 10 + 10) % 10;
-  const curYearBranch = ((referenceYear + 8) % 12 + 12) % 12;
-  const curMonth = new Date().getMonth() + 1;
-  const curMonthBranch = (curMonth + 1) % 12;
-  const curMonthStem = (((curYearStem % 5) * 2 + 2) + (curMonth - 1)) % 10;
+  const now = new Date();
+  const todayJd = jdFromDate(now.getDate(), now.getMonth() + 1, now.getFullYear());
+  const todaySunLon = getSunLongitudeDeg(todayJd, tz);
+  const curBtYear = getSolarBatTuYear(now.getDate(), now.getMonth() + 1, now.getFullYear(), tz);
+  const activeRefYear = referenceYear === now.getFullYear() ? curBtYear : referenceYear;
+  const curYearStem = ((activeRefYear + 6) % 10 + 10) % 10;
+  const curYearBranch = ((activeRefYear + 8) % 12 + 12) % 12;
+  const curMonthBranch = getSolarMonthBranch(todaySunLon);
+  const curMonthOrder = (curMonthBranch - 2 + 12) % 12; // 0 = Dần .. 11 = Sửu
+  const curMonth = curMonthOrder + 1;
+  const curMonthStem = (((curYearStem % 5) * 2 + 2) + curMonthOrder) % 10;
 
   const termIdx = getSolarTermIndex(jd, tz);
   const notes: string[] = [
@@ -281,7 +287,7 @@ export function calculateBatTu(profile: BirthProfile, referenceYear = new Date()
     notes.push('Cảnh báo: Giờ sinh chưa chắc chắn chính xác — Trụ Giờ và các luận điểm liên quan có độ bất định cao.');
   }
   if (profile.hour >= 23) {
-    notes.push('Áp dụng quy ước chuyển ngày từ 23:00 (giờ Tý sớm) cho Trụ Ngày.');
+    notes.push('Áp dụng quy ước chuyển ngày từ 23:00 (giờ Tý muộn / Dạ Tý) cho Trụ Ngày.');
   }
 
   return {
@@ -303,7 +309,7 @@ export function calculateBatTu(profile: BirthProfile, referenceYear = new Date()
     elementDistribution: dist,
     luckPillars,
     currentYearPillar: {
-      year: referenceYear,
+      year: activeRefYear,
       canChi: getStemBranchLabel(curYearStem, curYearBranch),
       tenGodVi: getTenGod(dayMasterStem, curYearStem),
     },

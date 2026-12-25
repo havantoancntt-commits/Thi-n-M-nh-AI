@@ -47,17 +47,29 @@ export function StarfieldCanvas({
     }
 
     let stars: Star[] = [];
+    interface Meteor {
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      life: number;
+      maxLife: number;
+      len: number;
+    }
+    let meteor: Meteor | null = null;
+    let nextMeteorAt = 2800 + Math.random() * 4500;
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       width = Math.max(1, rect.width);
       height = Math.max(1, rect.height);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const isMobile = width < 640;
+      const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.5);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const count = width < 640 ? Math.min(18, density) : Math.min(34, density);
+      const count = isMobile ? Math.min(14, density) : Math.min(30, density);
       stars = Array.from({ length: count }, (_, i) => ({
         x: Math.random() * width,
         y: Math.random() * height,
@@ -126,6 +138,53 @@ export function StarfieldCanvas({
           : `rgba(245, 242, 234, ${(s.alpha * 0.75 * twinkle).toFixed(3)})`;
         ctx.fill();
       }
+
+      // Rare, serene shooting star drifting gently across the sky
+      if (!prefersReduced) {
+        if (!meteor && t > nextMeteorAt) {
+          const fromRight = Math.random() > 0.35;
+          meteor = {
+            x: fromRight ? width * (0.45 + Math.random() * 0.5) : Math.random() * width * 0.45,
+            y: Math.random() * height * 0.28,
+            vx: fromRight ? -4.2 : 4.2,
+            vy: 1.85,
+            life: 0,
+            maxLife: 72,
+            len: 78 + Math.random() * 44,
+          };
+        }
+        if (meteor) {
+          meteor.x += meteor.vx;
+          meteor.y += meteor.vy;
+          meteor.life += 1;
+          const progress = meteor.life / meteor.maxLife;
+          const alpha = Math.sin(progress * Math.PI) * 0.65;
+          const norm = Math.hypot(meteor.vx, meteor.vy);
+          const tailX = meteor.x - (meteor.vx / norm) * meteor.len;
+          const tailY = meteor.y - (meteor.vy / norm) * meteor.len;
+
+          const grad = ctx.createLinearGradient(tailX, tailY, meteor.x, meteor.y);
+          grad.addColorStop(0, 'rgba(229, 199, 107, 0)');
+          grad.addColorStop(0.7, `rgba(229, 199, 107, ${(alpha * 0.45).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(248, 240, 212, ${alpha.toFixed(3)})`);
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.moveTo(tailX, tailY);
+          ctx.lineTo(meteor.x, meteor.y);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(meteor.x, meteor.y, 1.5, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 248, 224, ${alpha.toFixed(3)})`;
+          ctx.fill();
+
+          if (meteor.life >= meteor.maxLife) {
+            meteor = null;
+            nextMeteorAt = t + 7500 + Math.random() * 5500;
+          }
+        }
+      }
     };
 
     let inView = true;
@@ -140,12 +199,32 @@ export function StarfieldCanvas({
         : null;
     visObserver?.observe(canvas);
 
+    let lastFrameTime = 0;
+    const minInterval = () => (width < 640 ? 48 : 32);
     const loop = (t: number) => {
-      if (!document.hidden && inView) {
+      rafId = 0;
+      if (document.hidden) return;
+      if (inView && t - lastFrameTime >= minInterval()) {
+        lastFrameTime = t;
         drawFrame(t);
       }
       if (!prefersReduced) {
         rafId = window.requestAnimationFrame(loop);
+      }
+    };
+
+    const startLoop = () => {
+      if (!prefersReduced && !document.hidden && !rafId) {
+        rafId = window.requestAnimationFrame(loop);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      } else {
+        startLoop();
       }
     };
 
@@ -157,18 +236,18 @@ export function StarfieldCanvas({
 
     resize();
     drawFrame(0);
-    if (!prefersReduced) {
-      rafId = window.requestAnimationFrame(loop);
-    }
+    startLoop();
 
     window.addEventListener('resize', resize, { passive: true });
     window.addEventListener('pointermove', handleMove, { passive: true });
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       visObserver?.disconnect();
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', handleMove);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [density]);
 
@@ -312,7 +391,7 @@ export function AnimatedNumber({
     let raf = 0;
 
     const tick = (now: number) => {
-      const progress = Math.min(1, (now - startTime) / duration);
+      const progress = Math.max(0, Math.min(1, (now - startTime) / duration));
       const eased = 1 - Math.pow(1 - progress, 3);
       setDisplay(start + diff * eased);
       if (progress < 1) {
@@ -383,13 +462,15 @@ const COMMAND_MODULES: { id: ScreenId; groupVi: string; groupEn: string; keyword
   { id: 'career-wealth', groupVi: 'Phương Tây & Tâm lý', groupEn: 'Career', keywords: 'su nghiep tai van cong viec' },
   { id: 'relationships', groupVi: 'Phương Tây & Tâm lý', groupEn: 'Relations', keywords: 'quan he tinh duyen doi tac' },
   { id: 'council', groupVi: 'AI & Kiểm chứng', groupEn: 'AI', keywords: 'hoi dong ai 7 agent gemini debate' },
+  { id: 'timing-radar', groupVi: 'AI & Kiểm chứng', groupEn: 'Timing', keywords: 'nhip 12 thang timing radar lich ics tiet khi transit' },
   { id: 'forecast', groupVi: 'AI & Kiểm chứng', groupEn: 'Forecast', keywords: 'du bao xac suat kich ban khoa' },
   { id: 'ledger', groupVi: 'AI & Kiểm chứng', groupEn: 'Ledger', keywords: 'so cai sha-256 brier calibration' },
+  { id: 'calibration', groupVi: 'AI & Kiểm chứng', groupEn: 'Calibration', keywords: 'ho chieu hieu chuan calibration passport bias ece sharpness reliability' },
   { id: 'report', groupVi: 'AI & Kiểm chứng', groupEn: 'Report', keywords: 'bao cao pdf in xuat master' },
   { id: 'settings', groupVi: 'AI & Kiểm chứng', groupEn: 'Settings', keywords: 'cai dat quyen rieng tu sql pwa' },
 ];
 
-/** Instant Glassmorphic Command Palette (Ctrl/Cmd + K) across all 18 modules + quick actions. */
+/** Instant Glassmorphic Command Palette (Ctrl/Cmd + K) across all 20 modules + quick actions. */
 export function CommandPalette({
   open,
   lang,

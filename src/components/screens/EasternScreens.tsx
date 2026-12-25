@@ -13,6 +13,7 @@ import type { BatTrachReport, NumerologyReport } from '../../lib/calculations/nu
 import type { Language } from '../../lib/types';
 import { ElementBalanceChart } from '../charts/CosmicCharts';
 import { Panel, SectionHeader } from '../ui/Primitives';
+import { sacredAudio } from '../../lib/audio/sacredAudio';
 
 // Traditional 4x4 grid positions mapping branchIdx (0=Tý..11=Hợi) on desktop only
 const TUVI_GRID_POS: Record<number, string> = {
@@ -233,9 +234,15 @@ function HexagramBars({ bits, movingIndices = [] }: { bits: string; movingIndice
       {[5, 4, 3, 2, 1, 0].map((idx) => {
         const isYang = bits[idx] === '1';
         const isMoving = movingIndices.includes(idx + 1);
-        const col = isMoving ? 'bg-[#E5C76B]' : 'bg-[#F5F2EA]/85';
+        const col = isMoving
+          ? 'bg-gradient-to-r from-[#D4AF37] via-[#F8E8B0] to-[#D4AF37] shadow-[0_0_10px_rgba(229,199,107,0.45)]'
+          : 'bg-[#F5F2EA]/85';
         return (
-          <div key={idx} className="flex items-center gap-2">
+          <div
+            key={idx}
+            style={{ animationDelay: `${idx * 75}ms` }}
+            className="animate-divination-line flex items-center gap-2"
+          >
             {isYang ? (
               <div className={`h-2 flex-1 rounded-sm ${col}`} />
             ) : (
@@ -257,6 +264,7 @@ function HexagramBars({ bits, movingIndices = [] }: { bits: string; movingIndice
 export function KinhDichScreen({ lang }: { lang: Language }) {
   const isVi = lang === 'vi';
   const [question, setQuestion] = useState('');
+  const [castKey, setCastKey] = useState(0);
   const [result, setResult] = useState<IChingCastingResult>(() =>
     interpretIChingLines([7, 8, 7, 9, 8, 7], 'Làm thế nào để giữ nhịp độ phát triển bền vững năm nay?')
   );
@@ -264,6 +272,8 @@ export function KinhDichScreen({ lang }: { lang: Language }) {
 
   const handleCast = () => {
     setResult(castIChingRandom(question || 'Chiêm nghiệm tình huống hiện tại'));
+    setCastKey((k) => k + 1);
+    sacredAudio.playRitualChime();
   };
 
   const filteredHex = HEXAGRAMS_64.filter((h) => {
@@ -313,7 +323,7 @@ export function KinhDichScreen({ lang }: { lang: Language }) {
           </button>
         </div>
 
-        <div className="grid gap-5 pt-2 md:grid-cols-3">
+        <div key={castKey} className="grid gap-5 pt-2 md:grid-cols-3">
           {[
             { label: isVi ? 'Quẻ Chủ' : 'Primary', hex: result.primaryHexagram, showMoving: true },
             { label: isVi ? 'Quẻ Hỗ (nội tại)' : 'Nuclear', hex: result.nuclearHexagram, showMoving: false },

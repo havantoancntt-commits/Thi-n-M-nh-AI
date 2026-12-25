@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Lock, Printer, Send, ShieldAlert, Trash2 } from 'lucide-react';
+import { Download, Heart, Lock, Printer, Scale, Send, ShieldAlert, Trash2 } from 'lucide-react';
 import type {
   AppConfigStatus,
   BehaviorProfile,
@@ -10,14 +10,15 @@ import type {
   LifeCategoryReport,
   PredictionCategory,
   PredictionRecord,
+  ScreenId,
   UserAccount,
   UserConsent,
 } from '../../lib/types';
-import { DEMO_COUNCIL_SESSION } from '../../lib/demoData';
 import { CATEGORY_LABELS_VI, evaluatePredictions, stratifyMetrics } from '../../lib/forecast/metrics';
 import { formatDateShort, formatNum, formatPct, TEXT } from '../../lib/i18n';
 import { CalibrationChartSVG } from '../charts/CosmicCharts';
 import { EpistemicText, PWAInstallButton, Panel, SectionHeader } from '../ui/Primitives';
+import { SupportPanel } from '../ui/SupportDonate';
 import type { BatTuChart } from '../../lib/calculations/battu';
 import type { TuViChart } from '../../lib/calculations/tuvi';
 import type { NatalChart } from '../../lib/calculations/astrology';
@@ -35,19 +36,21 @@ export function CouncilScreen({
   behavior,
   sessions,
   onSessionAdded,
+  onNavigate,
 }: {
   lang: Language;
-  user: UserAccount;
+  user: UserAccount | null;
   token: string | null;
   configStatus: AppConfigStatus | null;
-  birth: BirthProfile;
-  batTu: BatTuChart;
-  tuVi: TuViChart;
-  natal: NatalChart;
+  birth: BirthProfile | null;
+  batTu: BatTuChart | null;
+  tuVi: TuViChart | null;
+  natal: NatalChart | null;
   bigFive: BigFiveScores | null;
   behavior: BehaviorProfile | null;
   sessions: CouncilSession[];
   onSessionAdded: (s: CouncilSession) => void;
+  onNavigate: (s: ScreenId) => void;
 }) {
   const isVi = lang === 'vi';
   const [question, setQuestion] = useState('');
@@ -56,7 +59,8 @@ export function CouncilScreen({
   const [error, setError] = useState('');
   const [active, setActive] = useState<CouncilSession | null>(sessions[0] ?? null);
 
-  const canRunLive = Boolean(configStatus?.geminiConfigured && token && !user.isDemo);
+  const hasConsent = Boolean(user?.consent?.aiCouncilProcessing);
+  const canRunLive = Boolean(configStatus?.geminiConfigured && token && user && hasConsent);
 
   const handleRunLive = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,12 +79,12 @@ export function CouncilScreen({
           domain,
           language: lang,
           contextSnapshot: {
-            birthDate: `${birth.day}/${birth.month}/${birth.year} ${birth.hour}:${birth.minute} (${birth.inputType})`,
-            timeCertainty: birth.timeCertainty,
-            goals: birth.currentGoals,
-            batTuDayMaster: `${batTu.dayMaster.stemName} (${batTu.dayMaster.element})`,
-            tuViMenh: `${tuVi.menhBranchName} / ${tuVi.cucName}`,
-            astrology: `Sun ${natal.sunSign.nameEn}, Moon ${natal.moonSign.nameEn}, ASC ${natal.ascendant.sign.nameEn}`,
+            birthDate: birth ? `${birth.day}/${birth.month}/${birth.year} ${birth.hour}:${birth.minute} (${birth.inputType})` : 'INSUFFICIENT_DATA',
+            timeCertainty: birth?.timeCertainty ?? 'unknown',
+            goals: birth?.currentGoals ?? [],
+            batTuDayMaster: batTu ? `${batTu.dayMaster.stemName} (${batTu.dayMaster.element})` : 'INSUFFICIENT_DATA',
+            tuViMenh: tuVi ? `${tuVi.menhBranchName} / ${tuVi.cucName}` : 'INSUFFICIENT_DATA',
+            astrology: natal ? `Sun ${natal.sunSign.nameEn}, Moon ${natal.moonSign.nameEn}, ASC ${natal.ascendant.sign.nameEn}` : 'INSUFFICIENT_DATA',
             bigFive: bigFive ?? 'INSUFFICIENT_DATA',
             behavior: behavior ?? 'INSUFFICIENT_DATA',
           },
@@ -166,30 +170,42 @@ export function CouncilScreen({
               <Send className="h-4 w-4" aria-hidden="true" />
               <span>{loading ? (isVi ? 'Đang điều phối 7 Agent…' : 'Orchestrating 7 Agents…') : (isVi ? 'Chạy Hội đồng Gemini trực tiếp' : 'Run Live Gemini Council')}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setActive(DEMO_COUNCIL_SESSION)}
-              className="min-h-[44px] rounded-xl border border-[#D4AF37]/35 px-4 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/10 cursor-pointer"
-            >
-              {isVi ? 'Xem bản mẫu DEMO (7 Agent)' : 'Load Labeled DEMO Sample'}
-            </button>
-            {user.isDemo && configStatus?.geminiConfigured && (
-              <span className="text-xs text-slate-400">
-                {isVi ? 'Đăng nhập tài khoản để gọi Gemini API trực tiếp.' : 'Sign in to invoke live Gemini API.'}
-              </span>
+            {!user && (
+              <button
+                type="button"
+                onClick={() => onNavigate('auth')}
+                className="min-h-[44px] rounded-xl border border-[#D4AF37]/35 px-4 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/10 cursor-pointer"
+              >
+                {isVi ? 'Đăng nhập để chạy trực tiếp' : 'Sign in to run live'}
+              </button>
+            )}
+            {user && !hasConsent && (
+              <button
+                type="button"
+                onClick={() => onNavigate('settings')}
+                className="min-h-[44px] rounded-xl border border-amber-400/40 bg-amber-950/30 px-4 text-xs font-medium text-amber-200 transition hover:bg-amber-950/50 cursor-pointer"
+              >
+                {isVi ? 'Bật đồng ý xử lý AI (NĐ 13/2023)' : 'Enable AI consent'}
+              </button>
             )}
           </div>
           {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
         </form>
       </Panel>
 
+      {!active && (
+        <Panel className="py-10 text-center text-xs text-slate-400">
+          {isVi
+            ? 'Chưa có phiên phản biện nào. Nhập câu hỏi thực tế của bạn và chạy Hội đồng 7 AI Agent trực tiếp từ Gemini API (không dùng kết quả mẫu giả lập).'
+            : 'No council sessions yet. Enter your question to invoke the live 7-Agent Gemini Council.'}
+        </Panel>
+      )}
+
       {active && (
         <div className="space-y-5">
           <Panel className="space-y-3 border-[#D4AF37]/30">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-              <span className="font-semibold text-[#E5C76B]">
-                {active.mode === 'LIVE_GEMINI' ? TEXT[lang].liveBadge : TEXT[lang].demoBadge}
-              </span>
+              <span className="font-semibold text-[#E5C76B]">{TEXT[lang].liveBadge}</span>
               <span>·</span>
               <span className="font-mono">{active.modelVersion}</span>
               <span>·</span>
@@ -289,9 +305,9 @@ export function ForecastScreen({
     setNotice('');
     setSaving(true);
     try {
-      const optShare = Math.min(40, Math.round(probPct * 0.35));
-      const baseShare = Math.max(20, probPct - optShare);
-      const advShare = Math.max(10, 100 - probPct);
+      const advShare = 100 - probPct;
+      const optShare = Math.round(probPct * 0.35);
+      const baseShare = probPct - optShare;
       await onCreatePrediction({
         predictionCategory: category,
         targetEvent: targetEvent.trim(),
@@ -467,10 +483,12 @@ export function LedgerScreen({
   lang,
   predictions,
   onVerify,
+  onNavigate,
 }: {
   lang: Language;
   predictions: PredictionRecord[];
   onVerify: (id: string, status: 'SUCCEEDED' | 'FAILED' | 'INSUFFICIENT_DATA', note: string, method: string) => Promise<void>;
+  onNavigate: (s: ScreenId) => void;
 }) {
   const isVi = lang === 'vi';
   const stats = evaluatePredictions(predictions);
@@ -508,6 +526,15 @@ export function LedgerScreen({
         }
         epistemic="VERIFIED"
         lang={lang}
+        action={
+          <button
+            type="button"
+            onClick={() => onNavigate('calibration')}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/8 px-4 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/15 whitespace-nowrap cursor-pointer"
+          >
+            <span>{isVi ? 'Hộ chiếu Hiệu chuẩn' : 'Calibration Passport'}</span>
+          </button>
+        }
       />
 
       {stats.warnings.length > 0 && (
@@ -585,23 +612,56 @@ export function LedgerScreen({
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">Prediction Ledger</h2>
-          <div className="flex gap-1 rounded-xl bg-[#0A1020] p-1">
+          <div
+            role="tablist"
+            aria-label={isVi ? 'Bộ lọc sổ cái' : 'Ledger filter'}
+            className="flex gap-1 rounded-xl border border-[#D4AF37]/15 bg-[#0A1020] p-1"
+          >
             {(['all', 'pending', 'verified'] as const).map((k) => (
               <button
                 key={k}
                 type="button"
+                role="tab"
+                aria-selected={filter === k}
                 onClick={() => setFilter(k)}
-                className={`min-h-[36px] rounded-lg px-3 text-xs font-medium transition cursor-pointer ${
-                  filter === k ? 'bg-[#D4AF37] text-[#060913]' : 'text-slate-300 hover:text-[#F5F2EA]'
+                className={`seg-tab min-h-[38px] rounded-lg px-3.5 whitespace-nowrap cursor-pointer ${
+                  filter === k
+                    ? 'seg-tab-active'
+                    : 'text-slate-300 hover:bg-[#F5F2EA]/5 hover:text-[#F8E8B0]'
                 }`}
               >
-                {k === 'all' ? 'Tất cả' : k === 'pending' ? 'Chờ xác minh' : 'Đã xác minh'}
+                {k === 'all'
+                  ? isVi ? 'Tất cả' : 'All'
+                  : k === 'pending'
+                  ? isVi ? 'Chờ xác minh' : 'Pending'
+                  : isVi ? 'Đã xác minh' : 'Verified'}
               </button>
             ))}
           </div>
         </div>
 
         <div className="space-y-3">
+          {filtered.length === 0 && (
+            <Panel className="space-y-3 py-10 text-center">
+              <p className="text-sm font-medium text-[#F5F2EA]">
+                {isVi
+                  ? 'Chưa có dự báo nào trong sổ cái'
+                  : 'No predictions locked yet'}
+              </p>
+              <p className="mx-auto max-w-md text-xs text-slate-400">
+                {isVi
+                  ? 'Thiên Mệnh AI không chèn dự báo giả. Hãy tạo mục tiêu đầu tiên của bạn để khóa mã băm SHA-256 và đo Brier Score khi đến hạn.'
+                  : 'No fabricated records are seeded. Create your first forecast to lock its SHA-256 hash.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('forecast')}
+                className="min-h-[42px] rounded-xl bg-[#D4AF37] px-5 text-xs font-semibold text-[#060913] cursor-pointer"
+              >
+                {isVi ? 'Tạo dự báo xác suất đầu tiên' : 'Create First Forecast'}
+              </button>
+            </Panel>
+          )}
           {filtered.map((p) => (
             <Panel key={p.predictionId} className="space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -612,7 +672,6 @@ export function LedgerScreen({
                     <span>{CATEGORY_LABELS_VI[p.predictionCategory]}</span>
                     <span>·</span>
                     <span>Hạn: {p.targetDueDate}</span>
-                    {p.isDemo && <><span>·</span><span className="text-amber-300">DEMO</span></>}
                   </div>
                   <p className="mt-1 text-sm font-medium text-[#F5F2EA]">{p.targetEvent}</p>
                   <p className="mt-1 text-xs text-slate-400">{p.successDefinition}</p>
@@ -756,39 +815,37 @@ export function SettingsScreen({
   onConsentUpdate,
   onDeleteAccount,
   onLogout,
+  onOpenAuth,
+  onOpenLegal,
 }: {
   lang: Language;
-  user: UserAccount;
+  user: UserAccount | null;
   token: string | null;
   configStatus: AppConfigStatus | null;
   onToggleLang: () => void;
   onConsentUpdate: (c: Omit<UserConsent, 'updatedAt'>) => Promise<void>;
   onDeleteAccount: () => Promise<void>;
   onLogout: () => void;
+  onOpenAuth: () => void;
+  onOpenLegal: (tab?: 'terms' | 'privacy' | 'donation') => void;
 }) {
   const isVi = lang === 'vi';
   const [consent, setConsent] = useState<Omit<UserConsent, 'updatedAt'>>({
-    storeBirthData: user.consent.storeBirthData,
-    storeAssessmentData: user.consent.storeAssessmentData,
-    personalIntelligenceMemory: user.consent.personalIntelligenceMemory,
-    aiCouncilProcessing: user.consent.aiCouncilProcessing,
+    storeBirthData: Boolean(user?.consent.storeBirthData),
+    storeAssessmentData: Boolean(user?.consent.storeAssessmentData),
+    personalIntelligenceMemory: Boolean(user?.consent.personalIntelligenceMemory),
+    aiCouncilProcessing: Boolean(user?.consent.aiCouncilProcessing),
   });
   const [notice, setNotice] = useState('');
 
   const handleSaveConsent = async () => {
     await onConsentUpdate(consent);
-    setNotice(isVi ? 'Đã cập nhật tùy chọn quyền riêng tư.' : 'Privacy preferences updated.');
+    setNotice(isVi ? 'Đã cập nhật tùy chọn quyền riêng tư (Nghị định 13/2023/NĐ-CP).' : 'Privacy preferences updated.');
   };
 
   const handleExport = async () => {
-    if (!token || user.isDemo) {
-      const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), user }, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'thien-menh-ai-demo-export.json';
-      a.click();
-      URL.revokeObjectURL(url);
+    if (!token || !user) {
+      setNotice(isVi ? 'Đăng nhập để xuất dữ liệu tài khoản được lưu trên máy chủ.' : 'Sign in to export saved account data.');
       return;
     }
     const res = await fetch('/api/user/export', { headers: { Authorization: `Bearer ${token}` } });
@@ -829,8 +886,25 @@ export function SettingsScreen({
               </dd>
             </div>
             <div className="flex justify-between border-b border-[#F5F2EA]/5 pb-2">
-              <dt className="text-slate-400">Lưu trữ dữ liệu</dt>
-              <dd className="font-mono text-slate-300">{configStatus?.storageMode ?? 'SERVER_JSON_STORE'}</dd>
+              <dt className="text-slate-400">Web Push (PWA)</dt>
+              <dd className={configStatus?.webPushConfigured ? 'text-emerald-300' : 'text-amber-300'}>
+                {configStatus?.webPushConfigured
+                  ? isVi ? 'Đã sẵn sàng (Chuông thông báo góc trên)' : 'Ready (Notification bell)'
+                  : isVi ? 'Chưa kích hoạt' : 'Not enabled'}
+              </dd>
+            </div>
+            <div className="flex flex-col gap-1 border-b border-[#F5F2EA]/5 pb-2">
+              <div className="flex justify-between gap-2">
+                <dt className="text-slate-400">{isVi ? 'Lưu trữ dữ liệu' : 'Data storage'}</dt>
+                <dd className="font-mono text-slate-300">{configStatus?.storageMode ?? 'SERVER_JSON_STORE'}</dd>
+              </div>
+              {configStatus?.storageMode === 'SERVERLESS_TMP_STORE' && (
+                <p className="text-[11px] leading-relaxed text-amber-300/90">
+                  {isVi
+                    ? 'Đang chạy trên môi trường Serverless (Vercel /tmp). Để lưu trữ bền vững đa phiên, hãy kết nối PostgreSQL/Supabase bằng tệp Schema SQL 19 bảng bên dưới.'
+                    : 'Running on Serverless (/tmp). Connect PostgreSQL/Supabase using the 19-table SQL schema below for durable multi-instance persistence.'}
+                </p>
+              )}
             </div>
             <div className="flex justify-between">
               <dt className="text-slate-400">Ngôn ngữ giao diện</dt>
@@ -876,29 +950,61 @@ export function SettingsScreen({
           </div>
           {notice && <p className="text-xs text-emerald-300">{notice}</p>}
           <div className="flex flex-wrap gap-2 pt-2">
-            <button type="button" onClick={handleSaveConsent} className="min-h-[42px] rounded-xl bg-[#D4AF37] px-4 text-xs font-semibold text-[#060913] cursor-pointer">
-              Lưu tùy chọn
-            </button>
-            <button type="button" onClick={handleExport} className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#F5F2EA]/15 px-4 text-xs text-[#F5F2EA] cursor-pointer">
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              Xuất dữ liệu JSON
-            </button>
-            <button type="button" onClick={onLogout} className="min-h-[42px] rounded-xl border border-[#F5F2EA]/15 px-4 text-xs text-slate-300 cursor-pointer">
-              Đăng xuất
-            </button>
-            {!user.isDemo && (
-              <button
-                type="button"
-                onClick={onDeleteAccount}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-rose-500/40 px-4 text-xs text-rose-300 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Xóa tài khoản & dữ liệu
+            {user ? (
+              <>
+                <button type="button" onClick={handleSaveConsent} className="min-h-[42px] rounded-xl bg-[#D4AF37] px-4 text-xs font-semibold text-[#060913] cursor-pointer">
+                  {isVi ? 'Lưu tùy chọn' : 'Save Preferences'}
+                </button>
+                <button type="button" onClick={handleExport} className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#F5F2EA]/15 px-4 text-xs text-[#F5F2EA] cursor-pointer">
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  {isVi ? 'Xuất dữ liệu JSON' : 'Export JSON'}
+                </button>
+                <button type="button" onClick={onLogout} className="min-h-[42px] rounded-xl border border-[#F5F2EA]/15 px-4 text-xs text-slate-300 cursor-pointer">
+                  {isVi ? 'Đăng xuất' : 'Log out'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onDeleteAccount}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-rose-500/40 px-4 text-xs text-rose-300 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {isVi ? 'Xóa tài khoản & dữ liệu' : 'Delete Account'}
+                </button>
+              </>
+            ) : (
+              <button type="button" onClick={onOpenAuth} className="min-h-[42px] rounded-xl bg-[#D4AF37] px-5 text-xs font-semibold text-[#060913] cursor-pointer">
+                {isVi ? 'Đăng nhập để quản lý dữ liệu máy chủ' : 'Sign in to manage server data'}
               </button>
             )}
           </div>
+          <div className="flex flex-wrap items-center gap-4 border-t border-[#F5F2EA]/10 pt-3 text-xs text-slate-400">
+            <button
+              type="button"
+              onClick={() => onOpenLegal('terms')}
+              className="inline-flex items-center gap-1.5 text-[#E5C76B] hover:underline cursor-pointer"
+            >
+              <Scale className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isVi ? 'Điều khoản & NĐ 147/2024' : 'Terms & Disclaimer'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLegal('privacy')}
+              className="text-[#E5C76B] hover:underline cursor-pointer"
+            >
+              {isVi ? 'Chính sách dữ liệu (NĐ 13/2023)' : 'Privacy Policy'}
+            </button>
+          </div>
         </Panel>
       </div>
+
+      {/* Voluntary Support / Donate Section */}
+      <Panel id="support-donate" className="border-[#D4AF37]/25">
+        <div className="mb-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-[#E5C76B]">
+          <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Vietcombank · ZaloPay</span>
+        </div>
+        <SupportPanel lang={lang} />
+      </Panel>
     </div>
   );
 }

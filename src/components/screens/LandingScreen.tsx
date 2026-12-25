@@ -2,9 +2,10 @@ import React from 'react';
 import {
   ArrowRight,
   Compass,
+  Heart,
   Layers,
   Lock,
-  Quote,
+  Scale,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
@@ -16,27 +17,38 @@ import {
   ScrollProgressRail,
   StarfieldCanvas,
 } from '../ui/SmartEffects';
+import {
+  AmbientCursorHalo,
+  MeridianHeaderLine,
+  SacredAudioToggle,
+  SacredMandala,
+} from '../ui/SacredEffects';
 import { GoogleGIcon } from '../ui/GoogleBrand';
 import type { Language } from '../../lib/types';
 
 export function LandingScreen({
   lang,
   onToggleLang,
-  onEnterDemo,
+  onStartFree,
   onOpenAuth,
+  onOpenSupport,
+  onOpenLegal,
 }: {
   lang: Language;
   onToggleLang: () => void;
-  onEnterDemo: () => void;
+  onStartFree: () => void;
   onOpenAuth: () => void;
+  onOpenSupport: () => void;
+  onOpenLegal: (tab?: 'terms' | 'privacy' | 'donation') => void;
 }) {
   const isVi = lang === 'vi';
 
   return (
-    <div className="min-h-screen bg-[#060913] text-[#F5F2EA]">
+    <div className="sacred-sky-canvas relative min-h-screen text-[#F5F2EA]">
+      <AmbientCursorHalo />
       <ScrollProgressRail />
       {/* Strict 3-zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 border-b border-[#D4AF37]/15 bg-[#060913]/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-[#D4AF37]/15 bg-[#060913]/92 backdrop-blur-sm">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
           <a
             href="#top"
@@ -51,19 +63,19 @@ export function LandingScreen({
           </a>
 
           <nav
-            className="hidden items-center gap-7 text-xs font-medium tracking-wide text-slate-300 md:flex"
+            className="hidden items-center gap-7 md:flex"
             aria-label="Điều hướng chính"
           >
-            <a href="#founder" className="whitespace-nowrap shrink-0 transition hover:text-[#E5C76B]">
+            <a href="#founder" className="header-nav-link whitespace-nowrap shrink-0">
               {isVi ? 'Giáo Sư – Prof.TOAN' : 'Prof.TOAN'}
             </a>
-            <a href="#odf" className="whitespace-nowrap shrink-0 transition hover:text-[#E5C76B]">
+            <a href="#odf" className="header-nav-link whitespace-nowrap shrink-0">
               {isVi ? 'Phương pháp ODF' : 'ODF Method'}
             </a>
-            <a href="#modules" className="whitespace-nowrap shrink-0 transition hover:text-[#E5C76B]">
+            <a href="#modules" className="header-nav-link whitespace-nowrap shrink-0">
               {isVi ? '15 Module' : '15 Modules'}
             </a>
-            <a href="#verification" className="whitespace-nowrap shrink-0 transition hover:text-[#E5C76B]">
+            <a href="#verification" className="header-nav-link whitespace-nowrap shrink-0">
               {isVi ? 'Kiểm chứng' : 'Verification'}
             </a>
           </nav>
@@ -88,6 +100,7 @@ export function LandingScreen({
               alt="Quả cầu thiên văn bằng đồng vàng cổ điển trên nền vũ trụ xanh đêm"
               className="h-full w-full"
               imgClassName="object-right opacity-85"
+              priority
             />
             <div className="absolute inset-0 bg-gradient-to-r from-[#060913] via-[#060913]/88 to-[#060913]/25" />
             <div className="absolute inset-0 bg-gradient-to-t from-[#060913] via-transparent to-[#060913]/40" />
@@ -97,6 +110,11 @@ export function LandingScreen({
               className="animate-aura-drift pointer-events-none absolute -top-24 left-0 h-[440px] w-[620px] bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.13),transparent_68%)]"
             />
             <StarfieldCanvas className="absolute inset-0 h-full w-full opacity-75" density={34} />
+            {/* Counter-rotating antique-gold sacred astrolabe mandala */}
+            <SacredMandala
+              className="absolute -right-24 top-1/2 hidden h-[640px] w-[640px] -translate-y-1/2 lg:block"
+              subtle
+            />
           </div>
 
           <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-24 lg:px-8 lg:py-32">
@@ -135,10 +153,10 @@ export function LandingScreen({
               <div className="animate-fade-up-delay-3 mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <button
                   type="button"
-                  onClick={onEnterDemo}
+                  onClick={onStartFree}
                   className="btn-sheen inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] px-6 py-3 text-sm font-semibold text-[#060913] shadow-[0_10px_30px_-10px_rgba(212,175,55,0.5)] transition duration-200 hover:brightness-105 hover:shadow-[0_14px_36px_-10px_rgba(212,175,55,0.65)] active:scale-[0.98] whitespace-nowrap cursor-pointer"
                 >
-                  <span>{isVi ? 'Khám phá bản DEMO ngay' : 'Explore Interactive Demo'}</span>
+                  <span>{isVi ? 'Bắt đầu phân tích ngay' : 'Start Analysis Free'}</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
@@ -151,7 +169,7 @@ export function LandingScreen({
                 </button>
               </div>
 
-              <div className="animate-fade-up-delay-3 mt-6 flex flex-wrap items-center gap-5 text-xs text-slate-400">
+              <div className="animate-fade-up-delay-3 mt-6 flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs text-slate-400">
                 <button
                   type="button"
                   onClick={onToggleLang}
@@ -159,8 +177,10 @@ export function LandingScreen({
                 >
                   {isVi ? 'Switch to English' : 'Chuyển sang Tiếng Việt'}
                 </button>
+                <SacredAudioToggle lang={lang} />
                 <PWAInstallButton lang={lang} />
               </div>
+              <MeridianHeaderLine lang={lang} className="mt-4 opacity-80" />
             </div>
 
             {/* Clean Architectural Specs Strip (real product numbers with smooth count-up) */}
@@ -236,7 +256,7 @@ export function LandingScreen({
 
               {/* Editorial Manifesto Block */}
               <div className="panel-luxury rounded-3xl border border-[#D4AF37]/25 bg-[#0A1020]/90 p-7 sm:p-10 lg:col-span-8">
-                <Quote className="h-8 w-8 text-[#D4AF37]/50" aria-hidden="true" />
+                <Scale className="h-8 w-8 text-[#D4AF37]/60" aria-hidden="true" />
                 <blockquote className="mt-4 font-display text-2xl font-medium italic leading-[1.45] text-[#F5F2EA] sm:text-[30px] text-balance">
                   {isVi
                     ? '“Đỉnh cao của trí tuệ dự báo không phải là nói trước điều chắc chắn sẽ xảy ra — mà là giúp con người nhìn thấy quy luật, đo lường sự bất định và tự tay chọn lấy tương lai sáng suốt nhất.”'
@@ -397,8 +417,16 @@ export function LandingScreen({
         </section>
 
         {/* Ethical Charter & Closing CTA */}
-        <section className="relative mx-auto max-w-4xl px-4 py-20 text-center sm:px-6 lg:px-8">
-          <Reveal>
+        <section className="relative overflow-hidden mx-auto max-w-4xl px-4 py-24 text-center sm:px-6 lg:px-8">
+          <SacredMandala
+            className="absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2"
+            subtle
+          />
+          <Reveal className="relative z-10">
+          <div
+            aria-hidden="true"
+            className="mx-auto mb-6 h-px w-24 bg-gradient-to-r from-transparent via-[#D4AF37]/65 to-transparent"
+          />
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-[#E5C76B]">
             {isVi ? 'Cam kết đạo đức & minh bạch' : 'Ethics & Transparency Charter'}
           </p>
@@ -415,10 +443,10 @@ export function LandingScreen({
           <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <button
               type="button"
-              onClick={onEnterDemo}
+              onClick={onStartFree}
               className="btn-sheen inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] px-7 py-3 text-sm font-semibold text-[#060913] shadow-[0_10px_30px_-10px_rgba(212,175,55,0.45)] transition hover:brightness-105 active:scale-[0.98] cursor-pointer"
             >
-              <span>{isVi ? 'Mở không gian phân tích (DEMO)' : 'Open Analysis Workspace (DEMO)'}</span>
+              <span>{isVi ? 'Mở không gian phân tích thật' : 'Open Analysis Workspace'}</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
             <button
@@ -439,13 +467,35 @@ export function LandingScreen({
           Thiên Mệnh AI <span className="text-[#D4AF37]">·</span> Omni Destiny Intelligence
         </p>
         <p className="mt-2 text-xs text-slate-400">
-          {isVi
-            ? 'Sáng lập & Kiến trúc bởi '
-            : 'Founded & Architected by '}
+          {isVi ? 'Sáng lập & Kiến trúc bởi ' : 'Founded & Architected by '}
           <span className="font-semibold text-[#E5C76B]">Giáo Sư – Prof.TOAN</span>
         </p>
-        <p className="mt-2 text-[11px] text-slate-500">
-          © 2026 Thiên Mệnh AI · {isVi ? 'Nội dung tham khảo, tự chiêm nghiệm & dự báo xác suất có kiểm chứng.' : 'For reflection & verifiable probabilistic forecasting.'}
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-slate-300">
+          <button
+            type="button"
+            onClick={() => onOpenLegal('terms')}
+            className="hover:text-[#E5C76B] underline decoration-[#D4AF37]/30 underline-offset-4 cursor-pointer"
+          >
+            {isVi ? 'Điều khoản & Miễn trừ (NĐ 147/2024)' : 'Terms & Disclaimer'}
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenLegal('privacy')}
+            className="hover:text-[#E5C76B] underline decoration-[#D4AF37]/30 underline-offset-4 cursor-pointer"
+          >
+            {isVi ? 'Bảo vệ dữ liệu (NĐ 13/2023)' : 'Privacy Policy'}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSupport}
+            className="inline-flex items-center gap-1.5 font-medium text-[#E5C76B] hover:text-[#F8E8B0] cursor-pointer"
+          >
+            <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{isVi ? 'Ủng hộ nghiên cứu' : 'Support Research'}</span>
+          </button>
+        </div>
+        <p className="mt-4 text-[11px] text-slate-500">
+          © 2026 Thiên Mệnh AI · {isVi ? 'Nền tảng nghiên cứu văn hóa, tự chiêm nghiệm & dự báo xác suất có kiểm chứng — không mê tín dị đoan.' : 'Cultural reflection & verifiable probabilistic forecasting.'}
         </p>
       </footer>
 
