@@ -1,18 +1,26 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   ChevronDown,
   ChevronUp,
+  Copy,
+  ExternalLink,
   EyeOff,
   Lock,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   UserCheck,
 } from 'lucide-react';
 import type { Language, UserAccount } from '../../lib/types';
 import {
-  formatGoogleAuthError,
+  detectInAppBrowser,
+  extractGoogleAuthErrorInfo,
+  isTopLevelWindow,
   signInWithGooglePopup,
+  startGoogleRedirectSignIn,
+  type GoogleAuthErrorInfo,
 } from '../../lib/auth/googleAuth';
 import { CosmicImage } from '../ui/Primitives';
 import { GoogleSignInButton } from '../ui/GoogleBrand';
@@ -34,6 +42,7 @@ export function AuthScreen({
 }) {
   const isVi = lang === 'vi';
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [redirectLoading, setRedirectLoading] = useState(false);
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [fullName, setFullName] = useState('');
@@ -42,16 +51,36 @@ export function AuthScreen({
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [googleErrorInfo, setGoogleErrorInfo] = useState<GoogleAuthErrorInfo | null>(null);
   const [statusNote, setStatusNote] = useState('');
+  const [copiedKey, setCopiedKey] = useState<'domain' | 'url' | null>(null);
+  const [inAppName, setInAppName] = useState<string | null>(null);
+  const [topLevel, setTopLevel] = useState(true);
+
+  useEffect(() => {
+    setInAppName(detectInAppBrowser());
+    setTopLevel(isTopLevelWindow());
+  }, []);
+
+  const copyText = async (text: string, key: 'domain' | 'url') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 2200);
+    } catch {
+      // Fallback selection-free copy hint
+    }
+  };
 
   const handleGoogleSignIn = async () => {
     setError('');
+    setGoogleErrorInfo(null);
     setStatusNote(
       isVi ? 'Đang mở cửa sổ chọn tài khoản Google…' : 'Opening Google account selector…'
     );
     setGoogleLoading(true);
     try {
-      const { idToken } = await signInWithGooglePopup();
+      const { idToken } = await signInWithGooglePopup(lang);
       setStatusNote(
         isVi ? 'Đang xác minh danh tính an toàn với máy chủ…' : 'Verifying identity securely…'
       );
@@ -75,15 +104,36 @@ export function AuthScreen({
       onAuthenticated(data.user, data.token);
     } catch (err) {
       setStatusNote('');
-      setError(formatGoogleAuthError(err, lang));
+      const info = extractGoogleAuthErrorInfo(err, lang);
+      setGoogleErrorInfo(info);
+      setError(info.message);
     } finally {
       setGoogleLoading(false);
+    }
+  };
+
+  const handleGoogleRedirect = async () => {
+    setError('');
+    setGoogleErrorInfo(null);
+    setRedirectLoading(true);
+    setStatusNote(
+      isVi ? 'Đang chuyển tới trang đăng nhập chính thức của Google…' : 'Redirecting to Google sign-in…'
+    );
+    try {
+      await startGoogleRedirectSignIn(lang);
+    } catch (err) {
+      setRedirectLoading(false);
+      setStatusNote('');
+      const info = extractGoogleAuthErrorInfo(err, lang);
+      setGoogleErrorInfo(info);
+      setError(info.message);
     }
   };
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setGoogleErrorInfo(null);
     setStatusNote('');
     if (mode === 'register' && !consentAccepted) {
       setError(
@@ -123,8 +173,11 @@ export function AuthScreen({
     }
   };
 
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : 'https://thienmenhai.vercel.app/';
+  const busyGoogle = googleLoading || redirectLoading;
+
   return (
-    <div className="sacred-sky-canvas relative flex min-h-dvh w-full flex-col items-center justify-start overflow-x-clip px-3.5 py-5 sm:justify-center sm:px-6 sm:py-8 lg:px-8">
+    <div className="sacred-sky-canvas relative flex min-h-dvh w-full flex-col items-center justify-start overflow-x-clip px-3.5 py-4 sm:justify-center sm:px-6 sm:py-8 lg:px-8">
       {/* Ambient subtle cosmic gold glow & starfield */}
       <StarfieldCanvas className="pointer-events-none fixed inset-0 h-full w-full opacity-55" density={28} />
       <div
@@ -136,11 +189,11 @@ export function AuthScreen({
         className="pointer-events-none fixed -bottom-32 right-0 h-[360px] w-[100vw] max-w-[600px] bg-[radial-gradient(ellipse_at_center,rgba(109,92,166,0.12),transparent_68%)]"
       />
 
-      <div className="relative z-10 w-full max-w-5xl min-w-0 pb-6 sm:pb-0">
+      <div className="relative z-10 w-full max-w-5xl min-w-0 pb-10 sm:pb-0">
         <button
           type="button"
           onClick={onBack}
-          className="mb-3.5 inline-flex min-h-[40px] items-center gap-2 rounded-lg px-1 text-xs font-medium text-slate-300 transition hover:text-[#E5C76B] sm:mb-5 cursor-pointer"
+          className="mb-3 inline-flex min-h-[40px] items-center gap-2 rounded-lg px-1 text-xs font-medium text-slate-300 transition hover:text-[#E5C76B] sm:mb-5 cursor-pointer"
         >
           <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{isVi ? 'Quay lại trang chủ' : 'Back to home'}</span>
@@ -197,8 +250,8 @@ export function AuthScreen({
                   icon: <ShieldCheck className="h-4 w-4 text-[#E5C76B]" aria-hidden="true" />,
                   title: isVi ? 'Xác minh danh tính phía máy chủ' : 'Server-verified identity',
                   desc: isVi
-                    ? 'Mỗi phiên làm việc được tách biệt riêng theo tài khoản và giữ trong bộ nhớ.'
-                    : 'Each workspace is isolated per account with in-memory session tokens.',
+                    ? 'Hỗ trợ cả pop-up và toàn màn hình trên PWA, Chrome & Safari.'
+                    : 'Supports both pop-up and full-screen redirect on PWA, Chrome & Safari.',
                 },
                 {
                   icon: <Sparkles className="h-4 w-4 text-[#E5C76B]" aria-hidden="true" />,
@@ -224,7 +277,7 @@ export function AuthScreen({
           {/* Right Auth Action Panel */}
           <div className="flex w-full min-w-0 flex-col justify-center p-4 sm:p-10 lg:col-span-6">
             {/* Compact Brand Header on Mobile */}
-            <div className="mb-5 flex min-w-0 items-center gap-3 border-b border-[#D4AF37]/15 pb-4 lg:hidden">
+            <div className="mb-4 flex min-w-0 items-center gap-3 border-b border-[#D4AF37]/15 pb-3.5 lg:hidden">
               <CosmicImage
                 src="/src/assets/images/oracle_hexagram_emblem_1798168386195.jpg"
                 alt="Biểu tượng Thiên Mệnh AI"
@@ -240,7 +293,7 @@ export function AuthScreen({
               </div>
             </div>
 
-            <div className="space-y-1.5 min-w-0">
+            <div className="space-y-1 min-w-0">
               <h1 className="font-display text-[28px] font-semibold leading-tight text-[#F5F2EA] sm:text-4xl">
                 {isVi ? 'Chào mừng trở lại' : 'Welcome back'}
               </h1>
@@ -251,60 +304,196 @@ export function AuthScreen({
               </p>
             </div>
 
+            {/* Proactive In-App Browser Guidance (Zalo, Facebook, TikTok, Instagram) */}
+            {inAppName && (
+              <div
+                role="note"
+                className="mt-4 space-y-2 rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 p-3 text-xs leading-relaxed text-[#F8E8B0]"
+              >
+                <div className="flex items-start gap-2">
+                  <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-[#E5C76B]" aria-hidden="true" />
+                  <p>
+                    {isVi
+                      ? `Bạn đang mở bằng trình duyệt trong ${inAppName}. Google thường chặn đăng nhập tại đây — hãy mở đường dẫn bằng Chrome hoặc Safari.`
+                      : `You are inside ${inAppName}'s in-app browser. Google often blocks sign-in here — open this link in Chrome or Safari.`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copyText(currentUrl, 'url')}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#060913]/60 px-3 text-[11px] font-semibold text-[#F8E8B0] hover:bg-[#060913]/90 cursor-pointer"
+                >
+                  {copiedKey === 'url' ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {copiedKey === 'url'
+                      ? isVi ? 'Đã sao chép đường dẫn' : 'Link copied'
+                      : isVi ? 'Sao chép đường dẫn' : 'Copy link'}
+                  </span>
+                </button>
+              </div>
+            )}
+
             {/* Primary Hero Action: Direct Google / Gmail Sign-In */}
-            <div className="mt-6 w-full min-w-0 space-y-2.5">
+            <div className="mt-5 w-full min-w-0 space-y-2.5">
               <GoogleSignInButton
                 size="lg"
-                loading={googleLoading}
+                loading={busyGoogle}
                 label={
                   isVi
                     ? 'Tiếp tục với Google (Gmail)'
                     : 'Continue with Google (Gmail)'
                 }
                 loadingLabel={
-                  isVi ? 'Đang xác thực với Google…' : 'Authenticating with Google…'
+                  redirectLoading
+                    ? isVi ? 'Đang chuyển sang Google…' : 'Redirecting to Google…'
+                    : isVi ? 'Đang xác thực với Google…' : 'Authenticating with Google…'
                 }
                 onClick={handleGoogleSignIn}
               />
 
-              <div className="flex min-w-0 items-center justify-center gap-1.5 text-center text-[11px] leading-snug text-slate-400">
-                <UserCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
-                <span className="min-w-0">
-                  {isVi
-                    ? 'Chỉ xác thực email & tên · Không đọc hộp thư'
-                    : 'Email & name only · Zero inbox access'}
+              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-[11px] leading-snug text-slate-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <UserCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+                  <span>
+                    {isVi
+                      ? 'Chỉ xác thực email & tên · Không đọc hộp thư'
+                      : 'Email & name only · Zero inbox access'}
+                  </span>
                 </span>
               </div>
+
+              {topLevel && !googleErrorInfo?.isUnauthorizedDomain && (
+                <div className="pt-0.5 text-center">
+                  <button
+                    type="button"
+                    disabled={busyGoogle}
+                    onClick={handleGoogleRedirect}
+                    className="text-[11px] font-medium text-slate-400 underline decoration-slate-600 underline-offset-4 transition hover:text-[#E5C76B] hover:decoration-[#E5C76B] disabled:opacity-50 cursor-pointer"
+                  >
+                    {isVi
+                      ? 'Cửa sổ pop-up không mở? Đăng nhập toàn màn hình (PWA / Mobile)'
+                      : 'Pop-up blocked? Use full-screen sign-in (PWA / Mobile)'}
+                  </button>
+                </div>
+              )}
             </div>
 
             {statusNote && !error && (
               <p
                 role="status"
-                className="mt-4 rounded-xl border border-[#D4AF37]/25 bg-[#D4AF37]/10 px-3.5 py-2.5 text-xs text-[#E5C76B]"
+                className="mt-3.5 rounded-xl border border-[#D4AF37]/25 bg-[#D4AF37]/10 px-3.5 py-2.5 text-xs text-[#E5C76B]"
               >
                 {statusNote}
               </p>
             )}
 
-            {error && (
+            {/* Specialized Domain Authorization Assistant (for https://thienmenhai.vercel.app/) */}
+            {error && googleErrorInfo?.isUnauthorizedDomain && (
               <div
                 role="alert"
-                className="mt-4 space-y-2 rounded-xl border border-rose-500/40 bg-rose-950/40 p-3.5 text-xs text-rose-200"
+                className="mt-3.5 space-y-3 rounded-2xl border border-[#D4AF37]/40 bg-[#120F0A]/90 p-3.5 text-xs leading-relaxed text-[#F5F2EA]"
+              >
+                <div className="space-y-1">
+                  <p className="font-semibold text-[#F8E8B0]">
+                    {isVi
+                      ? 'Cần cấp phép tên miền trong Firebase (10 giây)'
+                      : 'Domain authorization needed in Firebase (10s)'}
+                  </p>
+                  <p className="text-[11.5px] text-slate-300">
+                    {googleErrorInfo.message}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#D4AF37]/25 bg-[#060913]/80 px-3 py-2">
+                  <code className="truncate font-mono text-[12px] font-medium text-[#E5C76B]">
+                    {googleErrorInfo.hostname || 'thienmenhai.vercel.app'}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => copyText(googleErrorInfo.hostname || 'thienmenhai.vercel.app', 'domain')}
+                    className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-2.5 text-[11px] font-semibold text-[#F8E8B0] hover:bg-[#D4AF37]/20 cursor-pointer"
+                  >
+                    {copiedKey === 'domain' ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>{copiedKey === 'domain' ? (isVi ? 'Đã chép' : 'Copied') : (isVi ? 'Sao chép' : 'Copy')}</span>
+                  </button>
+                </div>
+
+                <ol className="list-decimal space-y-1 pl-4 text-[11.5px] text-slate-300">
+                  <li>
+                    {isVi
+                      ? 'Mở Firebase Console → Authentication → Settings → Authorized domains.'
+                      : 'Open Firebase Console → Authentication → Settings → Authorized domains.'}
+                  </li>
+                  <li>
+                    {isVi
+                      ? 'Nhấn Add domain, dán tên miền phía trên rồi lưu lại.'
+                      : 'Click Add domain, paste the domain above, and save.'}
+                  </li>
+                </ol>
+
+                <div className="flex flex-wrap gap-2 pt-0.5">
+                  <a
+                    href={googleErrorInfo.authorizedDomainsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#D4AF37] px-3.5 text-xs font-semibold text-[#060913] transition hover:bg-[#E5C76B]"
+                  >
+                    <span>{isVi ? 'Mở Firebase Console' : 'Open Firebase Console'}</span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={handleGoogleSignIn}
+                    disabled={busyGoogle}
+                    className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[#F5F2EA]/20 px-3.5 text-xs font-medium text-[#F5F2EA] hover:border-[#D4AF37]/45 disabled:opacity-50 cursor-pointer"
+                  >
+                    {isVi ? 'Kiểm tra lại' : 'Retry'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Standard Error Card (with Smart Redirect Fallback on popup-blocked) */}
+            {error && !googleErrorInfo?.isUnauthorizedDomain && (
+              <div
+                role="alert"
+                className="mt-3.5 space-y-2.5 rounded-xl border border-rose-500/40 bg-rose-950/40 p-3.5 text-xs text-rose-200"
               >
                 <p>{error}</p>
-                <button
-                  type="button"
-                  onClick={handleGoogleSignIn}
-                  disabled={googleLoading}
-                  className="font-semibold text-[#E5C76B] underline underline-offset-4 hover:text-[#F5F2EA] cursor-pointer"
-                >
-                  {isVi ? 'Thử đăng nhập Google lại' : 'Try Google sign-in again'}
-                </button>
+                <div className="flex flex-wrap gap-3">
+                  {googleErrorInfo?.isPopupBlocked && topLevel ? (
+                    <button
+                      type="button"
+                      onClick={handleGoogleRedirect}
+                      disabled={busyGoogle}
+                      className="rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-semibold text-[#060913] hover:bg-[#E5C76B] cursor-pointer"
+                    >
+                      {isVi ? 'Đăng nhập toàn màn hình (không cần pop-up)' : 'Sign in via full-screen redirect'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleGoogleSignIn}
+                      disabled={busyGoogle}
+                      className="font-semibold text-[#E5C76B] underline underline-offset-4 hover:text-[#F5F2EA] cursor-pointer"
+                    >
+                      {isVi ? 'Thử đăng nhập Google lại' : 'Try Google sign-in again'}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
             {/* Quick Mobile Trust Signals */}
-            <div className="mt-5 grid w-full min-w-0 grid-cols-3 border-y border-[#F5F2EA]/10 py-3.5 text-center lg:hidden">
+            <div className="mt-4 grid w-full min-w-0 grid-cols-3 border-y border-[#F5F2EA]/10 py-3 text-center lg:hidden">
               <div className="min-w-0 px-1">
                 <p className="text-[11px] font-semibold leading-tight text-[#F5F2EA]">
                   {isVi ? 'An toàn' : 'Secure'}
@@ -332,12 +521,13 @@ export function AuthScreen({
             </div>
 
             {/* Secondary Option: Collapsible Email & Password */}
-            <div className="mt-5 space-y-4">
+            <div className="mt-4 space-y-3.5">
               <button
                 type="button"
                 onClick={() => {
                   setShowEmailForm((v) => !v);
                   setError('');
+                  setGoogleErrorInfo(null);
                 }}
                 className="flex min-h-[44px] w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-[#F5F2EA]/12 bg-[#060913]/65 px-3.5 py-2.5 text-left text-[12.5px] font-medium leading-snug text-slate-200 transition hover:border-[#D4AF37]/35 hover:text-[#F5F2EA] cursor-pointer"
               >
@@ -506,7 +696,7 @@ export function AuthScreen({
               )}
             </div>
 
-            <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
+            <div className="my-4 flex items-center gap-3 text-xs text-slate-500">
               <div className="h-px flex-1 bg-[#F5F2EA]/10" />
               <span>{isVi ? 'hoặc tiếp tục nhanh' : 'or continue'}</span>
               <div className="h-px flex-1 bg-[#F5F2EA]/10" />
@@ -522,7 +712,7 @@ export function AuthScreen({
                 : 'Continue as guest (local only)'}
             </button>
 
-            <p className="mt-4 px-1 text-center text-[11px] leading-relaxed text-slate-400/90 text-balance">
+            <p className="mt-3.5 px-1 text-center text-[11px] leading-relaxed text-slate-400/90 text-balance">
               {isVi ? 'Tuân thủ Nghị định 13/2023/NĐ-CP & 147/2024/NĐ-CP. ' : 'Privacy-first design. '}
               <button
                 type="button"

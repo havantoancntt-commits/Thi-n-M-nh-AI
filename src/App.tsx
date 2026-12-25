@@ -83,6 +83,30 @@ export default function App() {
       setScreen(qsScreen);
     }
 
+    // Complete pending Google redirect sign-in cleanly (only loads Firebase if redirect was initiated)
+    try {
+      if (window.sessionStorage.getItem('tm_google_redirect_pending') === '1') {
+        import('./lib/auth/googleAuth')
+          .then(async ({ consumeGoogleRedirectResult }) => {
+            const res = await consumeGoogleRedirectResult();
+            if (!res?.idToken) return;
+            const verify = await fetch('/api/auth/google', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ idToken: res.idToken }),
+            });
+            if (!verify.ok) return;
+            const data = await verify.json();
+            if (data?.user && data?.token) {
+              handleAuthenticated(data.user, data.token);
+            }
+          })
+          .catch(() => {});
+      }
+    } catch {
+      // ignore sessionStorage access errors
+    }
+
     // Privacy-safe visit event for landing
     import('./lib/notifications/pushClient')
       .then(({ trackVisitEvent }) => {
