@@ -387,7 +387,7 @@ export interface AppConfigStatus {
   webPushConfigured?: boolean;
   storageMode: 'SERVER_JSON_STORE' | 'SERVERLESS_TMP_STORE';
   schemaExportAvailable: boolean;
-  authMode: 'SESSION_BEARER_MEMORY';
+  authMode: 'SESSION_BEARER_MEMORY' | 'STATELESS_HMAC_SHA256';
   version: string;
   modelName: string;
 }

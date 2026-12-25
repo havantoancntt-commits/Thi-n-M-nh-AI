@@ -237,8 +237,15 @@ export function AdminConsoleScreen({
       />
 
       {errorMsg && (
-        <div className="rounded-2xl border border-rose-400/35 bg-rose-950/25 px-4 py-3 text-xs text-rose-200">
-          {errorMsg}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-400/35 bg-rose-950/25 px-4 py-3 text-xs text-rose-200">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={loadData}
+            className="shrink-0 font-semibold text-[#E5C76B] underline underline-offset-4 hover:text-[#F5F2EA] cursor-pointer"
+          >
+            {isVi ? 'Thử tải lại' : 'Retry'}
+          </button>
         </div>
       )}
       {feedback && (
@@ -248,14 +255,14 @@ export function AdminConsoleScreen({
         </div>
       )}
 
-      {/* Segmented Navigation Tabs */}
+      {/* Segmented Navigation Tabs (2x2 symmetrical grid on mobile, inline row on desktop) */}
       <div
         role="tablist"
         aria-label={isVi ? 'Danh mục quản trị' : 'Admin tabs'}
-        className="flex flex-wrap gap-1 rounded-xl border border-[#D4AF37]/15 bg-[#0A1020] p-1"
+        className="grid grid-cols-2 gap-1 rounded-xl border border-[#D4AF37]/15 bg-[#0A1020] p-1 sm:flex sm:flex-wrap"
       >
         {([
-          ['overview', isVi ? 'Tổng quan & Truy cập' : 'Analytics', Activity],
+          ['overview', isVi ? 'Tổng quan' : 'Analytics', Activity],
           ['users', isVi ? `Người dùng (${users.length})` : `Users (${users.length})`, Users],
           ['push', isVi ? 'Thông báo đẩy' : 'Push Broadcast', BellRing],
           ['audit', isVi ? 'Nhật ký hệ thống' : 'Audit Logs', Shield],
@@ -266,12 +273,12 @@ export function AdminConsoleScreen({
             role="tab"
             aria-selected={tab === key}
             onClick={() => setTab(key)}
-            className={`seg-tab inline-flex min-h-[40px] items-center gap-2 rounded-lg px-4 whitespace-nowrap cursor-pointer ${
+            className={`seg-tab inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2.5 text-[12px] sm:justify-start sm:gap-2 sm:px-4 whitespace-nowrap cursor-pointer ${
               tab === key ? 'seg-tab-active' : 'text-slate-300 hover:bg-[#F5F2EA]/5 hover:text-[#F8E8B0]'
             }`}
           >
-            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{label}</span>
+            <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{label}</span>
           </button>
         ))}
       </div>

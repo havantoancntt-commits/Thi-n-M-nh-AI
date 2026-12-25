@@ -78,9 +78,15 @@ interface StoredPushSubscription {
   updatedAt: string;
 }
 
+interface RevokedTokenEntry {
+  jti: string;
+  exp: number;
+}
+
 interface DatabaseState {
   users: StoredUser[];
   sessions: StoredSession[];
+  revokedTokenIds?: RevokedTokenEntry[];
   birthProfiles: BirthProfile[];
   bigFive: Record<string, BigFiveScores>;
   behaviors: Record<string, BehaviorProfile>;
@@ -101,10 +107,128 @@ const DATA_DIR = IS_SERVERLESS
   : path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'thien_menh_store.json');
 
+// Cryptographic signing secret strictly from server-only env vars.
+// Never derived from public client config; falls back to random ephemeral bytes if unset.
+let ephemeralSigningKey: Buffer | null = null;
+function getRawStableSecret(): string | null {
+  return (
+    process.env.SESSION_SECRET?.trim() ||
+    process.env.VAPID_PRIVATE_KEY?.trim() ||
+    process.env.GEMINI_API_KEY?.trim() ||
+    null
+  );
+}
+
+export function hasStableSessionSecret(): boolean {
+  return Boolean(getRawStableSecret());
+}
+
+function getSessionSigningKey(): Buffer {
+  const raw = getRawStableSecret();
+  if (raw) {
+    return crypto.createHash('sha256').update(`tm-session-v1:${raw}`).digest();
+  }
+  if (!ephemeralSigningKey) {
+    ephemeralSigningKey = crypto.randomBytes(32);
+  }
+  return ephemeralSigningKey;
+}
+
+interface SignedTokenPayload {
+  sub: string;
+  email: string;
+  fullName: string;
+  role: 'admin' | 'user';
+  authProvider: 'google' | 'password';
+  emailVerified: boolean;
+  avatarUrl?: string;
+  iat: number;
+  exp: number;
+  jti: string;
+}
+
+function signSessionToken(user: StoredUser, ttlMs = 7 * 24 * 3600 * 1000): { token: string; expIso: string } {
+  const now = Date.now();
+  const exp = now + ttlMs;
+  const isAllowedAdmin =
+    user.email.trim().toLowerCase() === SYSTEM_ADMIN_EMAIL && Boolean(user.emailVerified);
+  const payload: SignedTokenPayload = {
+    sub: user.id,
+    email: user.email.trim().toLowerCase(),
+    fullName: user.fullName,
+    role: isAllowedAdmin ? 'admin' : 'user',
+    authProvider: user.authProvider ?? 'password',
+    emailVerified: Boolean(user.emailVerified),
+    avatarUrl: sanitizeAvatarUrl(user.avatarUrl),
+    iat: now,
+    exp,
+    jti: crypto.randomUUID(),
+  };
+  const bodyB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sigB64 = crypto
+    .createHmac('sha256', getSessionSigningKey())
+    .update(`tm1.${bodyB64}`)
+    .digest('base64url');
+  return {
+    token: `tm1.${bodyB64}.${sigB64}`,
+    expIso: new Date(exp).toISOString(),
+  };
+}
+
+function verifySignedSessionToken(rawToken: string): SignedTokenPayload | null {
+  if (!rawToken.startsWith('tm1.')) return null;
+  const parts = rawToken.split('.');
+  if (parts.length !== 3) return null;
+  const [, bodyB64, sigB64] = parts;
+  if (!bodyB64 || !sigB64) return null;
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSigningKey())
+    .update(`tm1.${bodyB64}`)
+    .digest();
+  let providedSig: Buffer;
+  try {
+    providedSig = Buffer.from(sigB64, 'base64url');
+  } catch {
+    return null;
+  }
+  if (expectedSig.length !== providedSig.length) return null;
+  if (!crypto.timingSafeEqual(expectedSig, providedSig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(bodyB64, 'base64url').toString('utf8')) as Partial<SignedTokenPayload>;
+    if (
+      typeof parsed.sub !== 'string' ||
+      typeof parsed.email !== 'string' ||
+      typeof parsed.exp !== 'number' ||
+      typeof parsed.jti !== 'string'
+    ) {
+      return null;
+    }
+    if (parsed.exp <= Date.now()) return null;
+    const emailNorm = parsed.email.trim().toLowerCase();
+    const emailVerified = Boolean(parsed.emailVerified);
+    const isAllowedAdmin = emailNorm === SYSTEM_ADMIN_EMAIL && emailVerified;
+    return {
+      sub: parsed.sub,
+      email: emailNorm,
+      fullName: typeof parsed.fullName === 'string' ? parsed.fullName : emailNorm.split('@')[0],
+      role: isAllowedAdmin ? 'admin' : 'user',
+      authProvider: parsed.authProvider === 'google' ? 'google' : 'password',
+      emailVerified,
+      avatarUrl: sanitizeAvatarUrl(parsed.avatarUrl),
+      iat: typeof parsed.iat === 'number' ? parsed.iat : Date.now(),
+      exp: parsed.exp,
+      jti: parsed.jti,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function ensureEmptyState(): DatabaseState {
   return {
     users: [],
     sessions: [],
+    revokedTokenIds: [],
     birthProfiles: [],
     bigFive: {},
     behaviors: {},
@@ -278,8 +402,7 @@ export function createUser(
     },
   };
   state.users.push(storedUser);
-  const rawToken = crypto.randomBytes(32).toString('base64url');
-  const exp = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+  const { token: rawToken, expIso: exp } = signSessionToken(storedUser);
   state.sessions.push({
     tokenHash: hashToken(rawToken),
     userId: storedUser.id,
@@ -301,14 +424,13 @@ export function loginUser(email: string, password: string): { user: UserAccount;
   if (found.status === 'suspended') {
     throw new Error('ACCOUNT_SUSPENDED');
   }
-  const rawToken = crypto.randomBytes(32).toString('base64url');
   const now = new Date().toISOString();
-  const exp = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
   found.lastActiveAt = now;
   found.role =
     found.email.trim().toLowerCase() === SYSTEM_ADMIN_EMAIL && Boolean(found.emailVerified)
       ? 'admin'
       : 'user';
+  const { token: rawToken, expIso: exp } = signSessionToken(found);
   state.sessions = state.sessions.filter((s) => new Date(s.expiresAt).getTime() > Date.now());
   state.sessions.push({
     tokenHash: hashToken(rawToken),
@@ -401,8 +523,7 @@ export function loginOrCreateGoogleUser(params: {
     );
   }
 
-  const rawToken = crypto.randomBytes(32).toString('base64url');
-  const exp = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+  const { token: rawToken, expIso: exp } = signSessionToken(found);
   state.sessions = state.sessions.filter((s) => new Date(s.expiresAt).getTime() > Date.now());
   state.sessions.push({
     tokenHash: hashToken(rawToken),
@@ -417,6 +538,53 @@ export function loginOrCreateGoogleUser(params: {
 export function getUserByToken(rawToken: string | undefined): UserAccount | null {
   if (!rawToken) return null;
   const state = loadState();
+
+  // 1. Stateless HMAC-SHA256 signed session tokens (works across all Vercel serverless instances)
+  if (rawToken.startsWith('tm1.')) {
+    const payload = verifySignedSessionToken(rawToken);
+    if (!payload) return null;
+    const now = Date.now();
+    const revoked = state.revokedTokenIds ?? [];
+    if (revoked.some((r) => r.jti === payload.jti && r.exp > now)) {
+      return null;
+    }
+    let user = state.users.find((u) => u.id === payload.sub || u.email === payload.email);
+    if (user) {
+      if (user.status === 'suspended') return null;
+      const isAllowedAdmin =
+        user.email.trim().toLowerCase() === SYSTEM_ADMIN_EMAIL && Boolean(user.emailVerified);
+      user.role = isAllowedAdmin ? 'admin' : 'user';
+      return toPublicUser(user);
+    }
+    // Cold serverless container rehydration: recreate verified user record in this instance's store
+    const nowIso = new Date(now).toISOString();
+    const rehydrated: StoredUser = {
+      id: payload.sub,
+      email: payload.email,
+      fullName: payload.fullName,
+      role: payload.role,
+      status: 'active',
+      authProvider: payload.authProvider,
+      avatarUrl: payload.avatarUrl,
+      emailVerified: payload.emailVerified,
+      createdAt: new Date(payload.iat).toISOString(),
+      lastActiveAt: nowIso,
+      preferredLanguage: 'vi',
+      passwordHash: '',
+      consent: {
+        storeBirthData: false,
+        storeAssessmentData: false,
+        personalIntelligenceMemory: false,
+        aiCouncilProcessing: false,
+        updatedAt: nowIso,
+      },
+    };
+    state.users.push(rehydrated);
+    saveState(state);
+    return toPublicUser(rehydrated);
+  }
+
+  // 2. Legacy stateful token lookup (backwards-compatible with existing local sessions)
   const th = hashToken(rawToken);
   const sess = state.sessions.find((s) => s.tokenHash === th);
   if (!sess) return null;
@@ -431,6 +599,15 @@ export function getUserByToken(rawToken: string | undefined): UserAccount | null
 export function logoutToken(rawToken: string | undefined): void {
   if (!rawToken) return;
   const state = loadState();
+  if (rawToken.startsWith('tm1.')) {
+    const payload = verifySignedSessionToken(rawToken);
+    if (payload) {
+      const now = Date.now();
+      const kept = (state.revokedTokenIds ?? []).filter((r) => r.exp > now);
+      kept.push({ jti: payload.jti, exp: payload.exp });
+      state.revokedTokenIds = kept.slice(-1000);
+    }
+  }
   const th = hashToken(rawToken);
   state.sessions = state.sessions.filter((s) => s.tokenHash !== th);
   saveState(state);

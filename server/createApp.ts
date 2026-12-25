@@ -24,6 +24,7 @@ import {
   getUserNotifications,
   getUserPushSubscriptions,
   getUserWorkspace,
+  hasStableSessionSecret,
   isSystemAdmin,
   listAdminUsers,
   loginOrCreateGoogleUser,
@@ -368,8 +369,8 @@ export function createApiApp() {
       webPushConfigured: true,
       storageMode: IS_SERVERLESS ? 'SERVERLESS_TMP_STORE' : 'SERVER_JSON_STORE',
       schemaExportAvailable: fs.existsSync(path.resolve(process.cwd(), 'database/supabase_schema.sql')),
-      authMode: 'SESSION_BEARER_MEMORY',
-      version: '1.2.0',
+      authMode: hasStableSessionSecret() ? 'STATELESS_HMAC_SHA256' : 'SESSION_BEARER_MEMORY',
+      version: '1.2.1',
       modelName: COUNCIL_MODEL,
     });
   });

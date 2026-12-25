@@ -1513,10 +1513,91 @@ var IS_SERVERLESS = Boolean(
 );
 var DATA_DIR = IS_SERVERLESS ? path.join("/tmp", "thien-menh-data") : path.resolve(process.cwd(), "data");
 var DB_FILE = path.join(DATA_DIR, "thien_menh_store.json");
+var ephemeralSigningKey = null;
+function getRawStableSecret() {
+  return process.env.SESSION_SECRET?.trim() || process.env.VAPID_PRIVATE_KEY?.trim() || process.env.GEMINI_API_KEY?.trim() || null;
+}
+function hasStableSessionSecret() {
+  return Boolean(getRawStableSecret());
+}
+function getSessionSigningKey() {
+  const raw = getRawStableSecret();
+  if (raw) {
+    return crypto.createHash("sha256").update(`tm-session-v1:${raw}`).digest();
+  }
+  if (!ephemeralSigningKey) {
+    ephemeralSigningKey = crypto.randomBytes(32);
+  }
+  return ephemeralSigningKey;
+}
+function signSessionToken(user, ttlMs = 7 * 24 * 3600 * 1e3) {
+  const now = Date.now();
+  const exp = now + ttlMs;
+  const isAllowedAdmin = user.email.trim().toLowerCase() === SYSTEM_ADMIN_EMAIL && Boolean(user.emailVerified);
+  const payload = {
+    sub: user.id,
+    email: user.email.trim().toLowerCase(),
+    fullName: user.fullName,
+    role: isAllowedAdmin ? "admin" : "user",
+    authProvider: user.authProvider ?? "password",
+    emailVerified: Boolean(user.emailVerified),
+    avatarUrl: sanitizeAvatarUrl(user.avatarUrl),
+    iat: now,
+    exp,
+    jti: crypto.randomUUID()
+  };
+  const bodyB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sigB64 = crypto.createHmac("sha256", getSessionSigningKey()).update(`tm1.${bodyB64}`).digest("base64url");
+  return {
+    token: `tm1.${bodyB64}.${sigB64}`,
+    expIso: new Date(exp).toISOString()
+  };
+}
+function verifySignedSessionToken(rawToken) {
+  if (!rawToken.startsWith("tm1.")) return null;
+  const parts = rawToken.split(".");
+  if (parts.length !== 3) return null;
+  const [, bodyB64, sigB64] = parts;
+  if (!bodyB64 || !sigB64) return null;
+  const expectedSig = crypto.createHmac("sha256", getSessionSigningKey()).update(`tm1.${bodyB64}`).digest();
+  let providedSig;
+  try {
+    providedSig = Buffer.from(sigB64, "base64url");
+  } catch {
+    return null;
+  }
+  if (expectedSig.length !== providedSig.length) return null;
+  if (!crypto.timingSafeEqual(expectedSig, providedSig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(bodyB64, "base64url").toString("utf8"));
+    if (typeof parsed.sub !== "string" || typeof parsed.email !== "string" || typeof parsed.exp !== "number" || typeof parsed.jti !== "string") {
+      return null;
+    }
+    if (parsed.exp <= Date.now()) return null;
+    const emailNorm = parsed.email.trim().toLowerCase();
+    const emailVerified = Boolean(parsed.emailVerified);
+    const isAllowedAdmin = emailNorm === SYSTEM_ADMIN_EMAIL && emailVerified;
+    return {
+      sub: parsed.sub,
+      email: emailNorm,
+      fullName: typeof parsed.fullName === "string" ? parsed.fullName : emailNorm.split("@")[0],
+      role: isAllowedAdmin ? "admin" : "user",
+      authProvider: parsed.authProvider === "google" ? "google" : "password",
+      emailVerified,
+      avatarUrl: sanitizeAvatarUrl(parsed.avatarUrl),
+      iat: typeof parsed.iat === "number" ? parsed.iat : Date.now(),
+      exp: parsed.exp,
+      jti: parsed.jti
+    };
+  } catch {
+    return null;
+  }
+}
 function ensureEmptyState() {
   return {
     users: [],
     sessions: [],
+    revokedTokenIds: [],
     birthProfiles: [],
     bigFive: {},
     behaviors: {},
@@ -1655,8 +1736,7 @@ function createUser(email, password, fullName, consentAccepted = false) {
     }
   };
   state.users.push(storedUser);
-  const rawToken = crypto.randomBytes(32).toString("base64url");
-  const exp = new Date(Date.now() + 7 * 24 * 3600 * 1e3).toISOString();
+  const { token: rawToken, expIso: exp } = signSessionToken(storedUser);
   state.sessions.push({
     tokenHash: hashToken(rawToken),
     userId: storedUser.id,
@@ -1677,11 +1757,10 @@ function loginUser(email, password) {
   if (found.status === "suspended") {
     throw new Error("ACCOUNT_SUSPENDED");
   }
-  const rawToken = crypto.randomBytes(32).toString("base64url");
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const exp = new Date(Date.now() + 7 * 24 * 3600 * 1e3).toISOString();
   found.lastActiveAt = now;
   found.role = found.email.trim().toLowerCase() === SYSTEM_ADMIN_EMAIL && Boolean(found.emailVerified) ? "admin" : "user";
+  const { token: rawToken, expIso: exp } = signSessionToken(found);
   state.sessions = state.sessions.filter((s) => new Date(s.expiresAt).getTime() > Date.now());
   state.sessions.push({
     tokenHash: hashToken(rawToken),
@@ -1761,8 +1840,7 @@ function loginOrCreateGoogleUser(params) {
       "\u0110\u0103ng nh\u1EADp tr\u1EF1c ti\u1EBFp b\u1EB1ng Google (Gmail) \u0111\xE3 x\xE1c th\u1EF1c."
     );
   }
-  const rawToken = crypto.randomBytes(32).toString("base64url");
-  const exp = new Date(Date.now() + 7 * 24 * 3600 * 1e3).toISOString();
+  const { token: rawToken, expIso: exp } = signSessionToken(found);
   state.sessions = state.sessions.filter((s) => new Date(s.expiresAt).getTime() > Date.now());
   state.sessions.push({
     tokenHash: hashToken(rawToken),
@@ -1776,6 +1854,47 @@ function loginOrCreateGoogleUser(params) {
 function getUserByToken(rawToken) {
   if (!rawToken) return null;
   const state = loadState();
+  if (rawToken.startsWith("tm1.")) {
+    const payload = verifySignedSessionToken(rawToken);
+    if (!payload) return null;
+    const now = Date.now();
+    const revoked = state.revokedTokenIds ?? [];
+    if (revoked.some((r) => r.jti === payload.jti && r.exp > now)) {
+      return null;
+    }
+    let user2 = state.users.find((u) => u.id === payload.sub || u.email === payload.email);
+    if (user2) {
+      if (user2.status === "suspended") return null;
+      const isAllowedAdmin = user2.email.trim().toLowerCase() === SYSTEM_ADMIN_EMAIL && Boolean(user2.emailVerified);
+      user2.role = isAllowedAdmin ? "admin" : "user";
+      return toPublicUser(user2);
+    }
+    const nowIso = new Date(now).toISOString();
+    const rehydrated = {
+      id: payload.sub,
+      email: payload.email,
+      fullName: payload.fullName,
+      role: payload.role,
+      status: "active",
+      authProvider: payload.authProvider,
+      avatarUrl: payload.avatarUrl,
+      emailVerified: payload.emailVerified,
+      createdAt: new Date(payload.iat).toISOString(),
+      lastActiveAt: nowIso,
+      preferredLanguage: "vi",
+      passwordHash: "",
+      consent: {
+        storeBirthData: false,
+        storeAssessmentData: false,
+        personalIntelligenceMemory: false,
+        aiCouncilProcessing: false,
+        updatedAt: nowIso
+      }
+    };
+    state.users.push(rehydrated);
+    saveState(state);
+    return toPublicUser(rehydrated);
+  }
   const th = hashToken(rawToken);
   const sess = state.sessions.find((s) => s.tokenHash === th);
   if (!sess) return null;
@@ -1789,6 +1908,15 @@ function getUserByToken(rawToken) {
 function logoutToken(rawToken) {
   if (!rawToken) return;
   const state = loadState();
+  if (rawToken.startsWith("tm1.")) {
+    const payload = verifySignedSessionToken(rawToken);
+    if (payload) {
+      const now = Date.now();
+      const kept = (state.revokedTokenIds ?? []).filter((r) => r.exp > now);
+      kept.push({ jti: payload.jti, exp: payload.exp });
+      state.revokedTokenIds = kept.slice(-1e3);
+    }
+  }
   const th = hashToken(rawToken);
   state.sessions = state.sessions.filter((s) => s.tokenHash !== th);
   saveState(state);
@@ -2865,8 +2993,8 @@ function createApiApp() {
       webPushConfigured: true,
       storageMode: IS_SERVERLESS ? "SERVERLESS_TMP_STORE" : "SERVER_JSON_STORE",
       schemaExportAvailable: fs2.existsSync(path2.resolve(process.cwd(), "database/supabase_schema.sql")),
-      authMode: "SESSION_BEARER_MEMORY",
-      version: "1.2.0",
+      authMode: hasStableSessionSecret() ? "STATELESS_HMAC_SHA256" : "SESSION_BEARER_MEMORY",
+      version: "1.2.1",
       modelName: COUNCIL_MODEL
     });
   });
