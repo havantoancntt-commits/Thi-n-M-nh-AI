@@ -482,6 +482,7 @@ export default function WorkspaceShell({
             natal={natal}
             bigFive={bigFive}
             behavior={behavior}
+            predictions={predictions}
             sessions={councilSessions}
             onSessionAdded={onSessionAdded}
             onNavigate={navigate}

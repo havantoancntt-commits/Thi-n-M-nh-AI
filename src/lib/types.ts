@@ -195,7 +195,7 @@ export interface CouncilSession {
   userId: string;
   question: string;
   domain: string;
-  mode: 'LIVE_GEMINI';
+  mode: 'LIVE_GEMINI' | 'LIVE_OPENAI_COMPAT' | 'LOCAL_EXPERT_ENGINE';
   modelVersion: string;
   createdAt: string;
   overallStatus: 'COMPLETED' | 'INSUFFICIENT_DATA';
@@ -383,6 +383,10 @@ export interface AdminOverviewStats {
 
 export interface AppConfigStatus {
   geminiConfigured: boolean;
+  openaiCompatConfigured?: boolean;
+  aiProviderMode?: 'GEMINI' | 'OPENAI_COMPAT' | 'LOCAL_ENGINE';
+  aiProviderLabel?: string;
+  localEngineAvailable?: boolean;
   googleAuthEnabled?: boolean;
   webPushConfigured?: boolean;
   storageMode: 'SERVER_JSON_STORE' | 'SERVERLESS_TMP_STORE';

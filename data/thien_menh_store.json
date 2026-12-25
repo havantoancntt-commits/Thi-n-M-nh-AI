@@ -36,6 +36,7 @@
       "expiresAt": "2027-01-01T03:58:01.385Z"
     }
   ],
+  "revokedTokenIds": [],
   "birthProfiles": [
     {
       "label": "Hồ sơ chính",

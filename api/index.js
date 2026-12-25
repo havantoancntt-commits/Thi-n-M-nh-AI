@@ -3,7 +3,7 @@ import express from "express";
 import fs2 from "fs";
 import path2 from "path";
 import zlib from "zlib";
-import { z } from "zod";
+import { z as z2 } from "zod";
 
 // server/db.ts
 import crypto from "crypto";
@@ -222,6 +222,50 @@ function getLeapMonthOffset(a11, timeZone) {
   } while (arc !== last && i < 14);
   return i - 1;
 }
+function convertSolarToLunar(dd, mm, yy, timeZone = 7) {
+  const dayNumber = jdFromDate(dd, mm, yy);
+  const k = Math.floor((dayNumber - 2415021076998695e-9) / 29.530588853);
+  let monthStart = getNewMoonDay(k + 1, timeZone);
+  if (monthStart > dayNumber) {
+    monthStart = getNewMoonDay(k, timeZone);
+  }
+  let a11 = getLunarMonth11(yy, timeZone);
+  let b11 = a11;
+  let lunarYear;
+  if (a11 >= monthStart) {
+    lunarYear = yy;
+    a11 = getLunarMonth11(yy - 1, timeZone);
+  } else {
+    lunarYear = yy + 1;
+    b11 = getLunarMonth11(yy + 1, timeZone);
+  }
+  const lunarDay = dayNumber - monthStart + 1;
+  const diff = Math.floor((monthStart - a11) / 29);
+  let lunarLeap = false;
+  let lunarMonth = diff + 11;
+  if (b11 - a11 > 365) {
+    const leapMonthDiff = getLeapMonthOffset(a11, timeZone);
+    if (diff >= leapMonthDiff) {
+      lunarMonth = diff + 10;
+      if (diff === leapMonthDiff) {
+        lunarLeap = true;
+      }
+    }
+  }
+  if (lunarMonth > 12) {
+    lunarMonth -= 12;
+  }
+  if (lunarMonth >= 11 && diff < 4) {
+    lunarYear -= 1;
+  }
+  return {
+    day: lunarDay,
+    month: lunarMonth,
+    year: lunarYear,
+    isLeap: lunarLeap,
+    jd: dayNumber
+  };
+}
 function convertLunarToSolar(lunarDay, lunarMonth, lunarYear, lunarLeap, timeZone = 7) {
   let a11;
   let b11;
@@ -302,6 +346,11 @@ var SOLAR_TERM_NAMES = [
 function getDayStemBranch(jd) {
   const stem = ((jd + 9) % 10 + 10) % 10;
   const branch = ((jd + 1) % 12 + 12) % 12;
+  return { stem, branch };
+}
+function getYearStemBranchByLunar(lunarYear) {
+  const stem = ((lunarYear + 6) % 10 + 10) % 10;
+  const branch = ((lunarYear + 8) % 12 + 12) % 12;
   return { stem, branch };
 }
 function getMonthStemBranchFromLunar(yearStem, lunarMonth) {
@@ -1013,12 +1062,12 @@ function clampProb(p) {
 }
 function wilsonCI95(successes, total) {
   if (total <= 0) return null;
-  const z2 = 1.959964;
+  const z3 = 1.959964;
   const p = successes / total;
-  const z22 = z2 * z2;
+  const z22 = z3 * z3;
   const denom = 1 + z22 / total;
   const center = (p + z22 / (2 * total)) / denom;
-  const margin = z2 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total) / denom;
+  const margin = z3 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total) / denom;
   return [
     Number(Math.max(0, center - margin).toFixed(4)),
     Number(Math.min(1, center + margin).toFixed(4))
@@ -2545,6 +2594,564 @@ async function sendWebPushMessage(subscription, payload) {
   }
 }
 
+// server/aiGateway.ts
+import crypto3 from "crypto";
+import { z } from "zod";
+
+// src/lib/calculations/tuvi.ts
+var PALACE_NAMES = [
+  "M\u1EC7nh",
+  "Ph\u1EE5 M\u1EABu",
+  "Ph\xFAc \u0110\u1EE9c",
+  "\u0110i\u1EC1n Tr\u1EA1ch",
+  "Quan L\u1ED9c",
+  "N\xF4 B\u1ED9c",
+  "Thi\xEAn Di",
+  "T\u1EADt \xC1ch",
+  "T\xE0i B\u1EA1ch",
+  "T\u1EED T\u1EE9c",
+  "Phu Th\xEA",
+  "Huynh \u0110\u1EC7"
+];
+var CUC_BY_STEM_BRANCH_GROUP = {
+  "0_0": { name: "Th\u1EE7y Nh\u1ECB C\u1EE5c", num: 2 },
+  "0_1": { name: "H\u1ECFa L\u1EE5c C\u1EE5c", num: 6 },
+  "0_2": { name: "M\u1ED9c Tam C\u1EE5c", num: 3 },
+  "1_0": { name: "H\u1ECFa L\u1EE5c C\u1EE5c", num: 6 },
+  "1_1": { name: "Th\u1ED5 Ng\u0169 C\u1EE5c", num: 5 },
+  "1_2": { name: "Kim T\u1EE9 C\u1EE5c", num: 4 },
+  "2_0": { name: "Th\u1ED5 Ng\u0169 C\u1EE5c", num: 5 },
+  "2_1": { name: "M\u1ED9c Tam C\u1EE5c", num: 3 },
+  "2_2": { name: "Th\u1EE7y Nh\u1ECB C\u1EE5c", num: 2 },
+  "3_0": { name: "M\u1ED9c Tam C\u1EE5c", num: 3 },
+  "3_1": { name: "Kim T\u1EE9 C\u1EE5c", num: 4 },
+  "3_2": { name: "H\u1ECFa L\u1EE5c C\u1EE5c", num: 6 },
+  "4_0": { name: "Kim T\u1EE9 C\u1EE5c", num: 4 },
+  "4_1": { name: "Th\u1EE7y Nh\u1ECB C\u1EE5c", num: 2 },
+  "4_2": { name: "Th\u1ED5 Ng\u0169 C\u1EE5c", num: 5 }
+};
+var TU_HOA_TABLE = {
+  0: ["Li\xEAm Trinh", "Ph\xE1 Qu\xE2n", "V\u0169 Kh\xFAc", "Th\xE1i D\u01B0\u01A1ng"],
+  // Giáp
+  1: ["Thi\xEAn C\u01A1", "Thi\xEAn L\u01B0\u01A1ng", "T\u1EED Vi", "Th\xE1i \xC2m"],
+  // Ất
+  2: ["Thi\xEAn \u0110\u1ED3ng", "Thi\xEAn C\u01A1", "V\u0103n X\u01B0\u01A1ng", "Li\xEAm Trinh"],
+  // Bính
+  3: ["Th\xE1i \xC2m", "Thi\xEAn \u0110\u1ED3ng", "Thi\xEAn C\u01A1", "C\u1EF1 M\xF4n"],
+  // Đinh
+  4: ["Tham Lang", "Th\xE1i \xC2m", "H\u1EEFu B\u1EADt", "Thi\xEAn C\u01A1"],
+  // Mậu
+  5: ["V\u0169 Kh\xFAc", "Tham Lang", "Thi\xEAn L\u01B0\u01A1ng", "V\u0103n Kh\xFAc"],
+  // Kỷ
+  6: ["Th\xE1i D\u01B0\u01A1ng", "V\u0169 Kh\xFAc", "Th\xE1i \xC2m", "Thi\xEAn \u0110\u1ED3ng"],
+  // Canh
+  7: ["C\u1EF1 M\xF4n", "Th\xE1i D\u01B0\u01A1ng", "V\u0103n Kh\xFAc", "V\u0103n X\u01B0\u01A1ng"],
+  // Tân
+  8: ["Thi\xEAn L\u01B0\u01A1ng", "T\u1EED Vi", "T\u1EA3 Ph\xF9", "V\u0169 Kh\xFAc"],
+  // Nhâm
+  9: ["Ph\xE1 Qu\xE2n", "C\u1EF1 M\xF4n", "Th\xE1i \xC2m", "Tham Lang"]
+  // Quý
+};
+var PALACE_THEMES = {
+  "M\u1EC7nh": "Bi\u1EC3u t\u01B0\u1EE3ng khuynh h\u01B0\u1EDBng c\u1ED1t l\xF5i, c\xE1ch nh\xECn nh\u1EADn b\u1EA3n th\xE2n v\xE0 phong c\xE1ch h\xE0nh \u0111\u1ED9ng.",
+  "Ph\u1EE5 M\u1EABu": "G\xF3c nh\xECn bi\u1EC3u t\u01B0\u1EE3ng v\u1EC1 n\u1EC1n t\u1EA3ng gia \u0111\xECnh, ng\u01B0\u1EDDi h\u01B0\u1EDBng d\u1EABn v\xE0 b\u1ED1i c\u1EA3nh gi\xE1o d\u1EE5c.",
+  "Ph\xFAc \u0110\u1EE9c": "\u0110\u1EDDi s\u1ED1ng tinh th\u1EA7n, n\u1ED9i l\u1EF1c ph\u1EE5c h\u1ED3i v\xE0 gi\xE1 tr\u1ECB truy\u1EC1n th\u1ED1ng.",
+  "\u0110i\u1EC1n Tr\u1EA1ch": "Kh\xF4ng gian s\u1ED1ng, s\u1EF1 \u1ED5n \u0111\u1ECBnh v\u1EADt ch\u1EA5t v\xE0 m\xF4i tr\u01B0\u1EDDng sinh ho\u1EA1t.",
+  "Quan L\u1ED9c": "\u0110\u1ECBnh h\u01B0\u1EDBng s\u1EF1 nghi\u1EC7p, vai tr\xF2 c\xF4ng vi\u1EC7c v\xE0 phong c\xE1ch th\u1EF1c thi m\u1EE5c ti\xEAu.",
+  "N\xF4 B\u1ED9c": "M\u1EA1ng l\u01B0\u1EDBi \u0111\u1ED3ng h\xE0nh, c\u1ED9ng s\u1EF1 v\xE0 c\xE1ch x\xE2y d\u1EF1ng ranh gi\u1EDBi x\xE3 h\u1ED9i.",
+  "Thi\xEAn Di": "C\xE1ch t\u01B0\u01A1ng t\xE1c v\u1EDBi m\xF4i tr\u01B0\u1EDDng b\xEAn ngo\xE0i, th\xEDch \u1EE9ng khi di chuy\u1EC3n ho\u1EB7c \u0111\u1ED5i m\u1EDBi.",
+  "T\u1EADt \xC1ch": "L\u01B0u \xFD c\xE2n b\u1EB1ng nh\u1ECBp s\u1ED1ng v\xE0 ph\u1EE5c h\u1ED3i n\u0103ng l\u01B0\u1EE3ng (kh\xF4ng thay th\u1EBF ch\u1EA9n \u0111o\xE1n y khoa).",
+  "T\xE0i B\u1EA1ch": "T\u01B0 duy qu\u1EA3n tr\u1ECB ngu\u1ED3n l\u1EF1c, t\xEDch l\u0169y v\xE0 th\xE1i \u0111\u1ED9 tr\u01B0\u1EDBc c\u01A1 h\u1ED9i t\xE0i ch\xEDnh.",
+  "T\u1EED T\u1EE9c": "T\u01B0 duy nu\xF4i d\u01B0\u1EE1ng, truy\u1EC1n th\u1EEBa tri th\u1EE9c v\xE0 s\xE1ng t\u1EA1o th\u1EBF h\u1EC7 m\u1EDBi.",
+  "Phu Th\xEA": "C\xE1ch giao ti\u1EBFp, \u0111\u1ED3ng h\xE0nh v\xE0 duy tr\xEC cam k\u1EBFt trong quan h\u1EC7 th\xE2n thi\u1EBFt.",
+  "Huynh \u0110\u1EC7": "M\u1ED1i li\xEAn k\u1EBFt ngang h\xE0ng v\u1EDBi anh ch\u1ECB em v\xE0 b\u1EA1n b\xE8 \u0111\u1ED3ng trang l\u1EE9a."
+};
+function findTuViBranch(lunarDay, cuc) {
+  let add = 0;
+  let total = lunarDay;
+  while (total % cuc !== 0) {
+    total += 1;
+    add += 1;
+  }
+  const quotient = total / cuc;
+  const baseIdx = (2 + quotient - 1) % 12;
+  if (add === 0) return baseIdx;
+  return add % 2 === 0 ? (baseIdx + add) % 12 : (baseIdx - add + 12) % 12;
+}
+function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).getFullYear()) {
+  const tz = profile.timezoneOffsetHours ?? 7;
+  const lunar = profile.inputType === "solar" ? convertSolarToLunar(profile.day, profile.month, profile.year, tz) : {
+    day: profile.day,
+    month: profile.month,
+    year: profile.year,
+    isLeap: Boolean(profile.isLunarLeapMonth),
+    jd: 0
+  };
+  if (profile.inputType === "lunar") {
+    const s = convertLunarToSolar(lunar.day, lunar.month, lunar.year, lunar.isLeap, tz);
+    lunar.jd = convertSolarToLunar(s.day, s.month, s.year, tz).jd;
+  }
+  const yearSB = getYearStemBranchByLunar(lunar.year);
+  const hourBranch = getHourBranchIndex(profile.hour);
+  const menhBranch = (2 + (lunar.month - 1) - hourBranch + 24) % 12;
+  const thanBranch = (2 + (lunar.month - 1) + hourBranch) % 12;
+  const firstMonthStem = (yearSB.stem % 5 * 2 + 2) % 10;
+  const menhOffsetFromDan = (menhBranch - 2 + 12) % 12;
+  const menhStem = (firstMonthStem + menhOffsetFromDan) % 10;
+  const stemPair = menhStem % 5;
+  const branchPair = Math.floor(menhBranch / 2) % 3;
+  const cucInfo = CUC_BY_STEM_BRANCH_GROUP[`${stemPair}_${branchPair}`] ?? {
+    name: "Th\u1EE7y Nh\u1ECB C\u1EE5c",
+    num: 2
+  };
+  const tuViBranch = findTuViBranch(lunar.day, cucInfo.num);
+  const thienPhuBranch = (4 - tuViBranch + 12) % 12;
+  const isYangYear = yearSB.stem % 2 === 0;
+  const isClockwise = profile.genderConvention === "male" && isYangYear || profile.genderConvention === "female" && !isYangYear;
+  const dir = isClockwise ? 1 : -1;
+  const palaces = Array.from({ length: 12 }, (_, b) => {
+    const palaceIdx = (menhBranch - b + 12) % 12;
+    const stepsFromMenh = ((b - menhBranch) * dir + 24) % 12;
+    return {
+      branchIdx: b,
+      branchName: EARTHLY_BRANCHES[b],
+      palaceName: PALACE_NAMES[palaceIdx],
+      isMenh: b === menhBranch,
+      isThan: b === thanBranch,
+      majorLimitStartAge: cucInfo.num + stepsFromMenh * 10,
+      stars: [],
+      themeSummary: PALACE_THEMES[PALACE_NAMES[palaceIdx]] ?? ""
+    };
+  });
+  const addStar = (branch, star) => {
+    const idx = (branch % 12 + 12) % 12;
+    palaces[idx].stars.push(star);
+  };
+  addStar(tuViBranch, { name: "T\u1EED Vi", group: "Ch\xEDnh tinh", nature: "C\xE1t", note: "Sao trung t\xE2m t\u01B0\u1EE3ng tr\u01B0ng cho t\u1ED5 ch\u1EE9c, tr\xE1ch nhi\u1EC7m v\xE0 \u0111\u1ECBnh h\u01B0\u1EDBng." });
+  addStar(tuViBranch - 1, { name: "Thi\xEAn C\u01A1", group: "Ch\xEDnh tinh", nature: "C\xE1t", note: "T\u01B0 duy linh ho\u1EA1t, ph\xE2n t\xEDch v\xE0 th\xEDch \u1EE9ng." });
+  addStar(tuViBranch - 3, { name: "Th\xE1i D\u01B0\u01A1ng", group: "Ch\xEDnh tinh", nature: "C\xE1t", note: "T\xEDnh ch\u1EE7 \u0111\u1ED9ng, minh b\u1EA1ch v\xE0 h\u01B0\u1EDBng ngo\u1EA1i." });
+  addStar(tuViBranch - 4, { name: "V\u0169 Kh\xFAc", group: "Ch\xEDnh tinh", nature: "Trung t\xEDnh", note: "T\xEDnh k\u1EF7 lu\u1EADt, qu\u1EA3n tr\u1ECB ngu\u1ED3n l\u1EF1c v\xE0 th\u1EF1c t\u1EBF." });
+  addStar(tuViBranch - 5, { name: "Thi\xEAn \u0110\u1ED3ng", group: "Ch\xEDnh tinh", nature: "C\xE1t", note: "H\xF2a h\u1EE3p, c\u1EA3m x\xFAc v\xE0 kh\u1EA3 n\u0103ng l\xE0m m\u1EDBi." });
+  addStar(tuViBranch - 8, { name: "Li\xEAm Trinh", group: "Ch\xEDnh tinh", nature: "Trung t\xEDnh", note: "Nguy\xEAn t\u1EAFc, ranh gi\u1EDBi v\xE0 n\u0103ng l\u01B0\u1EE3ng t\u1EADp trung." });
+  addStar(thienPhuBranch, { name: "Thi\xEAn Ph\u1EE7", group: "Ch\xEDnh tinh", nature: "C\xE1t", note: "\u1ED4n \u0111\u1ECBnh, b\u1EA3o to\xE0n v\xE0 qu\u1EA3n l\xFD h\u1EC7 th\u1ED1ng." });
+  addStar(thienPhuBranch + 1, { name: "Th\xE1i \xC2m", group: "Ch\xEDnh tinh", nature: "C\xE1t", note: "N\u1ED9i t\xE2m tinh t\u1EBF, t\xEDch l\u0169y v\xE0 tr\u1EF1c gi\xE1c." });
+  addStar(thienPhuBranch + 2, { name: "Tham Lang", group: "Ch\xEDnh tinh", nature: "Trung t\xEDnh", note: "Kh\xE1m ph\xE1, giao ti\u1EBFp v\xE0 \u0111\u1ED9ng l\u1EF1c \u0111a d\u1EA1ng." });
+  addStar(thienPhuBranch + 3, { name: "C\u1EF1 M\xF4n", group: "Ch\xEDnh tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "T\u01B0 duy ph\u1EA3n bi\u1EC7n, ng\xF4n ng\u1EEF v\xE0 ki\u1EC3m ch\u1EE9ng." });
+  addStar(thienPhuBranch + 4, { name: "Thi\xEAn T\u01B0\u1EDBng", group: "Ch\xEDnh tinh", nature: "C\xE1t", note: "H\u1ED7 tr\u1EE3, c\xF4ng b\u1EB1ng v\xE0 ph\u1ED1i h\u1EE3p \u0111\u1ED9i nh\xF3m." });
+  addStar(thienPhuBranch + 5, { name: "Thi\xEAn L\u01B0\u01A1ng", group: "Ch\xEDnh tinh", nature: "C\xE1t", note: "Kinh nghi\u1EC7m, c\u1ED1 v\u1EA5n v\xE0 che ch\u1EDF tinh th\u1EA7n." });
+  addStar(thienPhuBranch + 6, { name: "Th\u1EA5t S\xE1t", group: "Ch\xEDnh tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "Quy\u1EBFt \u0111o\xE1n, h\xE0nh \u0111\u1ED9ng nhanh v\xE0 ch\u1ECBu \xE1p l\u1EF1c." });
+  addStar(thienPhuBranch + 10, { name: "Ph\xE1 Qu\xE2n", group: "Ch\xEDnh tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "C\u1EA3i t\u1ED5, \u0111\u1ED5i m\u1EDBi v\xE0 s\u1EB5n s\xE0ng t\xE1i c\u1EA5u tr\xFAc." });
+  addStar(4 + (lunar.month - 1), { name: "T\u1EA3 Ph\xF9", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "Bi\u1EC3u t\u01B0\u1EE3ng cho s\u1EF1 h\u1ED7 tr\u1EE3 t\u1EEB m\xF4i tr\u01B0\u1EDDng." });
+  addStar(10 - (lunar.month - 1), { name: "H\u1EEFu B\u1EADt", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "Bi\u1EC3u t\u01B0\u1EE3ng cho kh\u1EA3 n\u0103ng ph\u1ED1i h\u1EE3p." });
+  addStar(10 - hourBranch, { name: "V\u0103n X\u01B0\u01A1ng", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "T\u01B0 duy h\u1ECDc thu\u1EADt v\xE0 di\u1EC5n \u0111\u1EA1t r\xF5 r\xE0ng." });
+  addStar(4 + hourBranch, { name: "V\u0103n Kh\xFAc", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "C\u1EA3m nh\u1EADn ngh\u1EC7 thu\u1EADt v\xE0 s\xE1ng t\u1EA1o." });
+  const hoaStars = TU_HOA_TABLE[yearSB.stem];
+  const hoaLabels = ["H\xF3a L\u1ED9c", "H\xF3a Quy\u1EC1n", "H\xF3a Khoa", "H\xF3a K\u1EF5"];
+  const tuHoa = hoaLabels.map((label, i) => {
+    const starName = hoaStars[i];
+    const targetPalace = palaces.find((p) => p.stars.some((s) => s.name === starName));
+    if (targetPalace) {
+      targetPalace.stars.push({
+        name: label,
+        group: "T\u1EE9 h\xF3a",
+        nature: label === "H\xF3a K\u1EF5" ? "C\u1EA7n l\u01B0u \xFD" : "C\xE1t",
+        note: `Bi\u1EBFn h\xF3a n\u0103ng l\u01B0\u1EE3ng g\u1EAFn li\u1EC1n v\u1EDBi sao ${starName}.`
+      });
+    }
+    return { label, star: starName };
+  });
+  const refYearSB = getYearStemBranchByLunar(referenceYear);
+  const amDuongLabel = `${isYangYear ? "D\u01B0\u01A1ng" : "\xC2m"} ${profile.genderConvention === "male" ? "Nam" : "N\u1EEF"} (${isClockwise ? "Thu\u1EADn h\xE0nh" : "Ngh\u1ECBch h\xE0nh"})`;
+  const notes = [
+    `Chuy\u1EC3n \u0111\u1ED5i l\u1ECBch \xE2m theo m\xFAi gi\u1EDD UTC${tz >= 0 ? "+" : ""}${tz} (hi\u1EC7u ch\u1EC9nh H\u1ED3 Ng\u1ECDc \u0110\u1EE9c / Jean Meeus).`,
+    `\xC1p d\u1EE5ng quy \u01B0\u1EDBc Nam Ph\xE1i ph\u1ED5 th\xF4ng cho T\u1EE9 H\xF3a theo Thi\xEAn Can n\u0103m sinh (${HEAVENLY_STEMS[yearSB.stem]}).`,
+    "L\xE1 s\u1ED1 T\u1EED Vi l\xE0 h\u1EC7 th\u1ED1ng bi\u1EC3u t\u01B0\u1EE3ng v\u0103n h\xF3a ph\u01B0\u01A1ng \u0110\xF4ng, kh\xF4ng d\xF9ng \u0111\u1EC3 kh\u1EB3ng \u0111\u1ECBnh ch\u1EAFc ch\u1EAFn s\u1EE9c kh\u1ECFe, tu\u1ED5i th\u1ECD hay s\u1ED1 ph\u1EADn c\u1ED1 \u0111\u1ECBnh."
+  ];
+  if (profile.timeCertainty !== "exact") {
+    notes.push("C\u1EA3nh b\xE1o: Gi\u1EDD sinh ch\u01B0a x\xE1c \u0111\u1ECBnh ch\u1EAFc ch\u1EAFn \u2014 v\u1ECB tr\xED cung M\u1EC7nh, Th\xE2n v\xE0 ph\xE2n b\u1ED1 14 ch\xEDnh tinh c\xF3 th\u1EC3 thay \u0111\u1ED5i sang gi\u1EDD li\u1EC1n k\u1EC1.");
+  }
+  return {
+    school: "T\u1EED Vi \u0110\u1EA9u S\u1ED1 \u2014 Nam Ph\xE1i Ph\u1ED5 Th\xF4ng",
+    epistemicClass: "SYMBOLIC",
+    lunarDateLabel: `${String(lunar.day).padStart(2, "0")}/${String(lunar.month).padStart(2, "0")}${lunar.isLeap ? " (nhu\u1EADn)" : ""}/${lunar.year} \xC2L`,
+    yearCanChi: getStemBranchLabel(yearSB.stem, yearSB.branch),
+    napAm: getNapAm(yearSB.stem, yearSB.branch),
+    amDuongLabel,
+    cucName: cucInfo.name,
+    cucNumber: cucInfo.num,
+    menhBranchName: EARTHLY_BRANCHES[menhBranch],
+    thanBranchName: EARTHLY_BRANCHES[thanBranch],
+    tuViStarBranchName: EARTHLY_BRANCHES[tuViBranch],
+    tuHoa,
+    palaces,
+    annualLimitBranch: EARTHLY_BRANCHES[refYearSB.branch],
+    notes,
+    ruleSource: "T\u1EED Vi \u0110\u1EA9u S\u1ED1 Nam Ph\xE1i (Quy t\u1EAFc an M\u1EC7nh/Th\xE2n/C\u1EE5c/14 Ch\xEDnh Tinh chu\u1EA9n) \xB7 L\u1ECBch \xE2m Vi\u1EC7t Nam UTC+7"
+  };
+}
+
+// src/lib/council/localExpertEngine.ts
+var LOCAL_EXPERT_MODEL_VERSION = "ODF-ExpertEngine-v1.0";
+function getFiveElementExtremes(batTu) {
+  const entries = Object.entries(batTu.elementDistribution).sort(
+    (a, b) => b[1] - a[1]
+  );
+  const total = entries.reduce((sum, [, v]) => sum + v, 0) || 1;
+  return {
+    dominant: `${entries[0][0]} (${Math.round(entries[0][1] / total * 100)}%)`,
+    weakest: `${entries[entries.length - 1][0]} (${Math.round(entries[entries.length - 1][1] / total * 100)}%)`
+  };
+}
+function getBigFiveExtremes(bf, isVi) {
+  const items = [
+    [isVi ? "C\u1EDFi m\u1EDF (Openness)" : "Openness", bf.openness],
+    [isVi ? "T\u1EADn t\xE2m (Conscientiousness)" : "Conscientiousness", bf.conscientiousness],
+    [isVi ? "H\u01B0\u1EDBng ngo\u1EA1i (Extraversion)" : "Extraversion", bf.extraversion],
+    [isVi ? "H\xF2a \u0111\u1ED3ng (Agreeableness)" : "Agreeableness", bf.agreeableness],
+    [isVi ? "Nh\u1EA1y c\u1EA3m c\u1EA3m x\xFAc (Neuroticism)" : "Neuroticism", bf.neuroticism]
+  ];
+  items.sort((a, b) => b[1] - a[1]);
+  return {
+    highest: `${items[0][0]} (${Math.round(items[0][1])}/100)`,
+    lowest: `${items[items.length - 1][0]} (${Math.round(items[items.length - 1][1])}/100)`
+  };
+}
+function makeSessionId() {
+  const chars = "ABCDEF0123456789";
+  let out = "";
+  for (let i = 0; i < 8; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `CS-${out}`;
+}
+function runLocalExpertCouncil(params) {
+  const isVi = params.language !== "en";
+  const { birth, batTu, tuVi, natal, bigFive, behavior, predictions, question, domain } = params;
+  const hasBirth = Boolean(birth);
+  const exactTime = birth?.timeCertainty === "exact";
+  const hasPsych = Boolean(bigFive || behavior);
+  const evalStats = evaluatePredictions(predictions);
+  const hasVerifiedForecasts = evalStats.verifiedCount > 0;
+  const goals = birth?.currentGoals?.filter((g) => g.trim().length > 0) ?? [];
+  const completenessItems = [
+    hasBirth,
+    exactTime,
+    Boolean(bigFive),
+    Boolean(behavior),
+    hasVerifiedForecasts
+  ];
+  const completenessCount = completenessItems.filter(Boolean).length;
+  const completenessPct = Math.round(completenessCount / completenessItems.length * 100);
+  const easternAgent = (() => {
+    if (!birth || !batTu) {
+      return {
+        agentId: "EASTERN_METAPHYSICS",
+        agentName: isVi ? "H\u1ED9i \u0111\u1ED3ng Huy\u1EC1n h\u1ECDc Ph\u01B0\u01A1ng \u0110\xF4ng" : "Eastern Metaphysics Council",
+        roleTitle: isVi ? "T\u1EED Vi, B\xE1t T\u1EF1 & Ti\u1EBFt Kh\xED" : "Zi Wei, BaZi & Solar Terms",
+        status: "INSUFFICIENT_DATA",
+        epistemicClass: "SYMBOLIC",
+        summary: isVi ? "Ch\u01B0a c\xF3 h\u1ED3 s\u01A1 ng\xE0y/gi\u1EDD sinh \u0111\u1EC3 l\u1EADp l\xE1 s\u1ED1 B\xE1t T\u1EF1 v\xE0 T\u1EED Vi. H\xE3y c\u1EADp nh\u1EADt trong m\u1EE5c Nh\u1EADp h\u1ED3 s\u01A1 sinh." : "No birth profile provided yet. Add your birth details to compute BaZi and Zi Wei.",
+        arguments: [
+          isVi ? "Kh\xF4ng t\u1EA1o lu\u1EADn gi\u1EA3i bi\u1EC3u t\u01B0\u1EE3ng chung chung khi thi\u1EBFu th\xF4ng tin g\u1ED1c." : "Refusing to generate generic symbolic claims without birth inputs."
+        ],
+        evidenceSources: [isVi ? "Tr\u1EA1ng th\xE1i h\u1ED3 s\u01A1 sinh: tr\u1ED1ng" : "Birth profile: missing"],
+        assumptions: [],
+        limitations: [isVi ? "Thi\u1EBFu ng\xE0y sinh d\u01B0\u01A1ng/\xE2m l\u1ECBch v\xE0 m\xFAi gi\u1EDD." : "Missing birth date and timezone."],
+        contradictionsFound: [],
+        actionableGuidance: [
+          isVi ? "Nh\u1EADp ng\xE0y sinh (d\u01B0\u01A1ng ho\u1EB7c \xE2m l\u1ECBch) t\u1EA1i m\u1EE5c H\u1ED3 s\u01A1 sinh \u0111\u1EC3 k\xEDch ho\u1EA1t l\u1EDBp bi\u1EC3u t\u01B0\u1EE3ng \u0110\xF4ng ph\u01B0\u01A1ng." : "Enter your birth date under Birth Profile to activate Eastern symbolism."
+        ]
+      };
+    }
+    const extremes = getFiveElementExtremes(batTu);
+    const tuViLine = tuVi ? isVi ? `T\u1EED Vi \u0111\u1EB7t cung M\u1EC7nh t\u1EA1i ${tuVi.menhBranchName} (${tuVi.cucName}, N\u1EA1p \xE2m ${tuVi.napAm}, L\u01B0u ni\xEAn ${tuVi.annualLimitBranch}). ${exactTime ? "Gi\u1EDD sinh \u1EDF m\u1EE9c ch\xEDnh x\xE1c n\xEAn v\u1ECB tr\xED cung M\u1EC7nh \u1ED5n \u0111\u1ECBnh." : "L\u01B0u \xFD: gi\u1EDD sinh ch\u01B0a ch\u1EAFc ch\u1EAFn tuy\u1EC7t \u0111\u1ED1i n\xEAn cung M\u1EC7nh v\xE0 ch\xEDnh tinh c\xF3 th\u1EC3 d\u1ECBch chuy\u1EC3n."}` : `Zi Wei places Life Palace at ${tuVi.menhBranchName} (${tuVi.cucName}, ${tuVi.napAm}, annual branch ${tuVi.annualLimitBranch}). ${exactTime ? "Birth time is exact." : "Birth time is uncertain\u2014palace placements may shift."}` : "";
+    return {
+      agentId: "EASTERN_METAPHYSICS",
+      agentName: isVi ? "H\u1ED9i \u0111\u1ED3ng Huy\u1EC1n h\u1ECDc Ph\u01B0\u01A1ng \u0110\xF4ng" : "Eastern Metaphysics Council",
+      roleTitle: isVi ? "T\u1EED Vi, B\xE1t T\u1EF1 & Ti\u1EBFt Kh\xED" : "Zi Wei, BaZi & Solar Terms",
+      status: "COMPLETED",
+      epistemicClass: "SYMBOLIC",
+      summary: isVi ? `V\u1EDBi Nh\u1EADt ch\u1EE7 ${batTu.dayMaster.stemName} (${batTu.dayMaster.element}, ${batTu.dayMaster.strengthEstimate}) g\u1EB7p l\u01B0u ni\xEAn ${batTu.currentYearPillar.canChi} (${batTu.currentYearPillar.tenGodVi}) v\xE0 l\u01B0u nguy\u1EC7t ${batTu.currentMonthPillar.canChi} (${batTu.currentMonthPillar.tenGodVi}), bi\u1EC3u t\u01B0\u1EE3ng tr\u1ECDng t\xE2m xoay quanh k\u1EF7 lu\u1EADt, th\xEDch \u1EE9ng v\xE0 c\xE2n b\u1EB1ng nh\u1ECBp \u0111\u1ED9.` : `Day Master ${batTu.dayMaster.stemName} (${batTu.dayMaster.element}, ${batTu.dayMaster.strengthEstimate}) meets year pillar ${batTu.currentYearPillar.canChi} (${batTu.currentYearPillar.tenGodVi}) and month pillar ${batTu.currentMonthPillar.canChi} (${batTu.currentMonthPillar.tenGodVi}), framing pacing and balance.`,
+      arguments: [
+        isVi ? `C\xE2n b\u1EB1ng Ng\u0169 h\xE0nh n\u1ED5i tr\u1ED9i: ${extremes.dominant}; th\u1EA5p nh\u1EA5t: ${extremes.weakest}. H\xE0nh g\u1EE3i \xFD c\xE2n b\u1EB1ng bi\u1EC3u t\u01B0\u1EE3ng: ${batTu.dayMaster.favorableElements.join(", ")}.` : `Five-Element balance \u2014 strongest: ${extremes.dominant}; lowest: ${extremes.weakest}. Balancing symbols: ${batTu.dayMaster.favorableElements.join(", ")}.`,
+        ...tuViLine ? [tuViLine] : [],
+        isVi ? `\u0110\u1ED1i chi\u1EBFu c\xE2u h\u1ECFi thu\u1ED9c l\u0129nh v\u1EF1c "${domain}": d\xF9ng l\u0103ng k\xEDnh \u0110\xF4ng ph\u01B0\u01A1ng \u0111\u1EC3 soi chi\u1EBFu nh\u1ECBp \u0111\u1ED9 (nhanh/ch\u1EADm, t\xEDch l\u0169y/m\u1EDF r\u1ED9ng), kh\xF4ng coi \u0111\xE2y l\xE0 s\u1ED1 ph\u1EADn b\u1EA5t bi\u1EBFn.` : `For "${domain}", Eastern symbolism frames pacing (consolidate vs. expand), never fixed fate.`
+      ],
+      evidenceSources: [
+        `B\xE1t T\u1EF1 T\u1EE9 Tr\u1EE5 (${birth.day}/${birth.month}/${birth.year} ${birth.hour}:${String(birth.minute).padStart(2, "0")})`,
+        `L\u01B0u ni\xEAn ${batTu.currentYearPillar.canChi} (${batTu.currentYearPillar.tenGodVi})`,
+        `L\u01B0u nguy\u1EC7t ${batTu.currentMonthPillar.canChi} (${batTu.currentMonthPillar.tenGodVi})`,
+        ...tuVi ? [`T\u1EED Vi Nam Ph\xE1i: M\u1EC7nh ${tuVi.menhBranchName} / ${tuVi.cucName}`] : []
+      ],
+      assumptions: [
+        isVi ? "H\u1EC7 th\u1ED1ng Ng\u0169 h\xE0nh v\xE0 T\u1EED Vi \u0111\u01B0\u1EE3c d\xF9ng nh\u01B0 di s\u1EA3n v\u0103n h\xF3a & ng\xF4n ng\u1EEF bi\u1EC3u t\u01B0\u1EE3ng \u0111\u1EC3 t\u1EF1 ph\u1EA3n chi\u1EBFu." : "Five Elements and Zi Wei are used purely as cultural and reflective symbolism."
+      ],
+      limitations: [
+        isVi ? "Kh\xF4ng c\xF3 gi\xE1 tr\u1ECB d\u1EF1 b\xE1o \u0111\u1ECBnh l\u01B0\u1EE3ng ch\u1EAFc ch\u1EAFn v\u1EC1 thu nh\u1EADp, s\u1EE9c kh\u1ECFe hay bi\u1EBFn c\u1ED1." : "Does not predict guaranteed quantitative outcomes for income, health, or events.",
+        ...!exactTime ? [isVi ? `\u0110\u1ED9 ch\u1EAFc ch\u1EAFn gi\u1EDD sinh: ${birth.timeCertainty} (gi\u1EA3m \u0111\u1ED9 tin c\u1EADy c\u1EE7a cung M\u1EC7nh).` : `Birth time certainty: ${birth.timeCertainty}.`] : []
+      ],
+      contradictionsFound: [],
+      actionableGuidance: [
+        isVi ? "D\xF9ng ch\u1EE7 \u0111\u1EC1 c\xE2n b\u1EB1ng ng\u0169 h\xE0nh l\xE0m c\xE2u h\u1ECFi t\u1EF1 v\u1EA5n: k\u1EBF ho\u1EA1ch hi\u1EC7n t\u1EA1i \u0111ang thi\xEAn qu\xE1 nhi\u1EC1u v\u1EC1 h\xE0nh \u0111\u1ED9ng n\xF3ng v\u1ED9i hay qu\xE1 th\u1EADn tr\u1ECDng?" : "Use the balance theme as a reflection check on pacing before major commitments."
+      ]
+    };
+  })();
+  const westernAgent = (() => {
+    if (!birth || !natal) {
+      return {
+        agentId: "WESTERN_ASTROLOGY",
+        agentName: isVi ? "H\u1ED9i \u0111\u1ED3ng Chi\xEAm tinh Ph\u01B0\u01A1ng T\xE2y" : "Western Astrology Council",
+        roleTitle: isVi ? "B\u1EA3n \u0111\u1ED3 sao Nhi\u1EC7t \u0111\u1EDBi" : "Tropical Natal Chart",
+        status: "INSUFFICIENT_DATA",
+        epistemicClass: "SYMBOLIC",
+        summary: isVi ? "Ch\u01B0a c\xF3 d\u1EEF li\u1EC7u sinh \u0111\u1EC3 t\xEDnh v\u1ECB tr\xED M\u1EB7t Tr\u1EDDi, M\u1EB7t Tr\u0103ng v\xE0 Cung M\u1ECDc (ASC)." : "Missing birth details required for Sun, Moon, and Ascendant calculations.",
+        arguments: [],
+        evidenceSources: [isVi ? "B\u1EA3n \u0111\u1ED3 sao: tr\u1ED1ng" : "Natal chart: missing"],
+        assumptions: [],
+        limitations: [isVi ? "Thi\u1EBFu t\u1ECDa \u0111\u1ED9 th\u1EDDi gian/\u0111\u1ECBa \u0111i\u1EC3m sinh." : "Missing birth time/place coordinates."],
+        contradictionsFound: [],
+        actionableGuidance: [
+          isVi ? "B\u1ED5 sung h\u1ED3 s\u01A1 sinh \u0111\u1EC3 m\u1EDF kh\xF3a g\xF3c nh\xECn nguy\xEAn m\u1EABu t\xE2m l\xFD ph\u01B0\u01A1ng T\xE2y." : "Add your birth profile to view Western archetype themes."
+        ]
+      };
+    }
+    const domEl = Object.entries(natal.elementBalance).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+    return {
+      agentId: "WESTERN_ASTROLOGY",
+      agentName: isVi ? "H\u1ED9i \u0111\u1ED3ng Chi\xEAm tinh Ph\u01B0\u01A1ng T\xE2y" : "Western Astrology Council",
+      roleTitle: isVi ? "B\u1EA3n \u0111\u1ED3 sao Nhi\u1EC7t \u0111\u1EDBi" : "Tropical Natal Chart",
+      status: "COMPLETED",
+      epistemicClass: "SYMBOLIC",
+      summary: isVi ? `T\u1ED5 h\u1EE3p bi\u1EC3u t\u01B0\u1EE3ng g\u1ED3m M\u1EB7t Tr\u1EDDi ${natal.sunSign.nameVi}, M\u1EB7t Tr\u0103ng ${natal.moonSign.nameVi} v\xE0 Cung M\u1ECDc ${natal.ascendant.sign.nameVi} (nguy\xEAn t\u1ED1 tr\u1ED9i: ${domEl}).` : `Symbolic triad: Sun ${natal.sunSign.nameEn}, Moon ${natal.moonSign.nameEn}, ASC ${natal.ascendant.sign.nameEn} (dominant element: ${domEl}).`,
+      arguments: [
+        isVi ? `M\u1EB7t Tr\u1EDDi (${natal.sunSign.nameVi}) \u0111\u1EA1i di\u1EC7n cho \u0111\u1ECBnh h\u01B0\u1EDBng \xFD th\u1EE9c; M\u1EB7t Tr\u0103ng (${natal.moonSign.nameVi}) \u0111\u1EA1i di\u1EC7n cho nhu c\u1EA7u an to\xE0n c\u1EA3m x\xFAc khi x\u1EED l\xFD \xE1p l\u1EF1c \u1EDF "${domain}".` : `Sun (${natal.sunSign.nameEn}) symbolizes conscious aim; Moon (${natal.moonSign.nameEn}) reflects emotional safety needs under "${domain}" pressure.`,
+        isVi ? exactTime ? `Cung M\u1ECDc ${natal.ascendant.sign.nameVi} ph\u1EA3n \xE1nh phong c\xE1ch bi\u1EC3u l\u1ED9 ra b\xEAn ngo\xE0i v\u1EDBi \u0111\u1ED9 tin c\u1EADy gi\u1EDD sinh \u1EDF m\u1EE9c exact.` : `V\xEC gi\u1EDD sinh \u1EDF tr\u1EA1ng th\xE1i ${birth.timeCertainty}, Cung M\u1ECDc ${natal.ascendant.sign.nameVi} ch\u1EC9 n\xEAn tham kh\u1EA3o r\u1EA5t th\u1EADn tr\u1ECDng.` : exactTime ? `ASC ${natal.ascendant.sign.nameEn} reflects outward approach using exact birth time.` : `ASC ${natal.ascendant.sign.nameEn} is tentative due to ${birth.timeCertainty} birth time.`
+      ],
+      evidenceSources: [
+        `Tropical Zodiac: Sun ${natal.sunSign.nameEn}, Moon ${natal.moonSign.nameEn}, ASC ${natal.ascendant.sign.nameEn}`,
+        `Coordinates: ${birth.latitude.toFixed(2)}, ${birth.longitude.toFixed(2)} (UTC${birth.timezoneOffsetHours >= 0 ? "+" : ""}${birth.timezoneOffsetHours})`
+      ],
+      assumptions: [isVi ? "S\u1EED d\u1EE5ng h\u1EC7 Ho\xE0ng \u0111\u1EA1o Nhi\u1EC7t \u0111\u1EDBi (Tropical) l\xE0m \u1EA9n d\u1EE5 t\xEDnh c\xE1ch." : "Uses Tropical zodiac strictly as archetype metaphor."],
+      limitations: [isVi ? "V\u1ECB tr\xED h\xE0nh tinh kh\xF4ng t\u1EA1o quan h\u1EC7 nh\xE2n qu\u1EA3 v\u1EADt l\xFD l\xEAn quy\u1EBFt \u0111\u1ECBnh ngh\u1EC1 nghi\u1EC7p hay t\xE0i ch\xEDnh." : "Planetary positions do not causally determine outcomes."],
+      contradictionsFound: [],
+      actionableGuidance: [
+        isVi ? "T\xE1ch b\u1EA1ch nhu c\u1EA7u c\u1EA3m x\xFAc ng\u1EAFn h\u1EA1n kh\u1ECFi ti\xEAu ch\xED \u0111\xE1nh gi\xE1 kh\xE1ch quan tr\u01B0\u1EDBc khi ch\u1ED1t quy\u1EBFt \u0111\u1ECBnh." : "Separate short-term emotional comfort from objective criteria before deciding."
+      ]
+    };
+  })();
+  const psychAgent = (() => {
+    if (!hasPsych) {
+      return {
+        agentId: "HUMAN_PSYCHOLOGY",
+        agentName: isVi ? "H\u1ED9i \u0111\u1ED3ng T\xE2m l\xFD h\u1ECDc Con ng\u01B0\u1EDDi" : "Human Psychology Council",
+        roleTitle: isVi ? "Big Five, H\xE0nh vi & S\u1EE9c b\u1EC1n" : "Big Five, Behavior & Resilience",
+        status: "INSUFFICIENT_DATA",
+        epistemicClass: "HYPOTHESIS",
+        summary: isVi ? "Ch\u01B0a c\xF3 d\u1EEF li\u1EC7u kh\u1EA3o s\xE1t Big Five ho\u1EB7c h\u1ED3 s\u01A1 h\xE0nh vi th\u1EF1c t\u1EBF \u0111\u1EC3 \u0111\u01B0a ra gi\u1EA3 thuy\u1EBFt t\xE2m l\xFD \u0111\xE1ng tin c\u1EADy." : "No Big Five or behavioral profile completed yet to ground psychological hypotheses.",
+        arguments: [
+          isVi ? "H\u1ED9i \u0111\u1ED3ng t\u1EEB ch\u1ED1i suy di\u1EC5n t\xEDnh c\xE1ch ch\u1EC9 t\u1EEB ng\xE0y th\xE1ng n\u0103m sinh." : "Refusing to infer psychological traits from birth date alone."
+        ],
+        evidenceSources: ["Big Five: INSUFFICIENT_DATA", "Behavior: INSUFFICIENT_DATA"],
+        assumptions: [],
+        limitations: [isVi ? "Thi\u1EBFu b\xE0i \u0111o t\xE2m l\xFD t\u1EF1 \u0111\xE1nh gi\xE1." : "Missing self-assessment data."],
+        contradictionsFound: [],
+        actionableGuidance: [
+          isVi ? "Ho\xE0n t\u1EA5t kh\u1EA3o s\xE1t Big Five (mini-15) v\xE0 H\u1ED3 s\u01A1 h\xE0nh vi trong m\u1EE5c T\xE2m l\xFD \u0111\u1EC3 n\xE2ng c\u1EA5p \u0111\u1ED9 ch\xEDnh x\xE1c ph\xE2n t\xEDch." : "Complete the Big Five survey and Behavior profile to ground action plans."
+        ]
+      };
+    }
+    const args = [];
+    const sources = [];
+    if (bigFive) {
+      const ext = getBigFiveExtremes(bigFive, isVi);
+      args.push(
+        isVi ? `Ch\u1EC9 s\u1ED1 Big Five n\u1ED5i tr\u1ED9i nh\u1EA5t: ${ext.highest}; th\u1EA5p nh\u1EA5t: ${ext.lowest} (c\u1EE1 kh\u1EA3o s\xE1t: ${bigFive.itemCount} m\u1EE5c).` : `Big Five peak: ${ext.highest}; lowest: ${ext.lowest} (${bigFive.itemCount} items).`
+      );
+      if (bigFive.neuroticism >= 65) {
+        args.push(
+          isVi ? 'Nh\u1EA1y c\u1EA3m c\u1EA3m x\xFAc t\u01B0\u01A1ng \u0111\u1ED1i cao \u2192 n\xEAn \u0111\u1EB7t quy t\u1EAFc "ch\u1EDD 24\u201348 gi\u1EDD" tr\u01B0\u1EDBc quy\u1EBFt \u0111\u1ECBnh l\u1EDBn d\u01B0\u1EDBi \xE1p l\u1EF1c.' : "Elevated Neuroticism \u2192 apply a 24\u201348h cooling rule before high-stakes decisions."
+        );
+      }
+      if (bigFive.conscientiousness >= 65) {
+        args.push(
+          isVi ? "T\xEDnh t\u1EADn t\xE2m t\u1ED1t \u2192 ph\xF9 h\u1EE3p chia nh\u1ECF m\u1EE5c ti\xEAu th\xE0nh checklist \u0111o l\u01B0\u1EDDng h\xE0ng tu\u1EA7n." : "Strong Conscientiousness \u2192 excels with measurable weekly checklists."
+        );
+      }
+      sources.push(`Big Five mini-${bigFive.itemCount}`);
+    }
+    if (behavior) {
+      args.push(
+        isVi ? `Phong c\xE1ch quy\u1EBFt \u0111\u1ECBnh: ${behavior.decisionStyle}; th\xF3i quen t\xE0i ch\xEDnh: ${behavior.financialHabit}; k\u1EF7 lu\u1EADt: ${behavior.disciplineScore}/10; s\u1EE9c b\u1EC1n: ${behavior.resilienceScore}/10.` : `Decision style: ${behavior.decisionStyle}; financial habit: ${behavior.financialHabit}; discipline: ${behavior.disciplineScore}/10; resilience: ${behavior.resilienceScore}/10.`
+      );
+      sources.push("Behavior self-report");
+    }
+    return {
+      agentId: "HUMAN_PSYCHOLOGY",
+      agentName: isVi ? "H\u1ED9i \u0111\u1ED3ng T\xE2m l\xFD h\u1ECDc Con ng\u01B0\u1EDDi" : "Human Psychology Council",
+      roleTitle: isVi ? "Big Five, H\xE0nh vi & S\u1EE9c b\u1EC1n" : "Big Five, Behavior & Resilience",
+      status: "COMPLETED",
+      epistemicClass: "HYPOTHESIS",
+      summary: isVi ? `Ph\xE2n t\xEDch gi\u1EA3 thuy\u1EBFt d\u1EF1a tr\xEAn ${bigFive ? "Big Five" : ""}${bigFive && behavior ? " & " : ""}${behavior ? "h\u1ED3 s\u01A1 h\xE0nh vi" : ""} \u0111\u1EC3 t\u1ED1i \u01B0u c\xE1ch b\u1EA1n th\u1EF1c thi quy\u1EBFt \u0111\u1ECBnh trong "${domain}".` : `Hypothesis framing grounded in ${bigFive ? "Big Five" : ""}${bigFive && behavior ? " & " : ""}${behavior ? "behavior profile" : ""} for "${domain}".`,
+      arguments: args,
+      evidenceSources: sources,
+      assumptions: [isVi ? "D\u1EEF li\u1EC7u t\u1EF1 \u0111\xE1nh gi\xE1 ph\u1EA3n \xE1nh trung th\u1EF1c th\xF3i quen hi\u1EC7n t\u1EA1i." : "Self-report reflects current actual habits."],
+      limitations: [isVi ? "\u0110\xE2y kh\xF4ng ph\u1EA3i ch\u1EA9n \u0111o\xE1n l\xE2m s\xE0ng t\xE2m l\xFD." : "Not a clinical psychological diagnosis."],
+      contradictionsFound: [],
+      actionableGuidance: [
+        isVi ? "Thi\u1EBFt k\u1EBF m\xF4i tr\u01B0\u1EDDng m\u1EB7c \u0111\u1ECBnh (t\u1EF1 \u0111\u1ED9ng h\xF3a ti\u1EBFt ki\u1EC7m, l\u1ECBch c\u1ED1 \u0111\u1ECBnh) thay v\xEC ch\u1EC9 d\u1EF1a v\xE0o \xFD ch\xED nh\u1EA5t th\u1EDDi." : "Design environment defaults rather than relying solely on willpower."
+      ]
+    };
+  })();
+  const verifiedList = [];
+  const missingList = [];
+  if (hasBirth) verifiedList.push(isVi ? `H\u1ED3 s\u01A1 sinh (${birth.day}/${birth.month}/${birth.year})` : `Birth profile (${birth.day}/${birth.month}/${birth.year})`);
+  else missingList.push(isVi ? "H\u1ED3 s\u01A1 ng\xE0y gi\u1EDD sinh" : "Birth profile");
+  if (exactTime) verifiedList.push(isVi ? "Gi\u1EDD sinh ch\xEDnh x\xE1c (exact)" : "Exact birth time");
+  else if (hasBirth) missingList.push(isVi ? `X\xE1c th\u1EF1c gi\u1EDD sinh (hi\u1EC7n t\u1EA1i: ${birth.timeCertainty})` : `Verified birth time (currently ${birth.timeCertainty})`);
+  if (bigFive) verifiedList.push(`Big Five (${bigFive.itemCount} m\u1EE5c)`);
+  else missingList.push("Big Five");
+  if (behavior) verifiedList.push(isVi ? "H\u1ED3 s\u01A1 h\xE0nh vi" : "Behavior profile");
+  else missingList.push(isVi ? "H\u1ED3 s\u01A1 h\xE0nh vi" : "Behavior profile");
+  if (hasVerifiedForecasts) {
+    verifiedList.push(isVi ? `S\u1ED5 c\xE1i ki\u1EC3m ch\u1EE9ng (n = ${evalStats.verifiedCount})` : `Verified ledger (n = ${evalStats.verifiedCount})`);
+  } else {
+    missingList.push(isVi ? "K\u1EBFt qu\u1EA3 d\u1EF1 b\xE1o \u0111\xE3 x\xE1c minh trong S\u1ED5 c\xE1i (n = 0)" : "Verified prediction outcomes (n = 0)");
+  }
+  const dataAgent = {
+    agentId: "DATA_INTELLIGENCE",
+    agentName: isVi ? "H\u1ED9i \u0111\u1ED3ng Tr\xED tu\u1EC7 D\u1EEF li\u1EC7u" : "Data Intelligence Council",
+    roleTitle: isVi ? "Ki\u1EC3m to\xE1n Ch\u1EA5t l\u01B0\u1EE3ng & Bi\u1EBFn s\u1ED1" : "Data Quality & Variable Audit",
+    status: completenessCount >= 3 ? "COMPLETED" : "INSUFFICIENT_DATA",
+    epistemicClass: completenessCount >= 3 ? "VERIFIED" : "UNKNOWN",
+    summary: isVi ? `\u0110\u1ED9 \u0111\u1EA7y \u0111\u1EE7 d\u1EEF li\u1EC7u n\u1EC1n \u0111\u1EA1t ${completenessPct}% (${completenessCount}/5 l\u1EDBp). M\u1ECDi k\u1EBFt lu\u1EADn \u0111\u1ECBnh l\u01B0\u1EE3ng ch\u1EC9 h\u1EE3p l\u1EC7 tr\xEAn c\xE1c bi\u1EBFn \u0111\xE3 x\xE1c minh.` : `Context completeness is ${completenessPct}% (${completenessCount}/5 layers). Quantitative claims require verified records.`,
+    arguments: [
+      isVi ? `\u0110\xE3 c\xF3: ${verifiedList.join(", ") || "ch\u01B0a c\xF3"}.` : `Present: ${verifiedList.join(", ") || "none"}.`,
+      isVi ? `C\xF2n thi\u1EBFu: ${missingList.join(", ") || "kh\xF4ng c\xF3"}.` : `Missing: ${missingList.join(", ") || "none"}.`,
+      isVi ? "Kh\xF4ng t\u1EF1 \u0111i\u1EC1n s\u1ED1 gi\u1EA3 \u0111\u1ECBnh cho c\xE1c bi\u1EBFn kinh t\u1EBF c\xE1 nh\xE2n (thu nh\u1EADp, chi ti\xEAu, n\u1EE3, qu\u1EF9 d\u1EF1 ph\xF2ng) ch\u01B0a \u0111\u01B0\u1EE3c cung c\u1EA5p." : "Zero fabricated substitutes for missing financial or empirical metrics."
+    ],
+    evidenceSources: [isVi ? "Ki\u1EC3m to\xE1n tr\u1EF1c ti\u1EBFp h\u1ED3 s\u01A1 ng\u01B0\u1EDDi d\xF9ng hi\u1EC7n h\xE0nh" : "Live audit of user workspace records"],
+    assumptions: [isVi ? "C\xE1c b\u1EA3n ghi \u0111\xE3 l\u01B0u ph\u1EA3n \xE1nh \u0111\xFAng d\u1EEF li\u1EC7u b\u1EA1n t\u1EF1 nh\u1EADp." : "Stored records reflect user-entered facts."],
+    limitations: [isVi ? "Ch\u01B0a bao g\u1ED3m bi\u1EBFn s\u1ED1 th\u1ECB tr\u01B0\u1EDDng v\u0129 m\xF4 b\xEAn ngo\xE0i." : "Excludes external macroeconomic feeds."],
+    contradictionsFound: !hasVerifiedForecasts && domain.includes("T\xE0i ch\xEDnh") ? [isVi ? "C\xE2u h\u1ECFi li\xEAn quan t\xE0i ch\xEDnh/\u0111\u1ECBnh l\u01B0\u1EE3ng nh\u01B0ng ch\u01B0a c\xF3 d\u1EF1 b\xE1o th\u1EF1c t\u1EBF \u0111\xE3 ki\u1EC3m ch\u1EE9ng." : "Finance/quantitative question lacks verified empirical records."] : [],
+    actionableGuidance: [
+      isVi ? "Ghi nh\u1EADn \xEDt nh\u1EA5t 3 ti\xEAu ch\xED \u0111o l\u01B0\u1EDDng th\u1EF1c t\u1EBF (KPI, ng\xE2n s\xE1ch ho\u1EB7c m\u1ED1c th\u1EDDi gian) v\xE0o S\u1ED5 c\xE1i tr\u01B0\u1EDBc khi h\xE0nh \u0111\u1ED9ng." : "Record 3 measurable criteria in the Immutable Ledger before committing."
+    ]
+  };
+  const forecastAgent = {
+    agentId: "FORECASTING",
+    agentName: isVi ? "H\u1ED9i \u0111\u1ED3ng D\u1EF1 b\xE1o K\u1ECBch b\u1EA3n" : "Scenario Forecasting Council",
+    roleTitle: isVi ? "M\xF4 h\xECnh X\xE1c su\u1EA5t & B\u1EA5t \u0111\u1ECBnh" : "Probability & Uncertainty Framing",
+    status: "COMPLETED",
+    epistemicClass: "PROBABILISTIC",
+    summary: hasVerifiedForecasts ? isVi ? `D\u1EF1a tr\xEAn ${evalStats.verifiedCount} d\u1EF1 b\xE1o \u0111\xE3 x\xE1c minh (Brier Score: ${evalStats.brierScore?.toFixed(3) ?? "\u2014"}), \u0111\u1ED9 ch\xEDnh x\xE1c n\u1EC1n c\u1EE7a b\u1EA1n l\xE0 c\u01A1 s\u1EDF tham chi\u1EBFu th\u1EADt \u0111\u1EC3 l\u1EADp 3 k\u1ECBch b\u1EA3n.` : `Grounded in ${evalStats.verifiedCount} verified forecasts (Brier Score: ${evalStats.brierScore?.toFixed(3) ?? "\u2014"}) to frame 3 scenarios.` : isVi ? "Ch\u01B0a c\xF3 m\u1EABu x\xE1c minh trong S\u1ED5 c\xE1i n\xEAn tuy\u1EC7t \u0111\u1ED1i KH\xD4NG g\xE1n ph\u1EA7n tr\u0103m t\xF9y ti\u1EC7n. D\u01B0\u1EDBi \u0111\xE2y l\xE0 3 k\u1ECBch b\u1EA3n \u0111\u1ECBnh t\xEDnh r\xF5 \u0111i\u1EC1u ki\u1EC7n k\xEDch ho\u1EA1t." : "With zero verified outcomes, no arbitrary percentages are invented. Below are 3 qualitative scenarios with clear triggers.",
+    arguments: [
+      isVi ? `K\u1ECBch b\u1EA3n T\xEDch c\u1EF1c: B\u1EA1n x\xE1c \u0111\u1ECBnh ti\xEAu ch\xED th\xE0nh c\xF4ng r\xF5 r\xE0ng, h\xE0nh \u0111\u1ED9ng theo l\u1ECBch \u0111\u1EC1u \u0111\u1EB7n v\xE0 \u0111i\u1EC1u ch\u1EC9nh s\u1EDBm theo ph\u1EA3n h\u1ED3i th\u1EF1c t\u1EBF cho "${question.slice(0, 72)}".` : `Optimistic: Clear success metrics, steady execution, and early feedback adaptation for "${question.slice(0, 72)}".`,
+      isVi ? `K\u1ECBch b\u1EA3n C\u01A1 s\u1EDF: Ti\u1EBFn \u0111\u1ED9 di\u1EC5n ra v\u1EEBa ph\u1EA3i, g\u1EB7p m\u1ED9t s\u1ED1 tr\xEC ho\xE3n nh\u1ECF nh\u01B0ng v\u1EABn gi\u1EEF \u0111\u01B0\u1EE3c an to\xE0n ngu\u1ED3n l\u1EF1c v\xE0 k\u1EF7 lu\u1EADt n\u1EC1n t\u1EA3ng.` : `Baseline: Moderate progress with manageable delays while preserving baseline safety.`,
+      isVi ? `K\u1ECBch b\u1EA3n Th\u1EADn tr\u1ECDng: Bi\u1EBFn \u0111\u1ED9ng kh\xE1ch quan ho\u1EB7c thi\u1EBFu d\u1EEF li\u1EC7u khi\u1EBFn gi\u1EA3 \u0111\u1ECBnh ban \u0111\u1EA7u sai l\u1EC7ch \u2014 c\u1EA7n gi\u1EDBi h\u1EA1n thi\u1EC7t h\u1EA1i t\u1ED1i \u0111a (stop-loss) t\u1EEB tr\u01B0\u1EDBc.` : `Adverse: External shocks or wrong assumptions stall progress \u2014 pre-define acceptable downside limits.`
+    ],
+    evidenceSources: hasVerifiedForecasts ? [`Immutable Ledger (n = ${evalStats.verifiedCount})`] : [isVi ? "Khung k\u1ECBch b\u1EA3n chu\u1EA9n 3 nh\xE1nh (kh\xF4ng b\u1ECBa %)" : "Standard 3-branch scenario framework"],
+    assumptions: [isVi ? "Ch\u1EA5t l\u01B0\u1EE3ng k\u1EBFt qu\u1EA3 ph\u1EE5 thu\u1ED9c ch\u1EE7 y\u1EBFu v\xE0o ch\u1EA5t l\u01B0\u1EE3ng chu\u1EA9n b\u1ECB v\xE0 qu\u1EA3n tr\u1ECB r\u1EE7i ro." : "Outcomes depend primarily on preparation and risk bounds."],
+    limitations: [isVi ? "Kh\xF4ng th\u1EC3 \u0111o\xE1n tr\u01B0\u1EDBc c\xFA s\u1ED1c v\u0129 m\xF4 b\u1EA5t ng\u1EDD." : "Cannot foresee exogenous shocks."],
+    contradictionsFound: [],
+    actionableGuidance: [
+      isVi ? "Kh\xF3a c\xE2u h\u1ECFi n\xE0y th\xE0nh m\u1ED9t d\u1EF1 b\xE1o c\xF3 ng\xE0y \u0111\xE1o h\u1EA1n c\u1EE5 th\u1EC3 trong S\u1ED5 c\xE1i SHA-256 \u0111\u1EC3 t\u1EF1 \u0111o \u0111\u1ED9 nh\u1EA1y ph\xE1n \u0111o\xE1n sau n\xE0y." : "Lock this decision as a dated forecast in the SHA-256 Ledger to track real calibration."
+    ]
+  };
+  const contradictions = [];
+  if (hasBirth && !exactTime) {
+    contradictions.push(
+      isVi ? `Gi\u1EDD sinh \u0111ang \u1EDF m\u1EE9c "${birth.timeCertainty}" n\xEAn c\xE1c k\u1EBFt lu\u1EADn d\u1EF1a v\xE0o cung M\u1EC7nh T\u1EED Vi ho\u1EB7c Cung M\u1ECDc Chi\xEAm tinh kh\xF4ng \u1ED5n \u0111\u1ECBnh.` : `Birth time certainty is "${birth.timeCertainty}", making Ascendant/Life Palace interpretations unstable.`
+    );
+  }
+  if (!hasPsych && hasBirth) {
+    contradictions.push(
+      isVi ? "\u0110ang c\xF3 d\u1EEF li\u1EC7u huy\u1EC1n h\u1ECDc nh\u01B0ng thi\u1EBFu d\u1EEF li\u1EC7u t\xE2m l\xFD/h\xE0nh vi th\u1EF1c t\u1EBF \u2014 d\u1EC5 r\u01A1i v\xE0o thi\xEAn ki\u1EBFn ch\u1EC9 \u0111\u1ECDc \u0111i\u1EC1u h\u1EE3p \xFD." : "Symbolic data is present while behavioral data is missing \u2014 watch for selective interpretation bias."
+    );
+  }
+  const criticalAgent = {
+    agentId: "CRITICAL_THINKING",
+    agentName: isVi ? "H\u1ED9i \u0111\u1ED3ng T\u01B0 duy Ph\u1EA3n bi\u1EC7n" : "Critical Thinking Council",
+    roleTitle: isVi ? "Ki\u1EC3m to\xE1n Thi\xEAn ki\u1EBFn & Logic" : "Bias & Logic Audit",
+    status: "COMPLETED",
+    epistemicClass: "VERIFIED",
+    summary: isVi ? "C\u1EA3nh gi\xE1c hi\u1EC7u \u1EE9ng Barnum (m\xF4 t\u1EA3 chung nghe c\xF3 v\u1EBB \u0111\xFAng v\u1EDBi m\u1ECDi ng\u01B0\u1EDDi) v\xE0 thi\xEAn ki\u1EBFn x\xE1c nh\u1EADn khi \u0111\u1ED1i chi\u1EBFu bi\u1EC3u t\u01B0\u1EE3ng v\u1EDBi quy\u1EBFt \u0111\u1ECBnh th\u1EF1c t\u1EBF." : "Guard against the Barnum effect and confirmation bias when pairing symbolism with real decisions.",
+    arguments: [
+      isVi ? 'Ph\xE9p th\u1EED ng\u01B0\u1EE3c: "N\u1EBFu b\u1ECF to\xE0n b\u1ED9 l\xE1 s\u1ED1 sang m\u1ED9t b\xEAn, c\xE1c con s\u1ED1 v\xE0 d\u1EEF li\u1EC7u th\u1EF1c t\u1EBF c\xF3 c\xF2n \u1EE7ng h\u1ED9 l\u1EF1a ch\u1ECDn n\xE0y kh\xF4ng?"' : 'Inversion test: "Ignoring all charts, do concrete facts still support this choice?"',
+      isVi ? "X\xE1c \u0111\u1ECBnh 1 b\u1EB1ng ch\u1EE9ng c\u1EE5 th\u1EC3 c\xF3 th\u1EC3 l\xE0m b\u1EA1n thay \u0111\u1ED5i quy\u1EBFt \u0111\u1ECBnh (\u0111i\u1EC1u ki\u1EC7n b\xE1c b\u1ECF) \u0111\u1EC3 tr\xE1nh c\u1ED1 ch\u1EA5p." : "Write down one falsifying signal that would change your mind."
+    ],
+    evidenceSources: [isVi ? "Nguy\xEAn t\u1EAFc nh\u1EADn th\u1EE9c lu\u1EADn & \u0111\u1ED1i chi\u1EBFu ch\xE9o 5 h\u1ED9i \u0111\u1ED3ng" : "Epistemic audit across 5 specialist agents"],
+    assumptions: [isVi ? "Ng\u01B0\u1EDDi d\xF9ng \u01B0u ti\xEAn s\u1EF1 trung th\u1EF1c h\u01A1n l\u1EDDi an \u1EE7i d\u1EC5 nghe." : "Prioritizes truth over comforting vagueness."],
+    limitations: [isVi ? "\u0110\u1ED9ng c\u01A1 n\u1ED9i b\u1ED9 ph\xE2n t\xEDch c\u1EA5u tr\xFAc x\xE1c \u0111\u1ECBnh \u2014 kh\xF4ng thay th\u1EBF \u0111\u1ED1i tho\u1EA1i m\u1EDF v\u1EDBi chuy\xEAn gia ph\xE1p l\xFD/t\xE0i ch\xEDnh." : "Deterministic engine\u2014not a substitute for licensed professionals."],
+    contradictionsFound: contradictions,
+    actionableGuidance: [
+      isVi ? "Kh\xF4ng vay n\u1EE3, \u0111\u1EA7u c\u01A1 hay \u0111\u01B0a ra quy\u1EBFt \u0111\u1ECBnh ph\xE1p l\xFD/y t\u1EBF ch\u1EC9 d\u1EF1a v\xE0o ch\u1EC9 b\xE1o bi\u1EC3u t\u01B0\u1EE3ng." : "Never take debt or make legal/medical choices solely on symbolic indicators."
+    ]
+  };
+  const coreInsight = isVi ? `K\u1EBFt lu\u1EADn t\u1ED5ng h\u1EE3p ODF cho c\xE2u h\u1ECFi "${question}" (${domain}): ${completenessPct >= 60 ? "B\u1EA1n \u0111\xE3 c\xF3 n\u1EC1n t\u1EA3ng d\u1EEF li\u1EC7u t\u01B0\u01A1ng \u0111\u1ED1i t\u1ED1t \u0111\u1EC3 \u0111\u1ED1i chi\u1EBFu c\u1EA3 g\xF3c nh\xECn bi\u1EC3u t\u01B0\u1EE3ng l\u1EABn h\xE0nh vi." : "D\u1EEF li\u1EC7u th\u1EF1c t\u1EBF hi\u1EC7n m\u1EDBi \u0111\u1EA1t " + completenessPct + "% \u2014 n\xEAn b\u1ED5 sung h\u1ED3 s\u01A1 sinh/Big Five/S\u1ED5 c\xE1i tr\u01B0\u1EDBc khi quy\u1EBFt \u0111\u1ECBnh l\u1EDBn."} \u0110i\u1EC3m m\u1EA5u ch\u1ED1t v\u1EABn l\xE0 h\xE0nh \u0111\u1ED9ng \u0111o l\u01B0\u1EDDng \u0111\u01B0\u1EE3c, c\xF3 gi\u1EDBi h\u1EA1n r\u1EE7i ro r\xF5 r\xE0ng v\xE0 kh\xF4ng l\u1EC7 thu\u1ED9c ho\xE0n to\xE0n v\xE0o ng\xE0y gi\u1EDD sinh.` : `ODF synthesis for "${question}" (${domain}): ${completenessPct >= 60 ? "Context is reasonably grounded across symbolic and behavioral layers." : "Context completeness is " + completenessPct + "% \u2014 add missing layers before major commitments."} Real progress relies on measurable actions and explicit risk limits.`;
+  const synthesisActions = [
+    ...goals.length > 0 ? [isVi ? `Li\xEAn k\u1EBFt quy\u1EBFt \u0111\u1ECBnh v\u1EDBi m\u1EE5c ti\xEAu hi\u1EC7n t\u1EA1i c\u1EE7a b\u1EA1n: "${goals[0]}".` : `Tie this decision directly to your stated goal: "${goals[0]}".`] : [],
+    isVi ? "L\u1EADp 3 k\u1ECBch b\u1EA3n (T\xEDch c\u1EF1c / C\u01A1 s\u1EDF / Th\u1EADn tr\u1ECDng) k\xE8m gi\u1EDBi h\u1EA1n r\u1EE7i ro ch\u1EA5p nh\u1EADn \u0111\u01B0\u1EE3c." : "Write Optimistic/Baseline/Adverse branches with clear downside limits.",
+    isVi ? "L\u01B0u m\u1ED9t d\u1EF1 b\xE1o c\xF3 ng\xE0y \u0111\xE1o h\u1EA1n v\xE0o S\u1ED5 c\xE1i SHA-256 \u0111\u1EC3 t\u1EF1 ki\u1EC3m ch\u1EE9ng kh\xE1ch quan." : "Lock a dated prediction in the SHA-256 Ledger for empirical calibration.",
+    ...missingList.length > 0 ? [isVi ? `B\u1ED5 sung bi\u1EBFn c\xF2n thi\u1EBFu \u01B0u ti\xEAn nh\u1EA5t: ${missingList[0]}.` : `Fill the highest-value missing input: ${missingList[0]}.`] : []
+  ];
+  const supremeAgent = {
+    agentId: "SUPREME_SYNTHESIS",
+    agentName: isVi ? "H\u1ED9i \u0111\u1ED3ng T\u1ED5ng h\u1EE3p T\u1ED1i cao" : "Supreme Synthesis Council",
+    roleTitle: isVi ? "\u0110i\u1EC1u ph\u1ED1i vi\xEAn 5 l\u1EDBp ODF" : "ODF 5-Layer Integrator",
+    status: "COMPLETED",
+    epistemicClass: "PROBABILISTIC",
+    summary: coreInsight,
+    arguments: [
+      isVi ? "L\u1EDBp bi\u1EC3u t\u01B0\u1EE3ng (\u0110\xF4ng/T\xE2y) ch\u1EC9 g\u1EE3i \xFD nh\u1ECBp \u0111\u1ED9 v\xE0 c\xE2u h\u1ECFi t\u1EF1 v\u1EA5n." : "Symbolic layers (East/West) strictly inform pacing and reflection.",
+      isVi ? "L\u1EDBp th\u1EF1c nghi\u1EC7m (D\u1EEF li\u1EC7u/S\u1ED5 c\xE1i/Ph\u1EA3n bi\u1EC7n) m\u1EDBi l\xE0 tr\u1ECDng t\xE0i quy\u1EBFt \u0111\u1ECBnh cu\u1ED1i c\xF9ng." : "Empirical layers (Data/Ledger/Critical Thinking) remain the final decision arbiter."
+    ],
+    evidenceSources: [isVi ? "T\u1ED5ng h\u1EE3p t\u1EEB 6 h\u1ED9i \u0111\u1ED3ng th\xE0nh vi\xEAn (ODF Expert Engine n\u1ED9i b\u1ED9)" : "Synthesis of 6 specialist agents (Local ODF Expert Engine)"],
+    assumptions: [isVi ? "T\xF4n tr\u1ECDng quy\u1EC1n t\u1EF1 ch\u1EE7 quy\u1EBFt \u0111\u1ECBnh c\u1EE7a con ng\u01B0\u1EDDi." : "Respects full human agency."],
+    limitations: [
+      isVi ? "\u0110\xE2y l\xE0 ph\xE2n t\xEDch thu\u1EADt to\xE1n n\u1ED9i b\u1ED9 (0 API Key), ho\xE0n to\xE0n minh b\u1EA1ch v\xE0 kh\xF4ng gi\u1EA3 m\u1EA1o m\xF4 h\xECnh LLM b\xEAn ngo\xE0i." : "Deterministic local engine (zero API key)\u2014honestly labeled, never disguised as an external LLM."
+    ],
+    contradictionsFound: contradictions,
+    actionableGuidance: synthesisActions.slice(0, 3)
+  };
+  return {
+    sessionId: params.sessionId || makeSessionId(),
+    userId: params.userId,
+    question,
+    domain,
+    mode: "LOCAL_EXPERT_ENGINE",
+    modelVersion: LOCAL_EXPERT_MODEL_VERSION,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    overallStatus: completenessCount >= 2 ? "COMPLETED" : "INSUFFICIENT_DATA",
+    dataQualityNote: isVi ? `Ch\u1EA1y b\u1EDFi ODF Expert Engine n\u1ED9i b\u1ED9 (0 API Key) \xB7 \u0110\u1ED9 \u0111\u1EA7y \u0111\u1EE7 h\u1ED3 s\u01A1 th\u1EADt: ${completenessPct}% (${completenessCount}/5 l\u1EDBp).` : `Powered by local ODF Expert Engine (zero API key) \xB7 Real context completeness: ${completenessPct}% (${completenessCount}/5 layers).`,
+    agents: [
+      easternAgent,
+      westernAgent,
+      psychAgent,
+      dataAgent,
+      forecastAgent,
+      criticalAgent,
+      supremeAgent
+    ],
+    synthesis: {
+      coreInsight,
+      convergences: [
+        isVi ? "C\xE1c h\u1ED9i \u0111\u1ED3ng \u0111\u1EC1u th\u1ED1ng nh\u1EA5t \u01B0u ti\xEAn qu\u1EA3n tr\u1ECB r\u1EE7i ro v\xE0 ti\xEAu ch\xED \u0111o l\u01B0\u1EDDng th\u1EF1c t\u1EBF." : "All councils converge on risk bounds and measurable criteria.",
+        isVi ? "T\xE1ch b\u1EA1ch r\xF5 r\xE0ng gi\u1EEFa l\u1EDBp \u1EA9n d\u1EE5 v\u0103n h\xF3a v\xE0 b\u1EB1ng ch\u1EE9ng \u0111\u1ECBnh l\u01B0\u1EE3ng." : "Clear separation between cultural metaphor and empirical evidence."
+      ],
+      divergences: contradictions.length > 0 ? contradictions : [isVi ? "Ch\u01B0a ph\xE1t hi\u1EC7n m\xE2u thu\u1EABn nghi\xEAm tr\u1ECDng gi\u1EEFa c\xE1c l\u1EDBp d\u1EEF li\u1EC7u hi\u1EC7n c\xF3." : "No critical divergence across currently provided layers."],
+      verifiedFacts: verifiedList,
+      symbolicThemes: [
+        ...batTu ? [`B\xE1t T\u1EF1: ${batTu.dayMaster.stemName} (${batTu.dayMaster.element}, ${batTu.dayMaster.strengthEstimate}) / L\u01B0u ni\xEAn ${batTu.currentYearPillar.canChi} (${batTu.currentYearPillar.tenGodVi})`] : [],
+        ...natal ? [`Chi\xEAm tinh: Sun ${natal.sunSign.nameEn}, Moon ${natal.moonSign.nameEn}`] : []
+      ],
+      hypotheses: hasPsych ? [isVi ? "\u0110\u1EB7c \u0111i\u1EC3m t\xE2m l\xFD/h\xE0nh vi t\u1EF1 b\xE1o c\xE1o gi\xFAp g\u1EE3i \xFD c\u1EA5u tr\xFAc th\u1EF1c thi ph\xF9 h\u1EE3p h\u01A1n." : "Self-reported traits guide execution habit design."] : [],
+      unknowns: missingList,
+      recommendedActions: synthesisActions,
+      ethicsReminder: isVi ? "Tu\xE2n th\u1EE7 Ngh\u1ECB \u0111\u1ECBnh 147/2024/N\u0110-CP & 13/2023/N\u0110-CP: ph\xE2n t\xEDch ch\u1EC9 nh\u1EB1m m\u1EE5c \u0111\xEDch t\u1EF1 chi\xEAm nghi\u1EC7m, ph\u1EA3n bi\u1EC7n logic v\xE0 h\u1ED7 tr\u1EE3 qu\u1EA3n tr\u1ECB quy\u1EBFt \u0111\u1ECBnh \u2014 kh\xF4ng m\xEA t\xEDn d\u1ECB \u0111oan, kh\xF4ng cam \u0111oan t\u01B0\u01A1ng lai hay thay th\u1EBF t\u01B0 v\u1EA5n chuy\xEAn m\xF4n." : "Designed for self-reflection, structured critical thinking, and risk-aware decisions \u2014 never superstition or certainty over fate."
+    }
+  };
+}
+
 // server/geminiCouncil.ts
 import crypto2 from "crypto";
 import { GoogleGenAI } from "@google/genai";
@@ -2720,6 +3327,248 @@ async function runLiveGeminiCouncil(params) {
   };
 }
 
+// server/aiGateway.ts
+var DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
+var DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
+var agentSchema = z.object({
+  agentId: z.enum([
+    "EASTERN_METAPHYSICS",
+    "WESTERN_ASTROLOGY",
+    "HUMAN_PSYCHOLOGY",
+    "DATA_INTELLIGENCE",
+    "FORECASTING",
+    "CRITICAL_THINKING",
+    "SUPREME_SYNTHESIS"
+  ]),
+  agentName: z.string(),
+  roleTitle: z.string(),
+  status: z.enum(["COMPLETED", "INSUFFICIENT_DATA"]),
+  epistemicClass: z.enum(["VERIFIED", "PROBABILISTIC", "SYMBOLIC", "HYPOTHESIS", "UNKNOWN"]),
+  summary: z.string(),
+  arguments: z.array(z.string()),
+  evidenceSources: z.array(z.string()),
+  assumptions: z.array(z.string()),
+  limitations: z.array(z.string()),
+  contradictionsFound: z.array(z.string()),
+  actionableGuidance: z.array(z.string())
+});
+var llmCouncilPayloadSchema = z.object({
+  overallStatus: z.enum(["COMPLETED", "INSUFFICIENT_DATA"]),
+  dataQualityNote: z.string(),
+  agents: z.array(agentSchema).length(7),
+  synthesis: z.object({
+    coreInsight: z.string(),
+    convergences: z.array(z.string()),
+    divergences: z.array(z.string()),
+    verifiedFacts: z.array(z.string()),
+    symbolicThemes: z.array(z.string()),
+    hypotheses: z.array(z.string()),
+    unknowns: z.array(z.string()),
+    recommendedActions: z.array(z.string()),
+    ethicsReminder: z.string()
+  })
+});
+function isSafeAiBaseUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "0.0.0.0" || host.endsWith(".local") || host.endsWith(".internal")) {
+      return false;
+    }
+    if (/^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) {
+      return false;
+    }
+    const match172 = /^172\.(\d{1,3})\./.exec(host);
+    if (match172 && Number(match172[1]) >= 16 && Number(match172[1]) <= 31) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+function isOpenAiCompatConfigured() {
+  const key = process.env.AI_API_KEY?.trim();
+  if (!key || key.length < 10) return false;
+  const baseUrl = (process.env.AI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL).replace(/\/+$/, "");
+  return isSafeAiBaseUrl(baseUrl);
+}
+function getAiGatewayStatus() {
+  const openaiCompat = isOpenAiCompatConfigured();
+  const gemini = isGeminiConfigured();
+  if (openaiCompat) {
+    const model = process.env.AI_MODEL?.trim() || DEFAULT_OPENAI_MODEL;
+    let hostLabel = "OpenAI-Compatible";
+    try {
+      hostLabel = new URL(process.env.AI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL).hostname;
+    } catch {
+    }
+    return {
+      providerMode: "OPENAI_COMPAT",
+      providerLabel: hostLabel,
+      geminiConfigured: gemini,
+      openaiCompatConfigured: true,
+      localEngineAvailable: true,
+      modelName: model
+    };
+  }
+  if (gemini) {
+    return {
+      providerMode: "GEMINI",
+      providerLabel: "Google Gemini",
+      geminiConfigured: true,
+      openaiCompatConfigured: false,
+      localEngineAvailable: true,
+      modelName: COUNCIL_MODEL
+    };
+  }
+  return {
+    providerMode: "LOCAL_ENGINE",
+    providerLabel: "ODF Expert Engine",
+    geminiConfigured: false,
+    openaiCompatConfigured: false,
+    localEngineAvailable: true,
+    modelName: LOCAL_EXPERT_MODEL_VERSION
+  };
+}
+async function runOpenAiCompatCouncil(params) {
+  const apiKey = process.env.AI_API_KEY.trim();
+  const baseUrl = (process.env.AI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL).replace(/\/+$/, "");
+  const model = process.env.AI_MODEL?.trim() || DEFAULT_OPENAI_MODEL;
+  if (!isSafeAiBaseUrl(baseUrl)) {
+    throw new Error("UNSAFE_AI_BASE_URL");
+  }
+  const langLabel = params.language === "en" ? "English" : "Ti\u1EBFng Vi\u1EC7t";
+  const systemPrompt = [
+    `You are the Multi-Agent Destiny Council orchestrator for Thi\xEAn M\u1EC7nh AI (Omni Destiny Intelligence).`,
+    `Respond STRICTLY in ${langLabel} as a valid JSON object ONLY (no markdown fences).`,
+    `JSON keys: overallStatus ("COMPLETED"|"INSUFFICIENT_DATA"), dataQualityNote (string), agents (array of EXACTLY 7 objects with agentId, agentName, roleTitle, status, epistemicClass, summary, arguments[], evidenceSources[], assumptions[], limitations[], contradictionsFound[], actionableGuidance[]), synthesis ({ coreInsight, convergences[], divergences[], verifiedFacts[], symbolicThemes[], hypotheses[], unknowns[], recommendedActions[], ethicsReminder }).`,
+    `Exact 7 agentIds in order: EASTERN_METAPHYSICS (SYMBOLIC), WESTERN_ASTROLOGY (SYMBOLIC), HUMAN_PSYCHOLOGY (HYPOTHESIS), DATA_INTELLIGENCE (VERIFIED|UNKNOWN), FORECASTING (PROBABILISTIC), CRITICAL_THINKING (VERIFIED), SUPREME_SYNTHESIS (PROBABILISTIC).`,
+    `Ethics & Vietnam Decree 147/2024: cultural symbolism only, no superstition, no death/disaster/guaranteed wealth predictions, no rituals, no medical/legal/debt advice from metaphysics, never invent fake percentages.`
+  ].join("\n");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25e3);
+  try {
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.35,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: systemPrompt },
+          {
+            role: "user",
+            content: JSON.stringify({
+              question: params.question,
+              domain: params.domain,
+              providedContext: params.contextSnapshot
+            })
+          }
+        ]
+      })
+    });
+    if (!res.ok) {
+      throw new Error(`OPENAI_COMPAT_HTTP_${res.status}`);
+    }
+    const data = await res.json();
+    const raw = data.choices?.[0]?.message?.content?.trim();
+    if (!raw) throw new Error("EMPTY_OPENAI_COMPAT_RESPONSE");
+    const cleaned = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+    const parsed = llmCouncilPayloadSchema.parse(JSON.parse(cleaned));
+    const sanitizedAgents = parsed.agents.map((ag) => {
+      if (ag.agentId === "EASTERN_METAPHYSICS" || ag.agentId === "WESTERN_ASTROLOGY") {
+        return { ...ag, epistemicClass: "SYMBOLIC" };
+      }
+      return ag;
+    });
+    return {
+      sessionId: `CS-${crypto3.randomBytes(4).toString("hex").toUpperCase()}`,
+      userId: params.userId,
+      question: params.question,
+      domain: params.domain,
+      mode: "LIVE_OPENAI_COMPAT",
+      modelVersion: model,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      ...parsed,
+      agents: sanitizedAgents
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function runSmartCouncilGateway(params) {
+  const buildLocal = () => {
+    const birth = params.workspace.birthProfile;
+    const batTu = birth ? calculateBatTu(birth) : null;
+    const tuVi = birth ? calculateTuVi(birth) : null;
+    const natal = birth ? calculateNatalChart(birth) : null;
+    return runLocalExpertCouncil({
+      userId: params.userId,
+      question: params.question,
+      domain: params.domain,
+      language: params.language,
+      birth,
+      batTu,
+      tuVi,
+      natal,
+      bigFive: params.workspace.bigFive,
+      behavior: params.workspace.behavior,
+      predictions: params.workspace.predictions,
+      sessionId: `CS-${crypto3.randomBytes(4).toString("hex").toUpperCase()}`
+    });
+  };
+  if (params.enginePreference === "local") {
+    return { session: buildLocal(), fallbackUsed: false };
+  }
+  const status = getAiGatewayStatus();
+  if (status.providerMode === "LOCAL_ENGINE" || !params.hasExternalAiConsent) {
+    return {
+      session: buildLocal(),
+      fallbackUsed: false,
+      fallbackReason: status.providerMode === "LOCAL_ENGINE" ? void 0 : "NO_EXTERNAL_AI_CONSENT"
+    };
+  }
+  if (status.providerMode === "OPENAI_COMPAT") {
+    try {
+      const session = await runOpenAiCompatCouncil(params);
+      return { session, fallbackUsed: false };
+    } catch (err) {
+      console.error("OpenAI-compatible gateway failed, falling back to local engine:", err);
+      if (status.geminiConfigured) {
+        try {
+          const gemSession = await runLiveGeminiCouncil(params);
+          return { session: gemSession, fallbackUsed: true, fallbackReason: "PRIMARY_PROVIDER_UNAVAILABLE" };
+        } catch (err2) {
+          console.error("Gemini fallback also failed:", err2);
+        }
+      }
+      return {
+        session: buildLocal(),
+        fallbackUsed: true,
+        fallbackReason: "UPSTREAM_LLM_UNAVAILABLE"
+      };
+    }
+  }
+  try {
+    const session = await runLiveGeminiCouncil(params);
+    return { session, fallbackUsed: false };
+  } catch (err) {
+    console.error("Gemini gateway failed, falling back to local engine:", err);
+    return {
+      session: buildLocal(),
+      fallbackUsed: true,
+      fallbackReason: "UPSTREAM_LLM_UNAVAILABLE"
+    };
+  }
+}
+
 // server/createApp.ts
 var rateBuckets = /* @__PURE__ */ new Map();
 function rateLimit(maxHits, windowMs) {
@@ -2790,74 +3639,74 @@ function readFirebaseConfig() {
     return null;
   }
 }
-var registerSchema = z.object({
-  email: z.string().email().max(160),
-  password: z.string().min(8).max(128),
-  fullName: z.string().min(2).max(120),
-  consentAccepted: z.literal(true)
+var registerSchema = z2.object({
+  email: z2.string().email().max(160),
+  password: z2.string().min(8).max(128),
+  fullName: z2.string().min(2).max(120),
+  consentAccepted: z2.literal(true)
 });
-var loginSchema = z.object({
-  email: z.string().email().max(160),
-  password: z.string().min(1).max(128)
+var loginSchema = z2.object({
+  email: z2.string().email().max(160),
+  password: z2.string().min(1).max(128)
 });
-var googleAuthSchema = z.object({
-  idToken: z.string().min(20).max(4096)
+var googleAuthSchema = z2.object({
+  idToken: z2.string().min(20).max(4096)
 });
-var birthProfileSchema = z.object({
-  label: z.string().min(1).max(80).default("H\u1ED3 s\u01A1 ch\xEDnh"),
-  fullName: z.string().min(1).max(120),
-  inputType: z.enum(["solar", "lunar"]),
-  year: z.number().int().min(1900).max(2100),
-  month: z.number().int().min(1).max(12),
-  day: z.number().int().min(1).max(31),
-  hour: z.number().int().min(0).max(23),
-  minute: z.number().int().min(0).max(59),
-  isLunarLeapMonth: z.boolean().optional(),
-  timeCertainty: z.enum(["exact", "approximate", "unknown"]),
-  genderConvention: z.enum(["male", "female"]),
-  birthPlace: z.string().min(1).max(160),
-  latitude: z.number().min(-90).max(90),
-  longitude: z.number().min(-180).max(180),
-  timezoneOffsetHours: z.number().min(-12).max(14),
-  timezoneIana: z.string().min(1).max(80),
-  currentGoals: z.array(z.string().max(200)).max(10)
+var birthProfileSchema = z2.object({
+  label: z2.string().min(1).max(80).default("H\u1ED3 s\u01A1 ch\xEDnh"),
+  fullName: z2.string().min(1).max(120),
+  inputType: z2.enum(["solar", "lunar"]),
+  year: z2.number().int().min(1900).max(2100),
+  month: z2.number().int().min(1).max(12),
+  day: z2.number().int().min(1).max(31),
+  hour: z2.number().int().min(0).max(23),
+  minute: z2.number().int().min(0).max(59),
+  isLunarLeapMonth: z2.boolean().optional(),
+  timeCertainty: z2.enum(["exact", "approximate", "unknown"]),
+  genderConvention: z2.enum(["male", "female"]),
+  birthPlace: z2.string().min(1).max(160),
+  latitude: z2.number().min(-90).max(90),
+  longitude: z2.number().min(-180).max(180),
+  timezoneOffsetHours: z2.number().min(-12).max(14),
+  timezoneIana: z2.string().min(1).max(80),
+  currentGoals: z2.array(z2.string().max(200)).max(10)
 });
-var bigFiveSchema = z.object({
-  openness: z.number().min(0).max(100),
-  conscientiousness: z.number().min(0).max(100),
-  extraversion: z.number().min(0).max(100),
-  agreeableness: z.number().min(0).max(100),
-  neuroticism: z.number().min(0).max(100),
-  itemCount: z.number().int().min(5).max(120)
+var bigFiveSchema = z2.object({
+  openness: z2.number().min(0).max(100),
+  conscientiousness: z2.number().min(0).max(100),
+  extraversion: z2.number().min(0).max(100),
+  agreeableness: z2.number().min(0).max(100),
+  neuroticism: z2.number().min(0).max(100),
+  itemCount: z2.number().int().min(5).max(120)
 });
-var behaviorSchema = z.object({
-  decisionStyle: z.enum(["analytical", "intuitive", "balanced", "cautious"]),
-  financialHabit: z.enum(["conservative", "balanced", "growth", "opportunistic"]),
-  disciplineScore: z.number().int().min(1).max(10),
-  resilienceScore: z.number().int().min(1).max(10),
-  primarySkills: z.array(z.string().max(80)).max(15),
-  socialBoundaryStyle: z.enum(["open", "selective", "structured"])
+var behaviorSchema = z2.object({
+  decisionStyle: z2.enum(["analytical", "intuitive", "balanced", "cautious"]),
+  financialHabit: z2.enum(["conservative", "balanced", "growth", "opportunistic"]),
+  disciplineScore: z2.number().int().min(1).max(10),
+  resilienceScore: z2.number().int().min(1).max(10),
+  primarySkills: z2.array(z2.string().max(80)).max(15),
+  socialBoundaryStyle: z2.enum(["open", "selective", "structured"])
 });
-var scenarioSchema = z.object({
-  label: z.enum(["OPTIMISTIC", "BASELINE", "ADVERSE"]),
-  title: z.string().min(1).max(120),
-  description: z.string().min(1).max(500),
-  probabilityShare: z.number().min(0).max(100),
-  triggers: z.array(z.string().max(160)).max(6)
+var scenarioSchema = z2.object({
+  label: z2.enum(["OPTIMISTIC", "BASELINE", "ADVERSE"]),
+  title: z2.string().min(1).max(120),
+  description: z2.string().min(1).max(500),
+  probabilityShare: z2.number().min(0).max(100),
+  triggers: z2.array(z2.string().max(160)).max(6)
 });
-var predictionSchema = z.object({
-  predictionCategory: z.enum(["career", "finance", "learning", "habit", "relationship", "project", "other"]),
-  targetEvent: z.string().min(8).max(400),
-  successDefinition: z.string().min(5).max(400),
-  predictionProbability: z.number().min(0.01).max(0.99),
-  baselineProbability: z.number().min(0.01).max(0.99).default(0.5),
-  forecastHorizonDays: z.number().int().min(1).max(1825),
-  targetDueDate: z.string().min(8).max(32),
-  evidenceSnapshot: z.string().min(3).max(800),
-  assumptions: z.array(z.string().max(240)).max(10),
-  uncertaintyFactors: z.array(z.string().max(240)).max(10),
-  verificationMethod: z.string().min(3).max(240),
-  scenarios: z.array(scenarioSchema).length(3).refine(
+var predictionSchema = z2.object({
+  predictionCategory: z2.enum(["career", "finance", "learning", "habit", "relationship", "project", "other"]),
+  targetEvent: z2.string().min(8).max(400),
+  successDefinition: z2.string().min(5).max(400),
+  predictionProbability: z2.number().min(0.01).max(0.99),
+  baselineProbability: z2.number().min(0.01).max(0.99).default(0.5),
+  forecastHorizonDays: z2.number().int().min(1).max(1825),
+  targetDueDate: z2.string().min(8).max(32),
+  evidenceSnapshot: z2.string().min(3).max(800),
+  assumptions: z2.array(z2.string().max(240)).max(10),
+  uncertaintyFactors: z2.array(z2.string().max(240)).max(10),
+  verificationMethod: z2.string().min(3).max(240),
+  scenarios: z2.array(scenarioSchema).length(3).refine(
     (arr) => {
       const sum = arr.reduce((a, b) => a + b.probabilityShare, 0);
       return Math.abs(sum - 100) <= 1;
@@ -2865,54 +3714,55 @@ var predictionSchema = z.object({
     { message: "T\u1ED5ng t\u1EF7 tr\u1ECDng 3 k\u1ECBch b\u1EA3n ph\u1EA3i b\u1EB1ng 100%." }
   )
 });
-var verifyOutcomeSchema = z.object({
-  status: z.enum(["SUCCEEDED", "FAILED", "INSUFFICIENT_DATA"]),
-  observedResult: z.string().min(3).max(600),
-  verificationMethod: z.string().min(2).max(200),
-  verifierNote: z.string().max(500).default("")
+var verifyOutcomeSchema = z2.object({
+  status: z2.enum(["SUCCEEDED", "FAILED", "INSUFFICIENT_DATA"]),
+  observedResult: z2.string().min(3).max(600),
+  verificationMethod: z2.string().min(2).max(200),
+  verifierNote: z2.string().max(500).default("")
 });
-var councilSchema = z.object({
-  question: z.string().min(8).max(800),
-  domain: z.string().min(2).max(120),
-  language: z.enum(["vi", "en"]).default("vi"),
-  contextSnapshot: z.record(z.string(), z.unknown()).default({})
+var councilSchema = z2.object({
+  question: z2.string().min(8).max(800),
+  domain: z2.string().min(2).max(120),
+  language: z2.enum(["vi", "en"]).default("vi"),
+  enginePreference: z2.enum(["auto", "local"]).default("auto"),
+  contextSnapshot: z2.record(z2.string(), z2.unknown()).default({})
 });
-var consentSchema = z.object({
-  storeBirthData: z.boolean(),
-  storeAssessmentData: z.boolean(),
-  personalIntelligenceMemory: z.boolean(),
-  aiCouncilProcessing: z.boolean()
+var consentSchema = z2.object({
+  storeBirthData: z2.boolean(),
+  storeAssessmentData: z2.boolean(),
+  personalIntelligenceMemory: z2.boolean(),
+  aiCouncilProcessing: z2.boolean()
 });
-var visitTelemetrySchema = z.object({
-  sessionId: z.string().min(6).max(128),
-  screen: z.string().min(1).max(40),
-  device: z.enum(["mobile", "desktop", "tablet"]).default("desktop"),
-  lang: z.enum(["vi", "en"]).default("vi"),
-  referrerHost: z.string().max(120).optional().nullable()
+var visitTelemetrySchema = z2.object({
+  sessionId: z2.string().min(6).max(128),
+  screen: z2.string().min(1).max(40),
+  device: z2.enum(["mobile", "desktop", "tablet"]).default("desktop"),
+  lang: z2.enum(["vi", "en"]).default("vi"),
+  referrerHost: z2.string().max(120).optional().nullable()
 });
-var notificationPrefsSchema = z.object({
-  pushEnabled: z.boolean(),
-  predictionDue: z.boolean(),
-  solarTerm: z.boolean(),
-  calibrationCheck: z.boolean(),
-  profileNudge: z.boolean(),
-  adminAnnouncements: z.boolean(),
-  quietHoursEnabled: z.boolean(),
-  quietStartHour: z.number().int().min(0).max(23),
-  quietEndHour: z.number().int().min(0).max(23),
-  preferredHour: z.number().int().min(0).max(23),
-  maxDailyAlerts: z.number().int().min(1).max(5)
+var notificationPrefsSchema = z2.object({
+  pushEnabled: z2.boolean(),
+  predictionDue: z2.boolean(),
+  solarTerm: z2.boolean(),
+  calibrationCheck: z2.boolean(),
+  profileNudge: z2.boolean(),
+  adminAnnouncements: z2.boolean(),
+  quietHoursEnabled: z2.boolean(),
+  quietStartHour: z2.number().int().min(0).max(23),
+  quietEndHour: z2.number().int().min(0).max(23),
+  preferredHour: z2.number().int().min(0).max(23),
+  maxDailyAlerts: z2.number().int().min(1).max(5)
 });
-var pushSubscriptionSchema = z.object({
-  endpoint: z.string().url().max(2048),
-  expirationTime: z.number().nullable().optional(),
-  keys: z.object({
-    p256dh: z.string().min(16).max(256),
-    auth: z.string().min(8).max(128)
+var pushSubscriptionSchema = z2.object({
+  endpoint: z2.string().url().max(2048),
+  expirationTime: z2.number().nullable().optional(),
+  keys: z2.object({
+    p256dh: z2.string().min(16).max(256),
+    auth: z2.string().min(8).max(128)
   })
 });
-var adminUserStatusSchema = z.object({
-  status: z.enum(["active", "suspended"])
+var adminUserStatusSchema = z2.object({
+  status: z2.enum(["active", "suspended"])
 });
 var ALLOWED_SCREENS = /* @__PURE__ */ new Set([
   "landing",
@@ -2939,15 +3789,15 @@ var ALLOWED_SCREENS = /* @__PURE__ */ new Set([
   "settings",
   "admin"
 ]);
-var adminBroadcastSchema = z.object({
-  audience: z.enum(["all", "pending_predictions", "missing_birth", "push_only", "single"]),
-  targetUserId: z.string().max(120).optional(),
-  titleVi: z.string().min(3).max(120),
-  bodyVi: z.string().min(5).max(500),
-  titleEn: z.string().max(120).optional(),
-  bodyEn: z.string().max(500).optional(),
-  targetScreen: z.string().default("dashboard"),
-  priority: z.enum(["high", "normal", "low"]).default("normal")
+var adminBroadcastSchema = z2.object({
+  audience: z2.enum(["all", "pending_predictions", "missing_birth", "push_only", "single"]),
+  targetUserId: z2.string().max(120).optional(),
+  titleVi: z2.string().min(3).max(120),
+  bodyVi: z2.string().min(5).max(500),
+  titleEn: z2.string().max(120).optional(),
+  bodyEn: z2.string().max(500).optional(),
+  targetScreen: z2.string().default("dashboard"),
+  priority: z2.enum(["high", "normal", "low"]).default("normal")
 });
 function createApiApp() {
   const app2 = express();
@@ -2987,15 +3837,20 @@ function createApiApp() {
   });
   app2.get("/api/status", (_req, res) => {
     const fb = readFirebaseConfig();
+    const aiStatus = getAiGatewayStatus();
     res.json({
-      geminiConfigured: isGeminiConfigured(),
+      geminiConfigured: aiStatus.geminiConfigured,
+      openaiCompatConfigured: aiStatus.openaiCompatConfigured,
+      aiProviderMode: aiStatus.providerMode,
+      aiProviderLabel: aiStatus.providerLabel,
+      localEngineAvailable: aiStatus.localEngineAvailable,
       googleAuthEnabled: Boolean(fb?.apiKey && fb?.oAuthClientId),
       webPushConfigured: true,
       storageMode: IS_SERVERLESS ? "SERVERLESS_TMP_STORE" : "SERVER_JSON_STORE",
       schemaExportAvailable: fs2.existsSync(path2.resolve(process.cwd(), "database/supabase_schema.sql")),
       authMode: hasStableSessionSecret() ? "STATELESS_HMAC_SHA256" : "SESSION_BEARER_MEMORY",
-      version: "1.2.1",
-      modelName: COUNCIL_MODEL
+      version: "1.3.0",
+      modelName: aiStatus.modelName
     });
   });
   app2.get("/api/schema/supabase", (_req, res) => {
@@ -3248,38 +4103,32 @@ function createApiApp() {
       message: "Kh\xF4ng \u0111\u01B0\u1EE3c ph\xE9p x\xF3a d\u1EF1 b\xE1o (bao g\u1ED3m c\u1EA3 d\u1EF1 b\xE1o sai) kh\u1ECFi S\u1ED5 c\xE1i ki\u1EC3m ch\u1EE9ng."
     });
   });
-  app2.post("/api/council/analyze", requireAuth, rateLimit(8, 6e4), async (req, res) => {
-    if (!req.authUser.consent.aiCouncilProcessing) {
-      res.status(403).json({
-        error: "CONSENT_REQUIRED",
-        message: "B\u1EA1n c\u1EA7n b\u1EADt \u0111\u1ED3ng \xFD g\u1EEDi ng\u1EEF c\u1EA3nh t\u1EDBi H\u1ED9i \u0111\u1ED3ng AI trong m\u1EE5c C\xE0i \u0111\u1EB7t & Ri\xEAng t\u01B0 (Ngh\u1ECB \u0111\u1ECBnh 13/2023/N\u0110-CP)."
-      });
-      return;
-    }
-    if (!isGeminiConfigured()) {
-      res.status(503).json({
-        error: "GEMINI_NOT_CONFIGURED",
-        message: "Bi\u1EBFn m\xF4i tr\u01B0\u1EDDng GEMINI_API_KEY ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5u h\xECnh tr\xEAn m\xE1y ch\u1EE7. H\xE3y th\xEAm kh\xF3a trong c\u1EA5u h\xECnh m\xF4i tr\u01B0\u1EDDng."
-      });
-      return;
-    }
+  app2.post("/api/council/analyze", requireAuth, rateLimit(15, 6e4), async (req, res) => {
     const parsed = councilSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "VALIDATION_ERROR", message: "C\xE2u h\u1ECFi t\u1ED1i thi\u1EC3u 8 k\xFD t\u1EF1." });
       return;
     }
+    const workspace = getUserWorkspace(req.authUser.id);
+    const hasExternalAiConsent = Boolean(req.authUser.consent.aiCouncilProcessing);
     try {
-      const session = await runLiveGeminiCouncil({
+      const { session, fallbackUsed, fallbackReason } = await runSmartCouncilGateway({
         userId: req.authUser.id,
-        ...parsed.data
+        question: parsed.data.question,
+        domain: parsed.data.domain,
+        language: parsed.data.language,
+        contextSnapshot: parsed.data.contextSnapshot,
+        enginePreference: parsed.data.enginePreference,
+        hasExternalAiConsent,
+        workspace
       });
       saveCouncilSession(req.authUser.id, session);
-      res.status(201).json({ session });
+      res.status(201).json({ session, fallbackUsed, fallbackReason });
     } catch (err) {
-      console.error("Gemini Council error:", err);
-      res.status(502).json({
-        error: "UPSTREAM_AI_ERROR",
-        message: "Kh\xF4ng th\u1EC3 nh\u1EADn ph\u1EA3n h\u1ED3i h\u1EE3p l\u1EC7 t\u1EEB d\u1ECBch v\u1EE5 Gemini l\xFAc n\xE0y. Vui l\xF2ng th\u1EED l\u1EA1i ho\u1EB7c ki\u1EC3m tra GEMINI_API_KEY."
+      console.error("Council gateway error:", err);
+      res.status(500).json({
+        error: "COUNCIL_ENGINE_ERROR",
+        message: "Kh\xF4ng th\u1EC3 kh\u1EDFi t\u1EA1o phi\xEAn ph\xE2n t\xEDch H\u1ED9i \u0111\u1ED3ng l\xFAc n\xE0y."
       });
     }
   });
@@ -3451,7 +4300,8 @@ function createApiApp() {
   });
   app2.get("/api/admin/overview", requireAuth, requireAdmin, (_req, res) => {
     const vapid = getVapidPublicInfo();
-    res.json(getAdminOverview(vapid.mode, isGeminiConfigured()));
+    const aiStatus = getAiGatewayStatus();
+    res.json(getAdminOverview(vapid.mode, aiStatus.geminiConfigured || aiStatus.openaiCompatConfigured));
   });
   app2.get("/api/admin/users", requireAuth, requireAdmin, (req, res) => {
     const search = typeof req.query.q === "string" ? req.query.q : "";

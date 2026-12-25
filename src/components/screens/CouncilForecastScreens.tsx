@@ -19,6 +19,7 @@ import { formatDateShort, formatNum, formatPct, TEXT } from '../../lib/i18n';
 import { CalibrationChartSVG } from '../charts/CosmicCharts';
 import { EpistemicText, PWAInstallButton, Panel, SectionHeader } from '../ui/Primitives';
 import { SupportPanel } from '../ui/SupportDonate';
+import { runLocalExpertCouncil } from '../../lib/council/localExpertEngine';
 import type { BatTuChart } from '../../lib/calculations/battu';
 import type { TuViChart } from '../../lib/calculations/tuvi';
 import type { NatalChart } from '../../lib/calculations/astrology';
@@ -34,6 +35,7 @@ export function CouncilScreen({
   natal,
   bigFive,
   behavior,
+  predictions = [],
   sessions,
   onSessionAdded,
   onNavigate,
@@ -48,6 +50,7 @@ export function CouncilScreen({
   natal: NatalChart | null;
   bigFive: BigFiveScores | null;
   behavior: BehaviorProfile | null;
+  predictions?: PredictionRecord[];
   sessions: CouncilSession[];
   onSessionAdded: (s: CouncilSession) => void;
   onNavigate: (s: ScreenId) => void;
@@ -55,19 +58,66 @@ export function CouncilScreen({
   const isVi = lang === 'vi';
   const [question, setQuestion] = useState('');
   const [domain, setDomain] = useState('Sự nghiệp & Tài chính');
+  const [enginePreference, setEnginePreference] = useState<'auto' | 'local'>('auto');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [active, setActive] = useState<CouncilSession | null>(sessions[0] ?? null);
 
   const hasConsent = Boolean(user?.consent?.aiCouncilProcessing);
-  const canRunLive = Boolean(configStatus?.geminiConfigured && token && user && hasConsent);
+  const externalProviderReady = Boolean(
+    configStatus?.aiProviderMode === 'GEMINI' ||
+      configStatus?.aiProviderMode === 'OPENAI_COMPAT' ||
+      configStatus?.geminiConfigured
+  );
+  const willUseExternal = Boolean(
+    externalProviderReady && token && user && hasConsent && enginePreference === 'auto'
+  );
 
-  const handleRunLive = async (e: React.FormEvent) => {
+  const providerLabel =
+    configStatus?.aiProviderLabel ||
+    (configStatus?.geminiConfigured ? 'Google Gemini' : 'ODF Expert Engine');
+
+  const formatModeBadge = (mode: CouncilSession['mode']) => {
+    if (mode === 'LIVE_GEMINI') return isVi ? 'Gemini API trực tiếp' : 'Live Gemini API';
+    if (mode === 'LIVE_OPENAI_COMPAT') return isVi ? 'LLM Đa nhà cung cấp' : 'Live OpenAI-Compatible';
+    return isVi ? 'ODF Expert Engine (0 API Key)' : 'Local ODF Expert Engine (0 API Key)';
+  };
+
+  const handleRun = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canRunLive) return;
+    if (question.trim().length < 8) return;
     setLoading(true);
     setError('');
+    setNotice('');
+
     try {
+      // Guest / offline path: run deterministic ODF Expert Engine right in browser (zero API key, zero network dependency)
+      if (!token || !user) {
+        const localSession = runLocalExpertCouncil({
+          userId: 'guest',
+          question: question.trim(),
+          domain,
+          language: lang,
+          birth,
+          batTu,
+          tuVi,
+          natal,
+          bigFive,
+          behavior,
+          predictions,
+        });
+        onSessionAdded(localSession);
+        setActive(localSession);
+        setQuestion('');
+        setNotice(
+          isVi
+            ? 'Đã chạy bằng ODF Expert Engine nội bộ (không cần API Key, không gửi dữ liệu ra ngoài).'
+            : 'Analyzed locally via ODF Expert Engine (zero API key, no data left your device).'
+        );
+        return;
+      }
+
       const res = await fetch('/api/council/analyze', {
         method: 'POST',
         headers: {
@@ -75,9 +125,10 @@ export function CouncilScreen({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          question,
+          question: question.trim(),
           domain,
           language: lang,
+          enginePreference,
           contextSnapshot: {
             birthDate: birth ? `${birth.day}/${birth.month}/${birth.year} ${birth.hour}:${birth.minute} (${birth.inputType})` : 'INSUFFICIENT_DATA',
             timeCertainty: birth?.timeCertainty ?? 'unknown',
@@ -92,14 +143,48 @@ export function CouncilScreen({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.message || 'Lỗi từ máy chủ AI.');
+        setError(data.message || (isVi ? 'Không thể khởi tạo phiên phân tích.' : 'Unable to start session.'));
         return;
       }
       onSessionAdded(data.session);
       setActive(data.session);
       setQuestion('');
+      if (data.fallbackUsed) {
+        setNotice(
+          isVi
+            ? 'Nhà cung cấp LLM tạm gián đoạn — hệ thống đã tự chuyển dự phòng sang ODF Expert Engine nội bộ để không làm gián đoạn trải nghiệm.'
+            : 'Primary LLM was unavailable — seamlessly fell back to local ODF Expert Engine.'
+        );
+      } else if (data.fallbackReason === 'NO_EXTERNAL_AI_CONSENT') {
+        setNotice(
+          isVi
+            ? 'Đã chạy nội bộ (không gửi dữ liệu ra ngoài) vì bạn chưa bật đồng ý xử lý LLM bên ngoài trong Cài đặt.'
+            : 'Executed locally (zero external data transfer) because external AI consent is disabled.'
+        );
+      }
     } catch {
-      setError(isVi ? 'Không thể kết nối tới API Hội đồng AI.' : 'Unable to reach Council API.');
+      // If network fails on PWA offline mode, seamlessly run local engine!
+      const offlineSession = runLocalExpertCouncil({
+        userId: user?.id ?? 'guest',
+        question: question.trim(),
+        domain,
+        language: lang,
+        birth,
+        batTu,
+        tuVi,
+        natal,
+        bigFive,
+        behavior,
+        predictions,
+      });
+      onSessionAdded(offlineSession);
+      setActive(offlineSession);
+      setQuestion('');
+      setNotice(
+        isVi
+          ? 'Không có kết nối máy chủ — đã phân tích tức thì bằng ODF Expert Engine nội bộ (offline).'
+          : 'Server unreachable — analyzed immediately via offline ODF Expert Engine.'
+      );
     } finally {
       setLoading(false);
     }
@@ -108,28 +193,56 @@ export function CouncilScreen({
   return (
     <div className="space-y-6">
       <SectionHeader
-        eyebrow="Multi-Agent Destiny Council · 7 Specialists"
+        eyebrow="Multi-Agent Destiny Council · 7 Specialists · Zero Lock-In"
         title={isVi ? 'Hội đồng 7 AI Agent' : '7-Agent AI Council'}
         subtitle={
           isVi
-            ? 'Phân tích độc lập, đối chiếu mâu thuẫn, kiểm toán thiên kiến logic và tổng hợp theo 5 lớp ODF.'
-            : 'Independent domain specialists debate assumptions, detect bias, and synthesize across 5 ODF layers.'
+            ? 'Tự động vận hành bởi ODF Expert Engine nội bộ (0 API Key) hoặc nâng cấp qua AI Gateway đa nhà cung cấp (OpenAI-compatible / Gemini).'
+            : 'Always available via local ODF Expert Engine (zero API key) or optional multi-provider LLM gateway.'
         }
         lang={lang}
       />
 
-      {!configStatus?.geminiConfigured && (
-        <div className="flex items-start gap-3 rounded-2xl border border-amber-400/35 bg-amber-950/25 p-4 text-xs text-amber-200">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <div>
-            <p className="font-semibold">{TEXT[lang].noApiTitle}</p>
-            <p className="mt-1 leading-relaxed text-amber-100/80">{TEXT[lang].noApiBody}</p>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D4AF37]/25 bg-[#0A1020]/80 px-4 py-3 text-xs">
+        <div className="space-y-0.5">
+          <p className="font-semibold text-[#F8E8B0]">
+            {willUseExternal
+              ? isVi ? `Động cơ đang bật: ${providerLabel} (kèm dự phòng nội bộ)` : `Active engine: ${providerLabel} (local failover)`
+              : isVi ? 'Động cơ đang bật: ODF Expert Engine nội bộ (0 API Key)' : 'Active engine: Local ODF Expert Engine (Zero API Key)'}
+          </p>
+          <p className="text-[11px] text-slate-400">
+            {willUseExternal
+              ? isVi ? 'Phân tích ngôn ngữ tự do từ dữ liệu bạn đã đồng ý chia sẻ.' : 'Free-form LLM debate using consented context.'
+              : isVi ? 'Phân tích 7 lớp hoàn toàn từ thuật toán Bát Tự, Tử Vi, Chiêm tinh, Big Five và Sổ cái thật — chạy tức thì cả khi offline.' : 'Deterministic 7-layer audit from your real charts, traits, and ledger — works offline.'}
+          </p>
         </div>
-      )}
+
+        {externalProviderReady && user && (
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#D4AF37]/20 bg-[#060913] p-1">
+            <button
+              type="button"
+              onClick={() => setEnginePreference('auto')}
+              className={`min-h-[34px] rounded-lg px-3 text-[11px] font-medium cursor-pointer ${
+                enginePreference === 'auto' ? 'bg-[#D4AF37] text-[#060913]' : 'text-slate-300 hover:text-[#F8E8B0]'
+              }`}
+            >
+              {isVi ? 'LLM Tự động' : 'Auto LLM'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEnginePreference('local')}
+              className={`min-h-[34px] rounded-lg px-3 text-[11px] font-medium cursor-pointer ${
+                enginePreference === 'local' ? 'bg-[#D4AF37] text-[#060913]' : 'text-slate-300 hover:text-[#F8E8B0]'
+              }`}
+            >
+              {isVi ? 'Nội bộ (0 Key)' : 'Local (0 Key)'}
+            </button>
+          </div>
+        )}
+      </div>
 
       <Panel className="space-y-4">
-        <form onSubmit={handleRunLive} className="space-y-3">
+        <form onSubmit={handleRun} className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
               <label htmlFor="council-q" className="mb-1 block text-xs text-slate-300">
@@ -164,31 +277,29 @@ export function CouncilScreen({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              disabled={!canRunLive || loading || question.trim().length < 8}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#D4AF37] px-5 text-xs font-semibold text-[#060913] transition hover:bg-[#E5C76B] disabled:opacity-50 cursor-pointer"
+              disabled={loading || question.trim().length < 8}
+              className="btn-sheen inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#D4AF37] px-5 text-xs font-semibold text-[#060913] transition hover:bg-[#E5C76B] disabled:opacity-50 cursor-pointer"
             >
               <Send className="h-4 w-4" aria-hidden="true" />
-              <span>{loading ? (isVi ? 'Đang điều phối 7 Agent…' : 'Orchestrating 7 Agents…') : (isVi ? 'Chạy Hội đồng Gemini trực tiếp' : 'Run Live Gemini Council')}</span>
+              <span>
+                {loading
+                  ? isVi ? 'Đang điều phối 7 Agent…' : 'Orchestrating 7 Agents…'
+                  : willUseExternal
+                  ? isVi ? `Chạy Hội đồng (${providerLabel})` : `Run Council (${providerLabel})`
+                  : isVi ? 'Chạy Hội đồng ODF nội bộ' : 'Run Local ODF Council'}
+              </span>
             </button>
-            {!user && (
-              <button
-                type="button"
-                onClick={() => onNavigate('auth')}
-                className="min-h-[44px] rounded-xl border border-[#D4AF37]/35 px-4 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/10 cursor-pointer"
-              >
-                {isVi ? 'Đăng nhập để chạy trực tiếp' : 'Sign in to run live'}
-              </button>
-            )}
-            {user && !hasConsent && (
+            {user && externalProviderReady && !hasConsent && (
               <button
                 type="button"
                 onClick={() => onNavigate('settings')}
                 className="min-h-[44px] rounded-xl border border-amber-400/40 bg-amber-950/30 px-4 text-xs font-medium text-amber-200 transition hover:bg-amber-950/50 cursor-pointer"
               >
-                {isVi ? 'Bật đồng ý xử lý AI (NĐ 13/2023)' : 'Enable AI consent'}
+                {isVi ? 'Bật đồng ý gửi dữ liệu tới LLM (NĐ 13/2023)' : 'Enable external AI consent'}
               </button>
             )}
           </div>
+          {notice && <p role="status" className="text-xs text-[#E5C76B]">{notice}</p>}
           {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
         </form>
       </Panel>
@@ -196,8 +307,8 @@ export function CouncilScreen({
       {!active && (
         <Panel className="py-10 text-center text-xs text-slate-400">
           {isVi
-            ? 'Chưa có phiên phản biện nào. Nhập câu hỏi thực tế của bạn và chạy Hội đồng 7 AI Agent trực tiếp từ Gemini API (không dùng kết quả mẫu giả lập).'
-            : 'No council sessions yet. Enter your question to invoke the live 7-Agent Gemini Council.'}
+            ? 'Chưa có phiên phản biện nào. Nhập câu hỏi thực tế của bạn (≥ 8 ký tự) để chạy Hội đồng 7 lớp ngay — không cần API Key.'
+            : 'No council sessions yet. Enter your question (≥ 8 characters) to run the 7-specialist council immediately.'}
         </Panel>
       )}
 
@@ -205,7 +316,7 @@ export function CouncilScreen({
         <div className="space-y-5">
           <Panel className="space-y-3 border-[#D4AF37]/30">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-              <span className="font-semibold text-[#E5C76B]">{TEXT[lang].liveBadge}</span>
+              <span className="font-semibold text-[#E5C76B]">{formatModeBadge(active.mode)}</span>
               <span>·</span>
               <span className="font-mono">{active.modelVersion}</span>
               <span>·</span>
@@ -871,10 +982,14 @@ export function SettingsScreen({
         <Panel className="space-y-4">
           <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">{isVi ? 'Trạng thái môi trường' : 'Environment Status'}</h2>
           <dl className="space-y-2 text-xs">
-            <div className="flex justify-between border-b border-[#F5F2EA]/5 pb-2">
-              <dt className="text-slate-400">Gemini API (server-side)</dt>
-              <dd className={configStatus?.geminiConfigured ? 'text-emerald-300' : 'text-amber-300'}>
-                {configStatus?.geminiConfigured ? 'Đã cấu hình' : 'Chưa cấu hình GEMINI_API_KEY'}
+            <div className="flex justify-between gap-2 border-b border-[#F5F2EA]/5 pb-2">
+              <dt className="text-slate-400">{isVi ? 'Động cơ Hội đồng AI' : 'AI Council Engine'}</dt>
+              <dd className="text-emerald-300 text-right">
+                {configStatus?.aiProviderMode === 'OPENAI_COMPAT'
+                  ? `${configStatus.aiProviderLabel || 'OpenAI-Compatible'} (+ dự phòng nội bộ)`
+                  : configStatus?.aiProviderMode === 'GEMINI' || configStatus?.geminiConfigured
+                  ? 'Google Gemini (+ dự phòng nội bộ)'
+                  : isVi ? 'ODF Expert Engine (0 API Key)' : 'Local ODF Expert Engine (0 Key)'}
               </dd>
             </div>
             <div className="flex justify-between border-b border-[#F5F2EA]/5 pb-2">

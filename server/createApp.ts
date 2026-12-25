@@ -48,7 +48,7 @@ import {
 } from './db';
 import { getVapidPublicInfo, sendWebPushMessage } from './pushService';
 import { isWithinQuietHours } from '../src/lib/notifications/smartEngine';
-import { COUNCIL_MODEL, isGeminiConfigured, runLiveGeminiCouncil } from './geminiCouncil';
+import { getAiGatewayStatus, runSmartCouncilGateway } from './aiGateway';
 import type { ScreenId, UserAccount } from '../src/lib/types';
 
 // Sliding-window in-memory rate limiter (bounded cleanup to avoid unbounded growth)
@@ -236,6 +236,7 @@ const councilSchema = z.object({
   question: z.string().min(8).max(800),
   domain: z.string().min(2).max(120),
   language: z.enum(['vi', 'en']).default('vi'),
+  enginePreference: z.enum(['auto', 'local']).default('auto'),
   contextSnapshot: z.record(z.string(), z.unknown()).default({}),
 });
 
@@ -363,15 +364,20 @@ export function createApiApp() {
   // ---------- Public Health & Status ----------
   app.get('/api/status', (_req, res) => {
     const fb = readFirebaseConfig();
+    const aiStatus = getAiGatewayStatus();
     res.json({
-      geminiConfigured: isGeminiConfigured(),
+      geminiConfigured: aiStatus.geminiConfigured,
+      openaiCompatConfigured: aiStatus.openaiCompatConfigured,
+      aiProviderMode: aiStatus.providerMode,
+      aiProviderLabel: aiStatus.providerLabel,
+      localEngineAvailable: aiStatus.localEngineAvailable,
       googleAuthEnabled: Boolean(fb?.apiKey && fb?.oAuthClientId),
       webPushConfigured: true,
       storageMode: IS_SERVERLESS ? 'SERVERLESS_TMP_STORE' : 'SERVER_JSON_STORE',
       schemaExportAvailable: fs.existsSync(path.resolve(process.cwd(), 'database/supabase_schema.sql')),
       authMode: hasStableSessionSecret() ? 'STATELESS_HMAC_SHA256' : 'SESSION_BEARER_MEMORY',
-      version: '1.2.1',
-      modelName: COUNCIL_MODEL,
+      version: '1.3.0',
+      modelName: aiStatus.modelName,
     });
   });
 
@@ -660,39 +666,33 @@ export function createApiApp() {
     });
   });
 
-  // ---------- Live Gemini Multi-Agent Council ----------
-  app.post('/api/council/analyze', requireAuth, rateLimit(8, 60_000), async (req: AuthedRequest, res) => {
-    if (!req.authUser!.consent.aiCouncilProcessing) {
-      res.status(403).json({
-        error: 'CONSENT_REQUIRED',
-        message: 'Bạn cần bật đồng ý gửi ngữ cảnh tới Hội đồng AI trong mục Cài đặt & Riêng tư (Nghị định 13/2023/NĐ-CP).',
-      });
-      return;
-    }
-    if (!isGeminiConfigured()) {
-      res.status(503).json({
-        error: 'GEMINI_NOT_CONFIGURED',
-        message: 'Biến môi trường GEMINI_API_KEY chưa được cấu hình trên máy chủ. Hãy thêm khóa trong cấu hình môi trường.',
-      });
-      return;
-    }
+  // ---------- Smart Multi-Provider + Zero-Key Local Council ----------
+  app.post('/api/council/analyze', requireAuth, rateLimit(15, 60_000), async (req: AuthedRequest, res) => {
     const parsed = councilSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Câu hỏi tối thiểu 8 ký tự.' });
       return;
     }
+    const workspace = getUserWorkspace(req.authUser!.id);
+    const hasExternalAiConsent = Boolean(req.authUser!.consent.aiCouncilProcessing);
     try {
-      const session = await runLiveGeminiCouncil({
+      const { session, fallbackUsed, fallbackReason } = await runSmartCouncilGateway({
         userId: req.authUser!.id,
-        ...parsed.data,
+        question: parsed.data.question,
+        domain: parsed.data.domain,
+        language: parsed.data.language,
+        contextSnapshot: parsed.data.contextSnapshot,
+        enginePreference: parsed.data.enginePreference,
+        hasExternalAiConsent,
+        workspace,
       });
       saveCouncilSession(req.authUser!.id, session);
-      res.status(201).json({ session });
+      res.status(201).json({ session, fallbackUsed, fallbackReason });
     } catch (err) {
-      console.error('Gemini Council error:', err);
-      res.status(502).json({
-        error: 'UPSTREAM_AI_ERROR',
-        message: 'Không thể nhận phản hồi hợp lệ từ dịch vụ Gemini lúc này. Vui lòng thử lại hoặc kiểm tra GEMINI_API_KEY.',
+      console.error('Council gateway error:', err);
+      res.status(500).json({
+        error: 'COUNCIL_ENGINE_ERROR',
+        message: 'Không thể khởi tạo phiên phân tích Hội đồng lúc này.',
       });
     }
   });
@@ -889,7 +889,8 @@ export function createApiApp() {
   // ---------- System Administration (Strictly prof.toan@gmail.com) ----------
   app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
     const vapid = getVapidPublicInfo();
-    res.json(getAdminOverview(vapid.mode, isGeminiConfigured()));
+    const aiStatus = getAiGatewayStatus();
+    res.json(getAdminOverview(vapid.mode, aiStatus.geminiConfigured || aiStatus.openaiCompatConfigured));
   });
 
   app.get('/api/admin/users', requireAuth, requireAdmin, (req, res) => {
