@@ -1,0 +1,435 @@
+{
+  "users": [
+    {
+      "id": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "email": "prof.toan@gmail.com",
+      "fullName": "TOAN HA",
+      "role": "admin",
+      "authProvider": "google",
+      "googleSub": "101211058806965475354",
+      "avatarUrl": "https://lh3.googleusercontent.com/a/ACg8ocKJHMRGz9kjxstgX4IMgUCiChAvu64Hv5_WysVwyMzV3Ph1yA=s96-c",
+      "emailVerified": true,
+      "createdAt": "2026-12-25T03:37:41.053Z",
+      "preferredLanguage": "vi",
+      "passwordHash": "",
+      "consent": {
+        "storeBirthData": true,
+        "storeAssessmentData": true,
+        "personalIntelligenceMemory": true,
+        "aiCouncilProcessing": true,
+        "updatedAt": "2026-12-25T03:37:41.053Z"
+      }
+    }
+  ],
+  "sessions": [
+    {
+      "tokenHash": "ed953e91e90ac08a6573f8607ea671a429920c5ffdb5575049a199e594c67b26",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "createdAt": "2026-12-25T03:37:41.053Z",
+      "expiresAt": "2027-01-01T03:37:41.054Z"
+    },
+    {
+      "tokenHash": "9d5c51cd4b8e7e176132e784a7294617822cf57e6ae1a0d4865326c25798f5e6",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "createdAt": "2026-12-25T03:58:01.384Z",
+      "expiresAt": "2027-01-01T03:58:01.385Z"
+    }
+  ],
+  "birthProfiles": [
+    {
+      "label": "Hồ sơ chính",
+      "fullName": "HÀ VĂN TOÀN",
+      "inputType": "solar",
+      "year": 1987,
+      "month": 4,
+      "day": 21,
+      "hour": 1,
+      "minute": 30,
+      "isLunarLeapMonth": false,
+      "timeCertainty": "approximate",
+      "genderConvention": "male",
+      "birthPlace": "TP. Hồ Chí Minh, Việt Nam",
+      "latitude": 10.7769,
+      "longitude": 106.7009,
+      "timezoneOffsetHours": 7,
+      "timezoneIana": "Asia/Ho_Chi_Minh",
+      "currentGoals": [
+        "Nâng cao năng lực phân tích dữ liệu và quản trị sản phẩm",
+        "Duy trì quỹ dự phòng tài chính tương đương 6 tháng chi tiêu",
+        "Rèn luyện thói quen đọc sách và vận động 4 buổi/tuần"
+      ],
+      "id": "61f390e9-ba3d-4b41-86b8-205afbbf8eba",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "updatedAt": "2026-12-25T03:39:17.141Z"
+    }
+  ],
+  "bigFive": {
+    "d2e96c72-9890-4a1f-8117-ecd5beb2801c": {
+      "openness": 50,
+      "conscientiousness": 50,
+      "extraversion": 50,
+      "agreeableness": 50,
+      "neuroticism": 50,
+      "itemCount": 15,
+      "completedAt": "2026-12-25T04:03:35.190Z"
+    }
+  },
+  "behaviors": {},
+  "predictions": [],
+  "councilSessions": [
+    {
+      "sessionId": "CS-ECBA2048",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "question": "Tình hình tài chính 2027?",
+      "domain": "Sự nghiệp & Tài chính",
+      "mode": "LIVE_GEMINI",
+      "modelVersion": "gemini-helium",
+      "createdAt": "2026-12-25T03:41:08.709Z",
+      "overallStatus": "COMPLETED",
+      "dataQualityNote": "Dữ liệu đầu vào có ngày sinh dương lịch (21/4/1987 1:30) nhưng độ chính xác của giờ sinh chỉ ở mức ước lượng (approximate), ảnh hưởng đến độ tin cậy của cung Mệnh Tử Vi và điểm Mọc (ASC) chiêm tinh. Các dữ liệu thực tế về tài chính cá nhân (thu nhập, chi tiêu, nợ, tài sản) và chỉ số tâm lý (Big Five, hành vi) đều ở trạng thái INSUFFICIENT_DATA. Do đó, câu trả lời không thể đưa ra dự báo định lượng chắc chắn về tài chính năm 2027 mà chỉ cung cấp khung phân tích biểu tượng, giả thuyết hành vi và kế hoạch quản trị rủi ro.",
+      "agents": [
+        {
+          "agentId": "EASTERN_METAPHYSICS",
+          "agentName": "Hội đồng Huyền học Phương Đông",
+          "roleTitle": "Chuyên gia Tử Vi, Bát Tự & Kinh Dịch",
+          "status": "COMPLETED",
+          "epistemicClass": "SYMBOLIC",
+          "summary": "Năm 2027 là năm Đinh Mùi (Thiên Hà Thủy). Với Nhật chủ Canh Kim, Can Đinh là Chính Quan, Chi Mùi là Chính Ấn. Đây là tượng biểu của việc áp lực công việc đi kèm với cơ hội khẳng định vị thế và tích lũy bền vững nếu biết tiết chế.",
+          "arguments": [
+            "Trong Bát Tự, Nhật chủ Canh (Kim) gặp lưu niên Đinh (Hỏa) tạo thành tổ hợp Quan - Ấn tương sinh (Đinh sinh Mùi Thổ, Mùi Thổ sinh Canh Kim). Về mặt biểu tượng, điều này gợi ý sự hỗ trợ từ quy trình, cấp trên hoặc nâng cao chuyên môn để tạo ra thu nhập ổn định hơn là lợi nhuận đột biến.",
+            "Trong Tử Vi, Mệnh tại Mão thuộc Thủy Nhị Cục, tuy nhiên do giờ sinh ước lượng (approximate) nên vị trí các sao Tài Bạch và Quan Lộc có thể thay đổi nếu giờ sinh lệch sang khung giờ khác.",
+            "Hình tượng năm Đinh Mùi nhấn mạnh yếu tố kỷ luật (Chính Quan) và nền tảng kiến thức (Chính Ấn), tương đồng với mục tiêu nâng cao năng lực quản trị sản phẩm và phân tích dữ liệu của bạn."
+          ],
+          "evidenceSources": [
+            "Thông tin ngày sinh: 21/4/1987 1:30 (dương lịch)",
+            "Hệ thống Bát Tự (Tứ Trụ): Nhật chủ Canh (Kim), Lưu niên 2027 Đinh Mùi",
+            "Hệ thống Tử Vi Đẩu Số: Mệnh Mão / Thủy Nhị Cục"
+          ],
+          "assumptions": [
+            "Giả định giờ sinh 1:30 là chính xác để lập lá số Tử Vi cơ bản.",
+            "Các nguyên lý ngũ hành sinh khắc được dùng như hệ thống ngôn ngữ biểu tượng để chiêm nghiệm, không phải quy luật vật lý quyết định tiền bạc."
+          ],
+          "limitations": [
+            "Không có giá trị dự báo định lượng về số tiền kiếm được hay mất đi trong năm 2027.",
+            "Giờ sinh chưa được xác thực tuyệt đối (approximate) làm giảm tính ổn định của luận giải Tử Vi.",
+            "Bỏ qua hoàn toàn các biến số kinh tế vĩ mô và năng lực thực thi cá nhân."
+          ],
+          "contradictionsFound": [
+            "Tổ hợp Quan Ấn biểu tượng cho sự ổn định nhưng không có cơ sở nào xác nhận liệu thu nhập hiện tại của bạn đang tăng hay giảm."
+          ],
+          "actionableGuidance": [
+            "Sử dụng biểu tượng Chính Ấn (học hỏi, tích lũy) để tập trung đầu tư vào chứng chỉ hoặc kỹ năng quản trị sản phẩm và phân tích dữ liệu.",
+            "Tránh các quyết định tài chính mạo hiểm dựa trên tâm lý cầu may."
+          ]
+        },
+        {
+          "agentId": "WESTERN_ASTROLOGY",
+          "agentName": "Hội đồng Chiêm tinh Phương Tây",
+          "roleTitle": "Chuyên gia Bản đồ sao Nhiệt đới & Transits",
+          "status": "COMPLETED",
+          "epistemicClass": "SYMBOLIC",
+          "summary": "Với Mặt Trời Kim Ngưu (Taurus) và Mặt Trăng Ma Kết (Capricorn), năng lượng biểu tượng cốt lõi nhấn mạnh sự thực tế, kiên nhẫn và an toàn tài chính. Các chu kỳ hành tinh năm 2027 gợi ý sự tái cấu trúc cách tạo ra giá trị và quản lý nguồn lực.",
+          "arguments": [
+            "Mặt Trời Kim Ngưu và Mặt Trăng Ma Kết tạo thành cặp năng lượng Đất mạnh mẽ, thường gắn với tư duy quản trị tài chính thận trọng, ưu tiên tích lũy dài hạn và ghét sự bấp bênh.",
+            "Cung Mọc Bảo Bình (ASC Aquarius) mang lại góc nhìn đổi mới, phù hợp với các lĩnh vực công nghệ, dữ liệu và tối ưu hệ thống. Tuy nhiên, vì giờ sinh chỉ là ước lượng (approximate), ASC có thể không chính xác tuyệt đối.",
+            "Về mặt biểu tượng, việc duy trì quỹ dự phòng 6 tháng chi tiêu hoàn toàn tương thích với nhu cầu an toàn của bộ đôi Kim Ngưu - Ma Kết."
+          ],
+          "evidenceSources": [
+            "Dữ liệu chiêm tinh cung cấp: Sun Taurus, Moon Capricorn, ASC Aquarius",
+            "Ngày sinh dương lịch: 21/4/1987 1:30"
+          ],
+          "assumptions": [
+            "Sử dụng hệ thống Hoàng đạo Nhiệt đới (Tropical Zodiac).",
+            "Diễn giải các vị trí hành tinh như ẩn dụ tâm lý và xu hướng giá trị cá nhân."
+          ],
+          "limitations": [
+            "Không thể dự đoán biến động thị trường tài chính hay mức lương cụ thể năm 2027.",
+            "Độ chính xác của ASC Aquarius bị hạn chế do giờ sinh chưa được xác minh chắc chắn."
+          ],
+          "contradictionsFound": [
+            "Sự thận trọng của Kim Ngưu - Ma Kết có thể mâu thuẫn với tính thích thử nghiệm cái mới của Bảo Bình nếu bạn không đặt ra giới hạn rủi ro rõ ràng."
+          ],
+          "actionableGuidance": [
+            "Tận dụng tư duy thực tế để thiết lập tự động hóa tiết kiệm cho quỹ dự phòng 6 tháng.",
+            "Áp dụng tư duy hệ thống vào việc học phân tích dữ liệu nhằm mở rộng biên độ thu nhập từ chuyên môn."
+          ]
+        },
+        {
+          "agentId": "HUMAN_PSYCHOLOGY",
+          "agentName": "Hội đồng Tâm lý học Con người",
+          "roleTitle": "Chuyên gia Hành vi, Tính cách & Sức bền",
+          "status": "INSUFFICIENT_DATA",
+          "epistemicClass": "HYPOTHESIS",
+          "summary": "Thiếu dữ liệu đánh giá tâm lý khách quan (Big Five, hành vi chi tiêu thực tế). Các nhận định hiện tại chỉ là giả thuyết dựa trên mục tiêu bạn tự thiết lập.",
+          "arguments": [
+            "Mục tiêu rõ ràng về việc học kỹ năng mới (phân tích dữ liệu, quản trị sản phẩm), lập quỹ dự phòng 6 tháng và rèn luyện thể chất 4 buổi/tuần là dấu hiệu giả thuyết cho thấy bạn có xu hướng coi trọng tính kỷ luật và sự kiểm soát (gần với chỉ số Tận tâm - Conscientiousness cao).",
+            "Sức khỏe tài chính dài hạn phụ thuộc mật thiết vào khả năng trì hoãn sự thỏa mãn tức thời và quản lý căng thẳng khi công việc biến động.",
+            "Chưa có dữ liệu về mức độ lo âu tài chính, thói quen ra quyết định dưới áp lực hoặc xu hướng thiên kiến chi tiêu của bạn."
+          ],
+          "evidenceSources": [
+            "Danh sách mục tiêu cá nhân (goals) do người dùng cung cấp",
+            "Trạng thái Big Five: INSUFFICIENT_DATA",
+            "Trạng thái hành vi (behavior): INSUFFICIENT_DATA"
+          ],
+          "assumptions": [
+            "Giả định các mục tiêu đã nêu phản ánh đúng ưu tiên thực tế của bạn chứ không chỉ là mong muốn lý tưởng hóa."
+          ],
+          "limitations": [
+            "Không có bài kiểm tra tâm lý lâm sàng hay dữ liệu theo dõi hành vi thực tế.",
+            "Không thể kết luận chắc chắn về khả năng duy trì kỷ luật của bạn đến năm 2027."
+          ],
+          "contradictionsFound": [
+            "Không có đủ dữ liệu để phát hiện mâu thuẫn giữa lời nói (mục tiêu) và hành động thực tế."
+          ],
+          "actionableGuidance": [
+            "Theo dõi thói quen chi tiêu và mức năng lượng cá nhân trong 30 ngày liên tiếp để tạo dữ liệu nền.",
+            "Gắn mục tiêu học tập và rèn luyện thể chất vào lịch trình cố định để giảm tải cho ý chí."
+          ]
+        },
+        {
+          "agentId": "DATA_INTELLIGENCE",
+          "agentName": "Hội đồng Trí tuệ Dữ liệu",
+          "roleTitle": "Chuyên gia Kiểm toán Chất lượng Dữ liệu & Biến số",
+          "status": "INSUFFICIENT_DATA",
+          "epistemicClass": "UNKNOWN",
+          "summary": "Chất lượng dữ liệu hiện tại không đủ để thực hiện bất kỳ mô hình hóa tài chính định lượng nào cho năm 2027. Toàn bộ các biến số kinh tế cá nhân đều đang bị thiếu.",
+          "arguments": [
+            "Biến số đã xác minh: Ngày sinh dương lịch (21/4/1987), danh sách 3 mục tiêu cá nhân.",
+            "Biến số độ tin cậy thấp: Giờ sinh 1:30 (trạng thái approximate).",
+            "Biến số bị thiếu hoàn toàn: Thu nhập ròng hàng tháng, chi phí sinh hoạt trung bình, số dư quỹ dự phòng hiện tại, danh mục nợ/tài sản, tỷ lệ lạm phát kỳ vọng, và độ ổn định ngành nghề."
+          ],
+          "evidenceSources": [
+            "Kiểm toán toàn bộ trường dữ liệu trong providedContext"
+          ],
+          "assumptions": [
+            "Không áp dụng giả định số liệu thay thế cho các trường tài chính bị trống."
+          ],
+          "limitations": [
+            "Thiếu dữ liệu đầu vào khiến mọi con số dự báo thu nhập hay tiết kiệm năm 2027 đều là vô căn cứ."
+          ],
+          "contradictionsFound": [
+            "Người dùng đặt câu hỏi mang tính định lượng/tình huống thực tế ('Tình hình tài chính 2027?') nhưng chỉ cung cấp dữ liệu huyền học và mục tiêu chung."
+          ],
+          "actionableGuidance": [
+            "Thu thập 4 chỉ số cốt lõi ngay trong tháng này: (1) Thu nhập ròng trung bình/tháng, (2) Chi phí thiết yếu/tháng, (3) Tỷ lệ tiết kiệm hiện tại, (4) Số tháng chi tiêu mà quỹ dự phòng đang đáp ứng."
+          ]
+        },
+        {
+          "agentId": "FORECASTING",
+          "agentName": "Hội đồng Dự báo Kịch bản",
+          "roleTitle": "Chuyên gia Mô hình hóa Xác suất & Bất định",
+          "status": "COMPLETED",
+          "epistemicClass": "PROBABILISTIC",
+          "summary": "Do thiếu dữ liệu tài chính nền, tình hình tài chính năm 2027 chỉ có thể được khung định qua 3 kịch bản định tính (Cơ sở, Tích cực, Thận trọng) dựa trên mức độ thực thi mục tiêu của bạn và biến động môi trường bên ngoài.",
+          "arguments": [
+            "Kịch bản Cơ sở: Bạn duy trì được công việc hiện tại, hoàn thành một phần mục tiêu học phân tích dữ liệu và giữ quỹ dự phòng tiệm cận mức 6 tháng. Tài chính ở trạng thái ổn định, ít đột phá nhưng an toàn.",
+            "Kịch bản Tích cực: Năng lực phân tích dữ liệu và quản trị sản phẩm được nâng cấp rõ rệt, chuyển hóa thành cơ hội tăng thu nhập hoặc thăng tiến vào năm 2027. Quỹ dự phòng được lấp đầy và có thặng dư để phân bổ dài hạn.",
+            "Kịch bản Thận trọng: Bối cảnh kinh tế hoặc ngành nghề có sự chững lại, hoặc việc học bị gián đoạn. Quỹ dự phòng 6 tháng chi tiêu lúc này đóng vai trò tấm đệm bảo vệ quan trọng giúp bạn tránh áp lực nợ nần."
+          ],
+          "evidenceSources": [
+            "Nguyên lý lập kế hoạch kịch bản tài chính cá nhân",
+            "Các mục tiêu nghề nghiệp và tài chính được cung cấp"
+          ],
+          "assumptions": [
+            "Không đưa ra tỷ lệ phần trăm xác suất tùy tiện vì không có cơ sở dữ liệu lịch sử thực nghiệm."
+          ],
+          "limitations": [
+            "Không thể dự báo các cú sốc kinh tế vĩ mô, thay đổi chính sách thuế hoặc biến cố sức khỏe bất ngờ trong giai đoạn từ nay đến 2027."
+          ],
+          "contradictionsFound": [
+            "Không có mâu thuẫn nội tại giữa các kịch bản; chúng đại diện cho các nhánh kết quả có thể xảy ra."
+          ],
+          "actionableGuidance": [
+            "Ưu tiên xây dựng xong quỹ dự phòng 6 tháng chi tiêu làm ưu tiên số một để giảm thiểu tác động của kịch bản Thận trọng.",
+            "Chuyển hóa mục tiêu học tập thành các dự án nhỏ có thể đo lường được trong hồ sơ năng lực (portfolio) trước năm 2027."
+          ]
+        },
+        {
+          "agentId": "CRITICAL_THINKING",
+          "agentName": "Hội đồng Tư duy Phản biện",
+          "roleTitle": "Chuyên gia Phát hiện Thiên kiến & Lỗ hổng Logic",
+          "status": "COMPLETED",
+          "epistemicClass": "VERIFIED",
+          "summary": "Cần cảnh giác với hiệu ứng Barnum và thiên kiến xác nhận khi dùng tử vi hoặc chiêm tinh để đánh giá tài chính năm 2027. Năng lực tài chính thực sự đến từ dòng tiền, kỹ năng và quản trị rủi ro.",
+          "arguments": [
+            "Hiệu ứng Barnum: Các nhận định biểu tượng như 'cơ hội đi kèm áp lực' hay 'ưu tiên sự ổn định' đúng với rất nhiều người trong độ tuổi 40, dễ tạo cảm giác chính xác ảo.",
+            "Khoảng trống bằng chứng: Ngày giờ sinh không có cơ chế nhân quả vật lý hay kinh tế nào quyết định mức lương, thị trường lao động hay khả năng quản lý tiền bạc năm 2027.",
+            "Rủi ro lệ thuộc: Chờ đợi một năm 'tốt' theo lịch huyền học có thể làm trì hoãn các hành động thực tế cần làm ngay hôm nay."
+          ],
+          "evidenceSources": [
+            "Nguyên lý logic học và nhận thức luận về thiên kiến nhận thức",
+            "Đánh giá chéo báo cáo của 5 hội đồng phía trên"
+          ],
+          "assumptions": [
+            "Người dùng tìm kiếm góc nhìn khách quan, có thể kiểm chứng được để hỗ trợ ra quyết định."
+          ],
+          "limitations": [
+            "Chỉ đánh giá chất lượng lập luận dựa trên dữ liệu văn bản được cung cấp."
+          ],
+          "contradictionsFound": [
+            "Các hội đồng biểu tượng (Đông/Tây) đưa ra bức tranh có vẻ lạc quan về sự ổn định, nhưng Hội đồng Dữ liệu và Tâm lý đều xác nhận INSUFFICIENT_DATA."
+          ],
+          "actionableGuidance": [
+            "Tách biệt hoàn toàn niềm tin biểu tượng (dùng để suy ngẫm, tạo động lực) khỏi các quyết định tiền bạc (dùng số liệu thực tế).",
+            "Định kỳ rà soát lại mục tiêu tài chính mỗi quý bằng bảng tính cụ thể."
+          ]
+        },
+        {
+          "agentId": "SUPREME_SYNTHESIS",
+          "agentName": "Hội đồng Tổng hợp Tối cao",
+          "roleTitle": "Điều phối viên Tri thức Đa chiều",
+          "status": "COMPLETED",
+          "epistemicClass": "PROBABILISTIC",
+          "summary": "Tình hình tài chính năm 2027 của bạn hiện là một biến số mở phụ thuộc chủ yếu vào hành động thực tế thay vì ngày giờ sinh. Các hệ thống biểu tượng Đông - Tây đều gợi ý chủ đề 'kỷ luật, học hỏi và tích lũy bền vững', điều này đồng điệu với mục tiêu bạn tự đặt ra. Để biến định hướng thành kết quả thực tế, bạn cần bổ sung dữ liệu tài chính cá nhân và ưu tiên hoàn thiện quỹ dự phòng 6 tháng.",
+          "arguments": [
+            "Sự hội tụ giữa các góc nhìn: Cả ngôn ngữ biểu tượng (Bát Tự Quan - Ấn, Chiêm tinh Kim Ngưu - Ma Kết) lẫn kế hoạch cá nhân đều hướng về chiến lược tăng cường năng lực cốt lõi và phòng thủ tài chính.",
+            "Điểm phân kỳ rõ rệt: Huyền học đưa ra các mô tả mang tính chu kỳ nhưng không có bằng chứng định lượng; khoa học dữ liệu và tâm lý học từ chối đưa ra kết luận do thiếu số liệu thực tế."
+          ],
+          "evidenceSources": [
+            "Báo cáo tổng hợp từ 6 hội đồng thành viên"
+          ],
+          "assumptions": [
+            "Ưu tiên an toàn tài chính và phát triển năng lực bền vững là nền tảng tốt nhất bất kể bối cảnh năm 2027."
+          ],
+          "limitations": [
+            "Không thể thay thế tư vấn tài chính cá nhân được cấp phép hoặc thay thế việc tự lập kế hoạch ngân sách."
+          ],
+          "contradictionsFound": [
+            "Mâu thuẫn giữa kỳ vọng dự báo trước tương lai và thực tế thiếu dữ liệu nền để tính toán."
+          ],
+          "actionableGuidance": [
+            "Lập bảng theo dõi thu - chi và đo lường tiến độ quỹ dự phòng 6 tháng.",
+            "Xây dựng lộ trình học tập cụ thể cho kỹ năng phân tích dữ liệu và quản trị sản phẩm."
+          ]
+        }
+      ],
+      "synthesis": {
+        "coreInsight": "Chưa đủ dữ liệu thực tế để dự báo chắc chắn tình hình tài chính năm 2027. Tuy nhiên, chiến lược tối ưu nhất là kết hợp phòng thủ chắc chắn (quỹ dự phòng 6 tháng chi tiêu) với tấn công có chọn lọc (nâng cao năng lực phân tích dữ liệu và quản trị sản phẩm) để chủ động trước mọi kịch bản.",
+        "convergences": [
+          "Biểu tượng Đông - Tây và mục tiêu cá nhân đều nhấn mạnh sự tích lũy bền vững, kỷ luật và phát triển chuyên môn.",
+          "Việc ưu tiên quỹ dự phòng 6 tháng chi tiêu là bước đi hợp lý để giảm thiểu rủi ro bất định."
+        ],
+        "divergences": [
+          "Huyền học cung cấp khung diễn giải biểu tượng về năm 2027 nhưng không có năng lực đo lường thực tế.",
+          "Dữ liệu và Tâm lý học xác nhận tình trạng INSUFFICIENT_DATA vì thiếu số liệu tài chính và hành vi."
+        ],
+        "verifiedFacts": [
+          "Ngày sinh dương lịch được cung cấp: 21/4/1987 (giờ sinh 1:30 ở mức ước lượng).",
+          "Bạn đã xác định 3 mục tiêu cụ thể về kỹ năng nghề nghiệp, tài chính dự phòng và sức khỏe.",
+          "Không có dữ liệu định lượng nào về thu nhập, chi tiêu, tài sản hay nợ nần hiện tại."
+        ],
+        "symbolicThemes": [
+          "Bát Tự năm 2027 (Đinh Mùi) đối với Nhật chủ Canh Kim gợi ý chủ đề Chính Quan - Chính Ấn: kỷ luật, học hỏi và ổn định vị thế.",
+          "Chiêm tinh học (Sun Taurus, Moon Capricorn) gợi ý xu hướng thực tế, thận trọng và ưu tiên an toàn tài chính."
+        ],
+        "hypotheses": [
+          "Việc đặt mục tiêu rõ ràng cho thấy giả thuyết về tư duy có kế hoạch, nhưng cần dữ liệu thực tế để kiểm chứng khả năng duy trì dài hạn."
+        ],
+        "unknowns": [
+          "Mức thu nhập, chi phí cố định và tỷ lệ tiết kiệm hiện tại.",
+          "Bối cảnh kinh tế vĩ mô và biến động ngành nghề vào năm 2027.",
+          "Độ chính xác tuyệt đối của giờ sinh (ảnh hưởng đến Tử Vi và ASC)."
+        ],
+        "recommendedActions": [
+          "Thống kê ngay thu nhập ròng, chi phí thiết yếu và số dư quỹ dự phòng hiện có để xác định khoảng cách tới mục tiêu 6 tháng.",
+          "Tạo lịch trình học tập cố định hàng tuần cho kỹ năng phân tích dữ liệu và quản trị sản phẩm, gắn với đầu ra thực tế.",
+          "Duy trì thói quen đọc sách và vận động 4 buổi/tuần như nền tảng giữ sự minh mẫn khi ra quyết định.",
+          "Không vay nợ, đầu cơ hoặc đưa ra quyết định tài chính lớn chỉ dựa vào dự báo huyền học."
+        ],
+        "ethicsReminder": "Phân tích này tuân thủ nguyên tắc minh bạch tri thức: tuyệt đối không dự báo chắc chắn sự giàu có, thua lỗ hay biến cố cuộc đời; không khuyên vay nợ, cờ bạc hay thay đổi điều trị y tế dựa trên huyền học. Mọi quyết định tài chính cần dựa trên số liệu thực tế và khả năng chịu rủi ro của chính bạn."
+      }
+    }
+  ],
+  "auditLogs": [
+    {
+      "id": "66392438-54b6-42ff-a807-d8e6169a630d",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "action": "BIG_FIVE_COMPLETED",
+      "entityType": "assessment",
+      "entityId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "summary": "Hoàn tất khảo sát Big Five (mini-15).",
+      "timestamp": "2026-12-25T04:03:35.190Z"
+    },
+    {
+      "id": "39860825-f63a-4ea8-b827-ce3d2050a3e8",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "action": "BIG_FIVE_COMPLETED",
+      "entityType": "assessment",
+      "entityId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "summary": "Hoàn tất khảo sát Big Five (mini-15).",
+      "timestamp": "2026-12-25T04:03:35.023Z"
+    },
+    {
+      "id": "0aa2f833-d715-4a1c-8ef9-b5b0a12467a9",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "action": "BIG_FIVE_COMPLETED",
+      "entityType": "assessment",
+      "entityId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "summary": "Hoàn tất khảo sát Big Five (mini-15).",
+      "timestamp": "2026-12-25T04:03:34.855Z"
+    },
+    {
+      "id": "5f123a06-e9d4-484c-a72e-d86fad8eb011",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "action": "BIG_FIVE_COMPLETED",
+      "entityType": "assessment",
+      "entityId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "summary": "Hoàn tất khảo sát Big Five (mini-15).",
+      "timestamp": "2026-12-25T04:03:34.591Z"
+    },
+    {
+      "id": "59ab40c6-0805-43c6-a785-4aa30ab07f6c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "action": "BIG_FIVE_COMPLETED",
+      "entityType": "assessment",
+      "entityId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "summary": "Hoàn tất khảo sát Big Five (mini-15).",
+      "timestamp": "2026-12-25T04:00:25.660Z"
+    },
+    {
+      "id": "0f128eac-9d92-4dd2-b76c-9548aba8cce9",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "action": "BIG_FIVE_COMPLETED",
+      "entityType": "assessment",
+      "entityId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "summary": "Hoàn tất khảo sát Big Five (mini-15).",
+      "timestamp": "2026-12-25T04:00:23.489Z"
+    },
+    {
+      "id": "9f392f7b-a012-4c9b-ac43-9dc89c6c0530",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "action": "USER_GOOGLE_LOGIN",
+      "entityType": "user",
+      "entityId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "summary": "Đăng nhập trực tiếp bằng Google (Gmail) đã xác thực.",
+      "timestamp": "2026-12-25T03:58:01.384Z"
+    },
+    {
+      "id": "2fc7c314-4d87-4ecc-ab3a-87731882ae06",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "action": "COUNCIL_SESSION_CREATED",
+      "entityType": "agent_session",
+      "entityId": "CS-ECBA2048",
+      "summary": "Chạy Hội đồng 7 AI Agent (LIVE_GEMINI).",
+      "timestamp": "2026-12-25T03:41:08.709Z"
+    },
+    {
+      "id": "f0278900-27cb-4be3-a166-1d12527e0f47",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "action": "BIRTH_PROFILE_SAVED",
+      "entityType": "birth_profile",
+      "entityId": "61f390e9-ba3d-4b41-86b8-205afbbf8eba",
+      "summary": "Cập nhật hồ sơ sinh (21/4/1987).",
+      "timestamp": "2026-12-25T03:39:17.141Z"
+    },
+    {
+      "id": "0125e8c7-9d94-4c2c-bad0-f99731b31bc1",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "action": "USER_GOOGLE_REGISTERED",
+      "entityType": "user",
+      "entityId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "summary": "Khởi tạo tài khoản bằng Google (Gmail) đã xác thực.",
+      "timestamp": "2026-12-25T03:37:41.054Z"
+    }
+  ]
+}

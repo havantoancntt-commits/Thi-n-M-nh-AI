@@ -1,0 +1,479 @@
+import React, { useState } from 'react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  EyeOff,
+  Lock,
+  ShieldCheck,
+  Sparkles,
+  UserCheck,
+} from 'lucide-react';
+import type { Language, UserAccount } from '../../lib/types';
+import {
+  formatGoogleAuthError,
+  signInWithGooglePopup,
+} from '../../lib/auth/googleAuth';
+import { CosmicImage } from '../ui/Primitives';
+import { GoogleSignInButton } from '../ui/GoogleBrand';
+import { StarfieldCanvas } from '../ui/SmartEffects';
+
+export function AuthScreen({
+  lang,
+  onBack,
+  onAuthenticated,
+  onEnterDemo,
+}: {
+  lang: Language;
+  onBack: () => void;
+  onAuthenticated: (user: UserAccount, token: string) => void;
+  onEnterDemo: () => void;
+}) {
+  const isVi = lang === 'vi';
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [statusNote, setStatusNote] = useState('');
+
+  const handleGoogleSignIn = async () => {
+    setError('');
+    setStatusNote(
+      isVi ? 'Đang mở cửa sổ chọn tài khoản Google…' : 'Opening Google account selector…'
+    );
+    setGoogleLoading(true);
+    try {
+      const { idToken } = await signInWithGooglePopup();
+      setStatusNote(
+        isVi ? 'Đang xác minh danh tính an toàn với máy chủ…' : 'Verifying identity securely…'
+      );
+      const res = await fetch('/api/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(
+          data.message ||
+            (isVi
+              ? 'Không thể xác minh tài khoản Google.'
+              : 'Unable to verify Google account.')
+        );
+        setStatusNote('');
+        return;
+      }
+      setStatusNote('');
+      onAuthenticated(data.user, data.token);
+    } catch (err) {
+      setStatusNote('');
+      setError(formatGoogleAuthError(err, lang));
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setStatusNote('');
+    setLoading(true);
+    try {
+      const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
+      const body =
+        mode === 'login' ? { email, password } : { fullName, email, password };
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(
+          data.message ||
+            (isVi ? 'Không thể xác thực tài khoản.' : 'Authentication failed.')
+        );
+        return;
+      }
+      onAuthenticated(data.user, data.token);
+    } catch {
+      setError(
+        isVi ? 'Không kết nối được tới máy chủ.' : 'Unable to reach server.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="relative flex min-h-dvh w-full flex-col items-center justify-start overflow-x-clip bg-[#060913] px-3.5 py-5 sm:justify-center sm:px-6 sm:py-8 lg:px-8">
+      {/* Ambient subtle cosmic gold glow & starfield */}
+      <StarfieldCanvas className="pointer-events-none fixed inset-0 h-full w-full opacity-55" density={28} />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -top-28 left-1/2 h-[420px] w-[140vw] max-w-[860px] -translate-x-1/2 bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.12),transparent_68%)]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -bottom-32 right-0 h-[360px] w-[100vw] max-w-[600px] bg-[radial-gradient(ellipse_at_center,rgba(109,92,166,0.12),transparent_68%)]"
+      />
+
+      <div className="relative z-10 w-full max-w-5xl min-w-0 pb-6 sm:pb-0">
+        <button
+          type="button"
+          onClick={onBack}
+          className="mb-3.5 inline-flex min-h-[40px] items-center gap-2 rounded-lg px-1 text-xs font-medium text-slate-300 transition hover:text-[#E5C76B] sm:mb-5 cursor-pointer"
+        >
+          <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{isVi ? 'Quay lại trang chủ' : 'Back to home'}</span>
+        </button>
+
+        <div className="panel-luxury grid w-full min-w-0 overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#0A1020]/92 shadow-[0_24px_80px_rgba(0,0,0,0.62)] backdrop-blur-md sm:rounded-3xl lg:grid-cols-12">
+          {/* Left Editorial Identity Panel (Desktop) */}
+          <div className="relative hidden flex-col justify-between border-r border-[#D4AF37]/15 bg-gradient-to-br from-[#0A1020] via-[#070C1A] to-[#060913] p-10 lg:col-span-6 lg:flex">
+            <div className="space-y-6">
+              <div className="flex items-center gap-4">
+                <CosmicImage
+                  src="/src/assets/images/oracle_hexagram_emblem_1798168386195.jpg"
+                  alt="Biểu tượng Thiên Mệnh AI"
+                  className="h-14 w-14 shrink-0 rounded-2xl border border-[#D4AF37]/30"
+                />
+                <div>
+                  <p className="font-display text-2xl font-semibold text-[#F5F2EA]">
+                    Thiên Mệnh AI
+                  </p>
+                  <p className="text-[11px] tracking-wider text-[#E5C76B]">
+                    OMNI DESTINY INTELLIGENCE · PROF.TOAN
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3 pt-4">
+                <h2 className="font-display text-4xl font-semibold leading-[1.12] text-[#F5F2EA] text-balance">
+                  {isVi
+                    ? 'Đăng nhập một chạm. Không gian bản mệnh riêng tư tuyệt đối.'
+                    : 'One-tap access. Strictly private destiny workspace.'}
+                </h2>
+                <p className="max-w-md text-sm leading-[1.7] text-slate-300">
+                  {isVi
+                    ? 'Công trình của Giáo Sư - Prof.TOAN — kết nối trực tiếp Gmail để đồng bộ hồ sơ sinh, khảo sát Big Five, Hội đồng 7 AI Agent và Sổ cái dự báo bất biến SHA-256.'
+                    : 'Created by Prof.TOAN — connect your Google account to keep your birth chart, Big Five profile, 7-Agent AI Council, and immutable SHA-256 ledger strictly private.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-4 border-t border-[#D4AF37]/15 pt-6">
+              {[
+                {
+                  icon: <EyeOff className="h-4 w-4 text-[#E5C76B]" aria-hidden="true" />,
+                  title: isVi ? 'Không đọc nội dung Gmail' : 'Zero inbox access',
+                  desc: isVi
+                    ? 'Chỉ xác thực địa chỉ email, tên hiển thị và ảnh đại diện cơ bản.'
+                    : 'Only verifies email address, display name, and profile photo.',
+                },
+                {
+                  icon: <ShieldCheck className="h-4 w-4 text-[#E5C76B]" aria-hidden="true" />,
+                  title: isVi ? 'Xác minh danh tính phía máy chủ' : 'Server-verified identity',
+                  desc: isVi
+                    ? 'Mỗi phiên làm việc được tách biệt riêng theo tài khoản và giữ trong bộ nhớ.'
+                    : 'Each workspace is isolated per account with in-memory session tokens.',
+                },
+                {
+                  icon: <Sparkles className="h-4 w-4 text-[#E5C76B]" aria-hidden="true" />,
+                  title: isVi ? 'Mở khóa Hội đồng 7 AI Agent' : 'Unlock Live 7-Agent AI Council',
+                  desc: isVi
+                    ? 'Chạy phân tích chuyên sâu và lưu lịch sử kiểm chứng có sự đồng ý của bạn.'
+                    : 'Run multi-agent analyses and store verification history with consent.',
+                },
+              ].map((item) => (
+                <div key={item.title} className="flex items-start gap-3">
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#D4AF37]/20 bg-[#D4AF37]/10">
+                    {item.icon}
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-[#F5F2EA]">{item.title}</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-slate-400">{item.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Right Auth Action Panel */}
+          <div className="flex w-full min-w-0 flex-col justify-center p-4 sm:p-10 lg:col-span-6">
+            {/* Compact Brand Header on Mobile */}
+            <div className="mb-5 flex min-w-0 items-center gap-3 border-b border-[#D4AF37]/15 pb-4 lg:hidden">
+              <CosmicImage
+                src="/src/assets/images/oracle_hexagram_emblem_1798168386195.jpg"
+                alt="Biểu tượng Thiên Mệnh AI"
+                className="h-11 w-11 shrink-0 rounded-xl border border-[#D4AF37]/35 shadow-[0_0_20px_rgba(212,175,55,0.2)]"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-display text-[22px] font-semibold leading-tight text-[#F5F2EA]">
+                  Thiên Mệnh AI
+                </p>
+                <p className="truncate text-[10px] font-medium tracking-[0.12em] uppercase text-[#E5C76B]">
+                  Omni Destiny · Prof.TOAN
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 min-w-0">
+              <h1 className="font-display text-[28px] font-semibold leading-tight text-[#F5F2EA] sm:text-4xl">
+                {isVi ? 'Chào mừng trở lại' : 'Welcome back'}
+              </h1>
+              <p className="text-[13px] leading-relaxed text-slate-300/90 sm:text-sm text-balance">
+                {isVi
+                  ? 'Chọn Gmail để mở không gian phân tích riêng tư của bạn.'
+                  : 'Choose your Google account to enter your private workspace.'}
+              </p>
+            </div>
+
+            {/* Primary Hero Action: Direct Google / Gmail Sign-In */}
+            <div className="mt-6 w-full min-w-0 space-y-2.5">
+              <GoogleSignInButton
+                size="lg"
+                loading={googleLoading}
+                label={
+                  isVi
+                    ? 'Tiếp tục với Google (Gmail)'
+                    : 'Continue with Google (Gmail)'
+                }
+                loadingLabel={
+                  isVi ? 'Đang xác thực với Google…' : 'Authenticating with Google…'
+                }
+                onClick={handleGoogleSignIn}
+              />
+
+              <div className="flex min-w-0 items-center justify-center gap-1.5 text-center text-[11px] leading-snug text-slate-400">
+                <UserCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+                <span className="min-w-0">
+                  {isVi
+                    ? 'Chỉ xác thực email & tên · Không đọc hộp thư'
+                    : 'Email & name only · Zero inbox access'}
+                </span>
+              </div>
+            </div>
+
+            {statusNote && !error && (
+              <p
+                role="status"
+                className="mt-4 rounded-xl border border-[#D4AF37]/25 bg-[#D4AF37]/10 px-3.5 py-2.5 text-xs text-[#E5C76B]"
+              >
+                {statusNote}
+              </p>
+            )}
+
+            {error && (
+              <div
+                role="alert"
+                className="mt-4 space-y-2 rounded-xl border border-rose-500/40 bg-rose-950/40 p-3.5 text-xs text-rose-200"
+              >
+                <p>{error}</p>
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={googleLoading}
+                  className="font-semibold text-[#E5C76B] underline underline-offset-4 hover:text-[#F5F2EA] cursor-pointer"
+                >
+                  {isVi ? 'Thử đăng nhập Google lại' : 'Try Google sign-in again'}
+                </button>
+              </div>
+            )}
+
+            {/* Quick Mobile Trust Signals */}
+            <div className="mt-5 grid w-full min-w-0 grid-cols-3 border-y border-[#F5F2EA]/10 py-3.5 text-center lg:hidden">
+              <div className="min-w-0 px-1">
+                <p className="text-[11px] font-semibold leading-tight text-[#F5F2EA]">
+                  {isVi ? 'An toàn' : 'Secure'}
+                </p>
+                <p className="mt-0.5 text-[10px] leading-tight text-slate-400">
+                  {isVi ? '1 chạm Gmail' : '1-tap sign-in'}
+                </p>
+              </div>
+              <div className="min-w-0 border-x border-[#F5F2EA]/10 px-1">
+                <p className="text-[11px] font-semibold leading-tight text-[#F5F2EA]">
+                  {isVi ? 'Riêng tư' : 'Private'}
+                </p>
+                <p className="mt-0.5 text-[10px] leading-tight text-slate-400">
+                  {isVi ? 'Không đọc mail' : 'No mail read'}
+                </p>
+              </div>
+              <div className="min-w-0 px-1">
+                <p className="text-[11px] font-semibold leading-tight text-[#F5F2EA]">
+                  {isVi ? 'Minh bạch' : 'Clear'}
+                </p>
+                <p className="mt-0.5 text-[10px] leading-tight text-slate-400">
+                  {isVi ? 'Xóa dễ dàng' : 'Delete anytime'}
+                </p>
+              </div>
+            </div>
+
+            {/* Secondary Option: Collapsible Email & Password */}
+            <div className="mt-5 space-y-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEmailForm((v) => !v);
+                  setError('');
+                }}
+                className="flex min-h-[44px] w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-[#F5F2EA]/12 bg-[#060913]/65 px-3.5 py-2.5 text-left text-[12.5px] font-medium leading-snug text-slate-200 transition hover:border-[#D4AF37]/35 hover:text-[#F5F2EA] cursor-pointer"
+              >
+                <span className="min-w-0">
+                  {isVi
+                    ? 'Hoặc dùng Email & Mật khẩu'
+                    : 'Or use Email & Password'}
+                </span>
+                {showEmailForm ? (
+                  <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                )}
+              </button>
+
+              {showEmailForm && (
+                <div className="space-y-4 rounded-2xl border border-[#F5F2EA]/10 bg-[#060913]/70 p-4">
+                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#0A1020] p-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('login');
+                        setError('');
+                      }}
+                      className={`min-h-[38px] rounded-lg text-xs font-medium transition cursor-pointer ${
+                        mode === 'login'
+                          ? 'bg-[#D4AF37] text-[#060913]'
+                          : 'text-slate-300 hover:text-[#F5F2EA]'
+                      }`}
+                    >
+                      {isVi ? 'Đăng nhập' : 'Sign In'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('register');
+                        setError('');
+                      }}
+                      className={`min-h-[38px] rounded-lg text-xs font-medium transition cursor-pointer ${
+                        mode === 'register'
+                          ? 'bg-[#D4AF37] text-[#060913]'
+                          : 'text-slate-300 hover:text-[#F5F2EA]'
+                      }`}
+                    >
+                      {isVi ? 'Đăng ký' : 'Register'}
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleEmailSubmit} className="space-y-3.5">
+                    {mode === 'register' && (
+                      <div>
+                        <label
+                          htmlFor="auth-fullname"
+                          className="mb-1.5 block text-xs font-medium text-slate-300"
+                        >
+                          {isVi ? 'Họ và tên' : 'Full name'}
+                        </label>
+                        <input
+                          id="auth-fullname"
+                          type="text"
+                          required
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          placeholder="Nguyễn Minh An"
+                          className="min-h-[42px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#0A1020] px-3.5 text-sm text-[#F5F2EA] focus:border-[#D4AF37] focus:outline-none"
+                        />
+                      </div>
+                    )}
+
+                    <div>
+                      <label
+                        htmlFor="auth-email"
+                        className="mb-1.5 block text-xs font-medium text-slate-300"
+                      >
+                        Email
+                      </label>
+                      <input
+                        id="auth-email"
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="ban@example.com"
+                        className="min-h-[42px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#0A1020] px-3.5 text-sm text-[#F5F2EA] focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="auth-password"
+                        className="mb-1.5 block text-xs font-medium text-slate-300"
+                      >
+                        {isVi ? 'Mật khẩu (tối thiểu 8 ký tự)' : 'Password (min 8 chars)'}
+                      </label>
+                      <input
+                        id="auth-password"
+                        type="password"
+                        required
+                        minLength={mode === 'register' ? 8 : 1}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="min-h-[42px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#0A1020] px-3.5 text-sm text-[#F5F2EA] focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#D4AF37] px-4 text-xs font-semibold text-[#060913] transition hover:bg-[#E5C76B] disabled:opacity-60 cursor-pointer"
+                    >
+                      <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {loading
+                          ? isVi
+                            ? 'Đang xử lý…'
+                            : 'Submitting…'
+                          : mode === 'login'
+                          ? isVi
+                            ? 'Đăng nhập an toàn'
+                            : 'Sign In Securely'
+                          : isVi
+                          ? 'Tạo tài khoản mới'
+                          : 'Create Account'}
+                      </span>
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
+
+            <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
+              <div className="h-px flex-1 bg-[#F5F2EA]/10" />
+              <span>{isVi ? 'hoặc xem trước' : 'or preview'}</span>
+              <div className="h-px flex-1 bg-[#F5F2EA]/10" />
+            </div>
+
+            <button
+              type="button"
+              onClick={onEnterDemo}
+              className="min-h-[44px] w-full min-w-0 rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/[0.04] px-3.5 py-2.5 text-center text-xs font-medium leading-snug text-[#E5C76B] transition hover:bg-[#D4AF37]/10 active:scale-[0.985] cursor-pointer"
+            >
+              {isVi
+                ? 'Trải nghiệm nhanh bản DEMO'
+                : 'Explore with labeled DEMO data'}
+            </button>
+
+            <p className="mt-4 px-1 text-center text-[11px] leading-relaxed text-slate-400/90 text-balance">
+              {isVi
+                ? 'Phiên làm việc được xác minh phía máy chủ và giữ trong bộ nhớ. Xuất hoặc xóa dữ liệu bất kỳ lúc nào.'
+                : 'Sessions are server-verified and kept in app memory. Export or delete all data anytime.'}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

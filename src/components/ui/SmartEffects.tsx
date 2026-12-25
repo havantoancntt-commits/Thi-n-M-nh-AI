@@ -1,0 +1,576 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUp, Command, CornerDownLeft, Globe, Search, Sparkles, X } from 'lucide-react';
+import { NAV_LABELS } from '../../lib/i18n';
+import type { Language, ScreenId } from '../../lib/types';
+
+/**
+ * Lightweight, DPR-aware HTML5 canvas starfield with soft brass/ivory parallax
+ * and delicate constellation threads. Automatically pauses off-tab and disables
+ * animation under prefers-reduced-motion.
+ */
+export function StarfieldCanvas({
+  className = '',
+  density = 46,
+}: {
+  className?: string;
+  density?: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    let rafId = 0;
+    let width = 0;
+    let height = 0;
+    let pointerX = 0;
+    let pointerY = 0;
+    let targetX = 0;
+    let targetY = 0;
+
+    interface Star {
+      x: number;
+      y: number;
+      r: number;
+      alpha: number;
+      vx: number;
+      vy: number;
+      gold: boolean;
+      phase: number;
+    }
+
+    let stars: Star[] = [];
+
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      width = Math.max(1, rect.width);
+      height = Math.max(1, rect.height);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const count = width < 640 ? Math.min(18, density) : Math.min(34, density);
+      stars = Array.from({ length: count }, (_, i) => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: Math.random() * 1.35 + 0.45,
+        alpha: Math.random() * 0.45 + 0.2,
+        vx: (Math.random() - 0.5) * 0.14,
+        vy: (Math.random() - 0.5) * 0.11,
+        gold: i % 3 === 0,
+        phase: Math.random() * Math.PI * 2,
+      }));
+    };
+
+    const drawFrame = (t: number) => {
+      ctx.clearRect(0, 0, width, height);
+      pointerX += (targetX - pointerX) * 0.04;
+      pointerY += (targetY - pointerY) * 0.04;
+
+      const ox = pointerX * 14;
+      const oy = pointerY * 10;
+
+      // Delicate constellation links using fast squared-distance math
+      const maxDistSq = 105 * 105;
+      for (let i = 0; i < stars.length; i++) {
+        const a = stars[i];
+        const ax = a.x + ox * (a.r * 0.6);
+        const ay = a.y + oy * (a.r * 0.6);
+        for (let j = i + 1; j < stars.length; j++) {
+          const b = stars[j];
+          const bx = b.x + ox * (b.r * 0.6);
+          const by = b.y + oy * (b.r * 0.6);
+          const dx = ax - bx;
+          const dy = ay - by;
+          const distSq = dx * dx + dy * dy;
+          if (distSq < maxDistSq) {
+            const lineAlpha = (1 - Math.sqrt(distSq) / 105) * 0.085;
+            ctx.strokeStyle = `rgba(212, 175, 55, ${lineAlpha.toFixed(3)})`;
+            ctx.lineWidth = 0.6;
+            ctx.beginPath();
+            ctx.moveTo(ax, ay);
+            ctx.lineTo(bx, by);
+            ctx.stroke();
+          }
+        }
+      }
+
+      for (const s of stars) {
+        if (!prefersReduced) {
+          s.x += s.vx;
+          s.y += s.vy;
+          if (s.x < -10) s.x = width + 10;
+          if (s.x > width + 10) s.x = -10;
+          if (s.y < -10) s.y = height + 10;
+          if (s.y > height + 10) s.y = -10;
+        }
+
+        const twinkle = prefersReduced
+          ? 1
+          : 0.72 + Math.sin(t * 0.0012 + s.phase) * 0.28;
+        const px = s.x + ox * (s.r * 0.6);
+        const py = s.y + oy * (s.r * 0.6);
+
+        ctx.beginPath();
+        ctx.arc(px, py, s.r, 0, Math.PI * 2);
+        ctx.fillStyle = s.gold
+          ? `rgba(229, 199, 107, ${(s.alpha * twinkle).toFixed(3)})`
+          : `rgba(245, 242, 234, ${(s.alpha * 0.75 * twinkle).toFixed(3)})`;
+        ctx.fill();
+      }
+    };
+
+    let inView = true;
+    const visObserver =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              inView = entries.some((e) => e.isIntersecting);
+            },
+            { threshold: 0 }
+          )
+        : null;
+    visObserver?.observe(canvas);
+
+    const loop = (t: number) => {
+      if (!document.hidden && inView) {
+        drawFrame(t);
+      }
+      if (!prefersReduced) {
+        rafId = window.requestAnimationFrame(loop);
+      }
+    };
+
+    const handleMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
+      targetX = e.clientX / window.innerWidth - 0.5;
+      targetY = e.clientY / window.innerHeight - 0.5;
+    };
+
+    resize();
+    drawFrame(0);
+    if (!prefersReduced) {
+      rafId = window.requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('resize', resize, { passive: true });
+    window.addEventListener('pointermove', handleMove, { passive: true });
+
+    return () => {
+      visObserver?.disconnect();
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('pointermove', handleMove);
+    };
+  }, [density]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className={`pointer-events-none select-none ${className}`}
+    />
+  );
+}
+
+/** Ultra-thin 2px brushed-gold reading progress rail driven by GPU scaleX. */
+export function ScrollProgressRail() {
+  const barRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const doc = document.documentElement;
+      const scrollable = Math.max(1, doc.scrollHeight - window.innerHeight);
+      const progress = Math.min(1, Math.max(0, window.scrollY / scrollable));
+      if (barRef.current) {
+        barRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
+      }
+    };
+    const onScroll = () => {
+      if (!raf) raf = window.requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, []);
+
+  return (
+    <div
+      aria-hidden="true"
+      className="no-print pointer-events-none fixed inset-x-0 top-0 z-50 h-[2px] bg-transparent"
+    >
+      <div
+        ref={barRef}
+        className="h-full origin-left bg-gradient-to-r from-[#D4AF37]/70 via-[#F8E8B0] to-[#D4AF37]"
+        style={{ transform: 'scaleX(0)' }}
+      />
+    </div>
+  );
+}
+
+/** Smooth IntersectionObserver scroll reveal wrapper with optional stagger delay. */
+export function Reveal({
+  children,
+  delay = 0,
+  className = '',
+}: {
+  children: React.ReactNode;
+  delay?: number;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (
+      typeof IntersectionObserver === 'undefined' ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -36px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      style={delay ? { transitionDelay: `${delay}ms` } : undefined}
+      className={`reveal ${visible ? 'reveal-visible' : ''} ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Ease-out animated numerical readout preserving exact target value and formatting. */
+export function AnimatedNumber({
+  value,
+  decimals = 0,
+  padStart = 0,
+  suffix = '',
+  className = '',
+}: {
+  value: number | null | undefined;
+  decimals?: number;
+  padStart?: number;
+  suffix?: string;
+  className?: string;
+}) {
+  const [display, setDisplay] = useState<number>(
+    typeof value === 'number' && Number.isFinite(value) ? value : 0
+  );
+  const prevRef = useRef(0);
+
+  useEffect(() => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      setDisplay(value);
+      prevRef.current = value;
+      return;
+    }
+
+    const start = prevRef.current;
+    const diff = value - start;
+    if (Math.abs(diff) < 1e-6) {
+      setDisplay(value);
+      return;
+    }
+
+    const duration = 720;
+    const startTime = performance.now();
+    let raf = 0;
+
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplay(start + diff * eased);
+      if (progress < 1) {
+        raf = window.requestAnimationFrame(tick);
+      } else {
+        setDisplay(value);
+        prevRef.current = value;
+      }
+    };
+
+    raf = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(raf);
+  }, [value]);
+
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return <span className={className}>—</span>;
+  }
+
+  let text = decimals > 0 ? display.toFixed(decimals) : String(Math.round(display));
+  if (padStart > 0 && decimals === 0) {
+    text = text.padStart(padStart, '0');
+  }
+  return (
+    <span className={`tabular-nums ${className}`}>
+      {text}
+      {suffix}
+    </span>
+  );
+}
+
+/** Floating brushed-gold Back-to-Top button positioned safely above mobile bottom tabs. */
+export function BackToTopButton({ lang = 'vi' }: { lang?: Language }) {
+  const [show, setShow] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setShow(window.scrollY > 420);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  if (!show) return null;
+
+  return (
+    <button
+      type="button"
+      onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+      aria-label={lang === 'vi' ? 'Cuộn lên đầu trang' : 'Back to top'}
+      className="no-print animate-modal-pop fixed bottom-20 right-4 z-40 flex h-11 w-11 items-center justify-center rounded-full border border-[#D4AF37]/45 bg-[#0A1020]/90 text-[#E5C76B] shadow-[0_10px_28px_rgba(0,0,0,0.6)] backdrop-blur-md transition hover:scale-105 hover:border-[#E5C76B] hover:bg-[#D4AF37]/15 active:scale-95 lg:bottom-6 lg:right-6 cursor-pointer"
+    >
+      <ArrowUp className="h-4 w-4" aria-hidden="true" />
+    </button>
+  );
+}
+
+const COMMAND_MODULES: { id: ScreenId; groupVi: string; groupEn: string; keywords: string }[] = [
+  { id: 'dashboard', groupVi: 'Trung tâm', groupEn: 'Core', keywords: 'tong quan home overview brier' },
+  { id: 'profile', groupVi: 'Trung tâm', groupEn: 'Core', keywords: 'ho so tai khoan account google' },
+  { id: 'birth-input', groupVi: 'Trung tâm', groupEn: 'Core', keywords: 'ngay gio sinh du lieu birth' },
+  { id: 'birth-chart', groupVi: 'Trung tâm', groupEn: 'Core', keywords: 'bieu do graph tri thuc knowledge' },
+  { id: 'synthesis', groupVi: 'Trung tâm', groupEn: 'Core', keywords: '12 chuyen muc odf ban menh' },
+  { id: 'tu-vi', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'tu vi 12 cung sao nam phai' },
+  { id: 'bat-tu', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'bat tu tu tru ngu hanh thap than' },
+  { id: 'kinh-dich', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'kinh dich 64 que gieo que hao' },
+  { id: 'numerology', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'than so hoc phong thuy bat trach' },
+  { id: 'astrology', groupVi: 'Phương Tây & Tâm lý', groupEn: 'Western', keywords: 'chiem tinh natal wheel cung hoang dao' },
+  { id: 'psychology', groupVi: 'Phương Tây & Tâm lý', groupEn: 'Psychology', keywords: 'tam ly big five hanh vi' },
+  { id: 'career-wealth', groupVi: 'Phương Tây & Tâm lý', groupEn: 'Career', keywords: 'su nghiep tai van cong viec' },
+  { id: 'relationships', groupVi: 'Phương Tây & Tâm lý', groupEn: 'Relations', keywords: 'quan he tinh duyen doi tac' },
+  { id: 'council', groupVi: 'AI & Kiểm chứng', groupEn: 'AI', keywords: 'hoi dong ai 7 agent gemini debate' },
+  { id: 'forecast', groupVi: 'AI & Kiểm chứng', groupEn: 'Forecast', keywords: 'du bao xac suat kich ban khoa' },
+  { id: 'ledger', groupVi: 'AI & Kiểm chứng', groupEn: 'Ledger', keywords: 'so cai sha-256 brier calibration' },
+  { id: 'report', groupVi: 'AI & Kiểm chứng', groupEn: 'Report', keywords: 'bao cao pdf in xuat master' },
+  { id: 'settings', groupVi: 'AI & Kiểm chứng', groupEn: 'Settings', keywords: 'cai dat quyen rieng tu sql pwa' },
+];
+
+/** Instant Glassmorphic Command Palette (Ctrl/Cmd + K) across all 18 modules + quick actions. */
+export function CommandPalette({
+  open,
+  lang,
+  onClose,
+  onNavigate,
+  onToggleLang,
+}: {
+  open: boolean;
+  lang: Language;
+  onClose: () => void;
+  onNavigate: (id: ScreenId) => void;
+  onToggleLang: () => void;
+}) {
+  const isVi = lang === 'vi';
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const items = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list: {
+      key: string;
+      label: string;
+      meta: string;
+      action: () => void;
+      icon: React.ReactNode;
+    }[] = COMMAND_MODULES.filter((m) => {
+      if (!q) return true;
+      const title = NAV_LABELS[m.id][lang].toLowerCase();
+      return (
+        title.includes(q) ||
+        m.keywords.includes(q) ||
+        m.groupVi.toLowerCase().includes(q) ||
+        m.groupEn.toLowerCase().includes(q)
+      );
+    }).map((m) => ({
+      key: m.id,
+      label: NAV_LABELS[m.id][lang],
+      meta: isVi ? m.groupVi : m.groupEn,
+      action: () => {
+        onNavigate(m.id);
+        onClose();
+      },
+      icon: <Sparkles className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />,
+    }));
+
+    if (
+      !q ||
+      'language'.includes(q) ||
+      'ngon ngu'.includes(q) ||
+      'english'.includes(q) ||
+      'tieng viet'.includes(q)
+    ) {
+      list.push({
+        key: '__toggle-lang',
+        label: isVi ? 'Đổi ngôn ngữ sang English' : 'Switch language to Tiếng Việt',
+        meta: isVi ? 'Thao tác nhanh' : 'Quick Action',
+        action: () => {
+          onToggleLang();
+          onClose();
+        },
+        icon: <Globe className="h-3.5 w-3.5 text-[#7DD3FC]" aria-hidden="true" />,
+      });
+    }
+    return list;
+  }, [query, lang, isVi, onNavigate, onToggleLang, onClose]);
+
+  useEffect(() => {
+    if (!open) {
+      setQuery('');
+      setActiveIndex(0);
+      return;
+    }
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 30);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  if (!open) return null;
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIndex((i) => Math.min(items.length - 1, i + 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIndex((i) => Math.max(0, i - 1));
+    } else if (e.key === 'Enter' && items[activeIndex]) {
+      e.preventDefault();
+      items[activeIndex].action();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+    }
+  };
+
+  return (
+    <div
+      className="no-print fixed inset-0 z-50 flex items-start justify-center bg-[#03050B]/75 px-4 pt-[12vh] backdrop-blur-md"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={isVi ? 'Bảng điều khiển nhanh' : 'Quick Command Palette'}
+    >
+      <div
+        className="animate-modal-pop w-full max-w-xl overflow-hidden rounded-2xl border border-[#D4AF37]/30 bg-[#0A1020]/95 shadow-[0_32px_90px_rgba(0,0,0,0.85)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-3 border-b border-[#D4AF37]/15 px-4 py-3.5">
+          <Search className="h-4 w-4 shrink-0 text-[#E5C76B]" aria-hidden="true" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              isVi
+                ? 'Tìm nhanh module (Tử Vi, Kinh Dịch, Hội đồng AI, Brier Score…)'
+                : 'Jump to any module (Tu Vi, I Ching, AI Council, Ledger…)'
+            }
+            className="w-full bg-transparent text-sm text-[#F5F2EA] placeholder:text-slate-500 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={isVi ? 'Đóng' : 'Close'}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-[#F5F2EA]/5 hover:text-[#F5F2EA] cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <ul className="max-h-[52vh] overflow-y-auto p-2" role="listbox">
+          {items.length === 0 ? (
+            <li className="px-4 py-8 text-center text-xs text-slate-400">
+              {isVi ? 'Không tìm thấy module phù hợp.' : 'No matching modules found.'}
+            </li>
+          ) : (
+            items.map((item, idx) => {
+              const active = idx === activeIndex;
+              return (
+                <li key={item.key}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    onClick={item.action}
+                    className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3.5 text-left text-xs transition cursor-pointer ${
+                      active
+                        ? 'bg-[#D4AF37]/15 text-[#F5F2EA]'
+                        : 'text-slate-300 hover:bg-[#F5F2EA]/5'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 truncate font-medium">
+                      {item.icon}
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2 text-[11px] text-slate-400">
+                      <span>{item.meta}</span>
+                      {active && <CornerDownLeft className="h-3.5 w-3.5 text-[#E5C76B]" aria-hidden="true" />}
+                    </span>
+                  </button>
+                </li>
+              );
+            })
+          )}
+        </ul>
+
+        <div className="flex items-center justify-between border-t border-[#F5F2EA]/10 bg-[#060913]/70 px-4 py-2 text-[11px] text-slate-500">
+          <span className="inline-flex items-center gap-1">
+            <Command className="h-3 w-3" aria-hidden="true" />
+            <span>K · {isVi ? 'Điều hướng siêu tốc · Prof.TOAN' : 'Instant Jump · Prof.TOAN'}</span>
+          </span>
+          <span>↑↓ · Enter · Esc</span>
+        </div>
+      </div>
+    </div>
+  );
+}

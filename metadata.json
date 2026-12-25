@@ -1,0 +1,6 @@
+{
+  "name": "Thiên Mệnh AI – Omni Destiny Intelligence",
+  "description": "Công trình do Giáo Sư - Prof.TOAN sáng lập & kiến trúc: Nền tảng AI đa hệ thống kết hợp huyền học Đông – Tây, tâm lý học Big Five, Hội đồng 7 AI Agent và Sổ cái dự báo xác suất bất biến theo phương pháp ODF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

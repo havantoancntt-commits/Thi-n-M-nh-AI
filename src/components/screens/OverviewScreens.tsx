@@ -1,0 +1,759 @@
+import React, { useState } from 'react';
+import { ArrowRight, ChevronDown, ChevronUp, Save } from 'lucide-react';
+import type {
+  BehaviorProfile,
+  BigFiveScores,
+  BirthProfile,
+  Language,
+  LifeCategoryReport,
+  PredictionRecord,
+  ScreenId,
+  UserAccount,
+} from '../../lib/types';
+import type { BatTuChart } from '../../lib/calculations/battu';
+import type { TuViChart } from '../../lib/calculations/tuvi';
+import type { NatalChart } from '../../lib/calculations/astrology';
+import type { NumerologyReport } from '../../lib/calculations/numerology';
+import { evaluatePredictions } from '../../lib/forecast/metrics';
+import { KNOWLEDGE_SOURCES, buildKnowledgeGraph } from '../../lib/knowledge/graph';
+import { formatNum, formatPct } from '../../lib/i18n';
+import { ElementBalanceChart, KnowledgeGraphSVG, NatalWheelSVG } from '../charts/CosmicCharts';
+import { EpistemicText, Panel, SectionHeader } from '../ui/Primitives';
+import { UserAvatar } from '../ui/GoogleBrand';
+import { AnimatedNumber } from '../ui/SmartEffects';
+
+const CITY_PRESETS = [
+  { label: 'TP. Hồ Chí Minh, Việt Nam', lat: 10.7769, lon: 106.7009, tz: 7, iana: 'Asia/Ho_Chi_Minh' },
+  { label: 'Hà Nội, Việt Nam', lat: 21.0285, lon: 105.8542, tz: 7, iana: 'Asia/Ho_Chi_Minh' },
+  { label: 'Đà Nẵng, Việt Nam', lat: 16.0544, lon: 108.2022, tz: 7, iana: 'Asia/Ho_Chi_Minh' },
+  { label: 'Singapore', lat: 1.3521, lon: 103.8198, tz: 8, iana: 'Asia/Singapore' },
+  { label: 'Tokyo, Japan', lat: 35.6762, lon: 139.6503, tz: 9, iana: 'Asia/Tokyo' },
+  { label: 'London, UK', lat: 51.5072, lon: -0.1276, tz: 0, iana: 'Europe/London' },
+  { label: 'San Francisco, USA', lat: 37.7749, lon: -122.4194, tz: -8, iana: 'America/Los_Angeles' },
+];
+
+export function DashboardScreen({
+  lang,
+  user,
+  birth,
+  batTu,
+  tuVi,
+  natal,
+  numerology,
+  predictions,
+  bigFive,
+  onNavigate,
+}: {
+  lang: Language;
+  user: UserAccount;
+  birth: BirthProfile;
+  batTu: BatTuChart;
+  tuVi: TuViChart;
+  natal: NatalChart;
+  numerology: NumerologyReport;
+  predictions: PredictionRecord[];
+  bigFive: BigFiveScores | null;
+  onNavigate: (s: ScreenId) => void;
+}) {
+  const isVi = lang === 'vi';
+  const stats = evaluatePredictions(predictions);
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        eyebrow={user.isDemo ? (isVi ? 'Chế độ DEMO minh họa' : 'Demo Workspace') : isVi ? 'Không gian cá nhân' : 'Personal Workspace'}
+        title={isVi ? `Xin chào, ${birth.fullName}` : `Welcome, ${birth.fullName}`}
+        subtitle={
+          isVi
+            ? `${birth.day}/${birth.month}/${birth.year} · ${birth.birthPlace} · Lưu niên ${batTu.currentYearPillar.year} (${batTu.currentYearPillar.canChi})`
+            : `${birth.day}/${birth.month}/${birth.year} · ${birth.birthPlace} · Year ${batTu.currentYearPillar.year} (${batTu.currentYearPillar.canChi})`
+        }
+        lang={lang}
+        action={
+          <button
+            type="button"
+            onClick={() => onNavigate('birth-input')}
+            className="min-h-[42px] rounded-xl border border-[#D4AF37]/35 px-4 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/10 whitespace-nowrap cursor-pointer"
+          >
+            {isVi ? 'Cập nhật dữ liệu sinh' : 'Edit Birth Data'}
+          </button>
+        }
+      />
+
+      {/* Core Metric Strip — Clean single-level cards with tabular numbers */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Panel className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+            <span className="truncate">{isVi ? 'Bát Tự Nhật Chủ' : 'Day Master'}</span>
+            <EpistemicText kind="SYMBOLIC" lang={lang} />
+          </div>
+          <p className="font-display text-2xl font-semibold text-[#F5F2EA]">
+            {batTu.dayMaster.stemName} · {batTu.dayMaster.element}
+          </p>
+          <p className="text-xs text-slate-400">
+            {isVi ? `Ước tính ${batTu.dayMaster.strengthEstimate} (${batTu.dayMaster.strengthScore}/100 quy ước)` : `${batTu.dayMaster.strengthEstimate} (${batTu.dayMaster.strengthScore}/100)`}
+          </p>
+        </Panel>
+
+        <Panel className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+            <span className="truncate">{isVi ? 'Tử Vi · Mệnh' : 'Tu Vi Palace'}</span>
+            <EpistemicText kind="SYMBOLIC" lang={lang} />
+          </div>
+          <p className="font-display text-2xl font-semibold text-[#F5F2EA]">
+            {tuVi.menhBranchName} · {tuVi.cucName}
+          </p>
+          <p className="text-xs text-slate-400">{tuVi.lunarDateLabel}</p>
+        </Panel>
+
+        <Panel className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+            <span className="truncate">{isVi ? 'Chiêm tinh · Số' : 'Astrology'}</span>
+            <EpistemicText kind="SYMBOLIC" lang={lang} />
+          </div>
+          <p className="font-display text-2xl font-semibold text-[#F5F2EA]">
+            {natal.sunSign.nameVi} · {isVi ? `Số ${numerology.lifePath}` : `Path ${numerology.lifePath}`}
+          </p>
+          <p className="text-xs text-slate-400">
+            {isVi ? `Mọc ${natal.ascendant.sign.nameVi} · Trăng ${natal.moonSign.nameVi}` : `ASC ${natal.ascendant.sign.nameEn} · Moon ${natal.moonSign.nameEn}`}
+          </p>
+        </Panel>
+
+        <Panel className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+            <span className="truncate">{isVi ? 'Brier Score' : 'Brier Score'}</span>
+            <EpistemicText kind="VERIFIED" lang={lang} />
+          </div>
+          <p className="font-mono text-2xl font-semibold text-[#7DD3FC]">
+            <AnimatedNumber value={stats.brierScore} decimals={3} />
+          </p>
+          <p className="text-xs tabular-nums text-slate-400">
+            {isVi
+              ? `n = ${stats.verifiedCount} mẫu xác minh · ${stats.pendingCount} đang chờ`
+              : `n = ${stats.verifiedCount} verified · ${stats.pendingCount} pending`}
+          </p>
+        </Panel>
+      </div>
+
+      {/* Asymmetric Main Row */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        <Panel className="lg:col-span-7 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
+              {isVi ? 'Cân bằng Ngũ Hành (Bát Tự)' : 'Five Elements Balance'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('bat-tu')}
+              className="text-xs text-[#E5C76B] hover:underline cursor-pointer"
+            >
+              {isVi ? 'Xem chi tiết Tứ Trụ' : 'Open Four Pillars'}
+            </button>
+          </div>
+          <ElementBalanceChart distribution={batTu.elementDistribution} />
+          <p className="text-xs leading-relaxed text-slate-400">
+            {isVi
+              ? `Tiết khí lúc sinh: ${batTu.solarTermAtBirth}. Nhóm hành bổ trợ theo quy ước Tử Bình: ${batTu.dayMaster.favorableElements.join(', ')}.`
+              : `Birth solar term: ${batTu.solarTermAtBirth}. Balanced support elements: ${batTu.dayMaster.favorableElements.join(', ')}.`}
+          </p>
+        </Panel>
+
+        <Panel className="lg:col-span-5 flex flex-col justify-between space-y-4">
+          <div className="space-y-3">
+            <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
+              {isVi ? 'Trạng thái hồ sơ ODF' : 'ODF Profile Completeness'}
+            </h2>
+            <ul className="space-y-2.5 text-sm">
+              <li className="flex items-center justify-between border-b border-[#F5F2EA]/5 pb-2">
+                <span className="text-slate-300">{isVi ? 'Dữ liệu sinh & múi giờ' : 'Birth & timezone data'}</span>
+                <span className="text-xs text-emerald-300">{isVi ? 'Đã sẵn sàng' : 'Ready'}</span>
+              </li>
+              <li className="flex items-center justify-between border-b border-[#F5F2EA]/5 pb-2">
+                <span className="text-slate-300">{isVi ? 'Khảo sát tâm lý Big Five' : 'Big Five assessment'}</span>
+                <span className={`text-xs ${bigFive ? 'text-emerald-300' : 'text-amber-300'}`}>
+                  {bigFive ? `${isVi ? 'Đã hoàn tất' : 'Done'} (${bigFive.conscientiousness}/100)` : isVi ? 'Chưa làm' : 'Pending'}
+                </span>
+              </li>
+              <li className="flex items-center justify-between border-b border-[#F5F2EA]/5 pb-2">
+                <span className="text-slate-300">{isVi ? 'Dự báo đã khóa (Ledger)' : 'Locked predictions'}</span>
+                <span className="font-mono text-xs tabular-nums text-[#7DD3FC]">{predictions.length}</span>
+              </li>
+              <li className="flex items-center justify-between">
+                <span className="text-slate-300">{isVi ? 'Kỹ năng & Mục tiêu' : 'Goals recorded'}</span>
+                <span className="font-mono text-xs tabular-nums text-[#E5C76B]">{birth.currentGoals.length}</span>
+              </li>
+            </ul>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('council')}
+              className="min-h-[44px] rounded-xl bg-[#D4AF37] px-3 text-xs font-semibold text-[#060913] transition hover:bg-[#E5C76B] cursor-pointer"
+            >
+              {isVi ? 'Mở Hội đồng AI' : 'AI Council'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('forecast')}
+              className="min-h-[44px] rounded-xl border border-[#D4AF37]/35 px-3 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/10 cursor-pointer"
+            >
+              {isVi ? 'Tạo dự báo mới' : 'New Forecast'}
+            </button>
+          </div>
+        </Panel>
+      </div>
+
+      {/* Quick Module Launchers */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { id: 'synthesis' as ScreenId, title: isVi ? '12 Chuyên mục cuộc đời' : '12 Life Categories', sub: isVi ? 'Tổng hợp 5 lớp ODF' : 'ODF 5-layer synthesis' },
+          { id: 'tu-vi' as ScreenId, title: isVi ? 'Lá số Tử Vi 12 cung' : 'Tu Vi 12 Palaces', sub: isVi ? 'Nam Phái · 14 chính tinh' : '14 primary stars' },
+          { id: 'kinh-dich' as ScreenId, title: isVi ? 'Gieo quẻ Kinh Dịch' : 'I Ching 64 Hexagrams', sub: isVi ? 'Quẻ chủ, quẻ biến, hào động' : 'Primary & transformed' },
+          { id: 'ledger' as ScreenId, title: isVi ? 'Sổ cái kiểm chứng' : 'Verification Ledger', sub: isVi ? `BSS: ${formatPct(stats.brierSkillScore)}` : `BSS: ${formatPct(stats.brierSkillScore)}` },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onNavigate(item.id)}
+            className="flex min-h-[76px] items-center justify-between rounded-2xl border border-[#F5F2EA]/10 bg-[#0A1020]/70 p-4 text-left transition hover:border-[#D4AF37]/40 cursor-pointer"
+          >
+            <div>
+              <p className="text-sm font-medium text-[#F5F2EA]">{item.title}</p>
+              <p className="mt-0.5 text-xs text-slate-400">{item.sub}</p>
+            </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-[#D4AF37]" aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function ProfileScreen({
+  lang,
+  user,
+  birth,
+  bigFive,
+  behavior,
+  onNavigate,
+}: {
+  lang: Language;
+  user: UserAccount;
+  birth: BirthProfile;
+  bigFive: BigFiveScores | null;
+  behavior: BehaviorProfile | null;
+  onNavigate: (s: ScreenId) => void;
+}) {
+  const isVi = lang === 'vi';
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        eyebrow={isVi ? 'Tài khoản & Cá nhân hóa' : 'Personal Intelligence Profile'}
+        title={isVi ? 'Hồ sơ cá nhân' : 'Profile'}
+        subtitle={isVi ? 'Quản lý thông tin cơ bản, mục tiêu và sự đồng ý sử dụng bộ nhớ cá nhân.' : 'Manage identity, goals, and personal memory consent.'}
+        epistemic="VERIFIED"
+        lang={lang}
+      />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Panel className="space-y-4">
+          <div className="flex items-center gap-3.5 border-b border-[#F5F2EA]/10 pb-4">
+            <UserAvatar user={user} size="lg" />
+            <div className="min-w-0">
+              <h2 className="truncate font-display text-2xl font-semibold text-[#F5F2EA]">{user.fullName}</h2>
+              <p className="truncate font-mono text-xs text-slate-400">{user.email}</p>
+            </div>
+          </div>
+          <dl className="space-y-2 text-sm">
+            <div className="flex justify-between border-b border-[#F5F2EA]/5 pb-2">
+              <dt className="text-slate-400">{isVi ? 'Phương thức đăng nhập' : 'Sign-in method'}</dt>
+              <dd className="text-[#E5C76B]">
+                {user.isDemo
+                  ? 'DEMO'
+                  : user.authProvider === 'google'
+                  ? isVi ? 'Google (Gmail) · Đã xác minh' : 'Google · Verified'
+                  : isVi ? 'Email & Mật khẩu' : 'Email & Password'}
+              </dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-slate-400">{isVi ? 'Múi giờ' : 'Timezone'}</dt>
+              <dd className="font-mono text-xs text-slate-300">{birth.timezoneIana} (UTC+{birth.timezoneOffsetHours})</dd>
+            </div>
+          </dl>
+        </Panel>
+
+        <Panel className="space-y-3">
+          <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">{isVi ? 'Mục tiêu ưu tiên' : 'Active Goals'}</h2>
+          {birth.currentGoals.length === 0 ? (
+            <p className="text-sm text-slate-400">{isVi ? 'Chưa có mục tiêu nào.' : 'No active goals yet.'}</p>
+          ) : (
+            <ul className="space-y-2 text-sm text-slate-300">
+              {birth.currentGoals.map((g, i) => (
+                <li key={i} className="border-b border-[#F5F2EA]/5 pb-2 last:border-none">
+                  {i + 1}. {g}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex flex-wrap gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('birth-input')}
+              className="min-h-[42px] rounded-xl bg-[#D4AF37] px-4 text-xs font-semibold text-[#060913] cursor-pointer"
+            >
+              {isVi ? 'Chỉnh sửa hồ sơ sinh & mục tiêu' : 'Edit Birth & Goals'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('psychology')}
+              className="min-h-[42px] rounded-xl border border-[#F5F2EA]/15 px-4 text-xs font-medium text-[#F5F2EA] cursor-pointer"
+            >
+              {bigFive && behavior ? (isVi ? 'Xem lại Big Five' : 'Review Big Five') : (isVi ? 'Làm bài Big Five' : 'Take Big Five')}
+            </button>
+          </div>
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+export function BirthInputScreen({
+  lang,
+  initial,
+  onSave,
+}: {
+  lang: Language;
+  initial: BirthProfile;
+  onSave: (p: Omit<BirthProfile, 'id' | 'userId' | 'updatedAt'>) => Promise<void>;
+}) {
+  const isVi = lang === 'vi';
+  const [form, setForm] = useState({
+    label: initial.label,
+    fullName: initial.fullName,
+    inputType: initial.inputType,
+    year: initial.year,
+    month: initial.month,
+    day: initial.day,
+    hour: initial.hour,
+    minute: initial.minute,
+    isLunarLeapMonth: Boolean(initial.isLunarLeapMonth),
+    timeCertainty: initial.timeCertainty,
+    genderConvention: initial.genderConvention,
+    birthPlace: initial.birthPlace,
+    latitude: initial.latitude,
+    longitude: initial.longitude,
+    timezoneOffsetHours: initial.timezoneOffsetHours,
+    timezoneIana: initial.timezoneIana,
+    goalsText: initial.currentGoals.join('\n'),
+  });
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  const handleCityPreset = (label: string) => {
+    const city = CITY_PRESETS.find((c) => c.label === label);
+    if (!city) return;
+    setForm((f) => ({
+      ...f,
+      birthPlace: city.label,
+      latitude: city.lat,
+      longitude: city.lon,
+      timezoneOffsetHours: city.tz,
+      timezoneIana: city.iana,
+    }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setNotice('');
+    try {
+      await onSave({
+        label: form.label,
+        fullName: form.fullName,
+        inputType: form.inputType,
+        year: Number(form.year),
+        month: Number(form.month),
+        day: Number(form.day),
+        hour: Number(form.hour),
+        minute: Number(form.minute),
+        isLunarLeapMonth: form.isLunarLeapMonth,
+        timeCertainty: form.timeCertainty,
+        genderConvention: form.genderConvention,
+        birthPlace: form.birthPlace,
+        latitude: Number(form.latitude),
+        longitude: Number(form.longitude),
+        timezoneOffsetHours: Number(form.timezoneOffsetHours),
+        timezoneIana: form.timezoneIana,
+        currentGoals: form.goalsText
+          .split('\n')
+          .map((x) => x.trim())
+          .filter(Boolean)
+          .slice(0, 10),
+      });
+      setNotice(isVi ? 'Đã lưu dữ liệu sinh và tính toán lại toàn bộ lá số Đông – Tây.' : 'Saved and recalculated all Eastern & Western charts.');
+    } catch {
+      setNotice(isVi ? 'Không thể lưu dữ liệu. Vui lòng kiểm tra lại.' : 'Failed to save birth profile.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        eyebrow={isVi ? 'Đầu vào tính toán thiên văn' : 'Astronomical Inputs'}
+        title={isVi ? 'Nhập dữ liệu sinh' : 'Birth Data Entry'}
+        subtitle={
+          isVi
+            ? 'Hỗ trợ lịch Dương / lịch Âm (có xử lý tháng nhuận), múi giờ IANA và cảnh báo độ chắc chắn giờ sinh.'
+            : 'Supports Solar/Lunar calendars (leap months), IANA timezones, and birth-time certainty alerts.'
+        }
+        epistemic="VERIFIED"
+        lang={lang}
+      />
+
+      <Panel>
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="bi-fullname" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Họ và tên (dùng cho Thần số học)' : 'Full name'}</label>
+              <input
+                id="bi-fullname"
+                type="text"
+                required
+                value={form.fullName}
+                onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 text-sm text-[#F5F2EA] focus:border-[#D4AF37] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="bi-gender" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Quy ước trường phái (Âm/Dương nam nữ)' : 'School gender convention'}</label>
+              <select
+                id="bi-gender"
+                value={form.genderConvention}
+                onChange={(e) => setForm({ ...form, genderConvention: e.target.value as 'male' | 'female' })}
+                className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 text-sm text-[#F5F2EA] focus:border-[#D4AF37] focus:outline-none"
+              >
+                <option value="male">{isVi ? 'Nam (quy ước cổ điển)' : 'Male (classical convention)'}</option>
+                <option value="female">{isVi ? 'Nữ (quy ước cổ điển)' : 'Female (classical convention)'}</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label htmlFor="bi-cal" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Loại lịch nhập' : 'Calendar'}</label>
+              <select
+                id="bi-cal"
+                value={form.inputType}
+                onChange={(e) => setForm({ ...form, inputType: e.target.value as 'solar' | 'lunar' })}
+                className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 text-sm text-[#F5F2EA]"
+              >
+                <option value="solar">{isVi ? 'Dương lịch' : 'Solar (Gregorian)'}</option>
+                <option value="lunar">{isVi ? 'Âm lịch Việt Nam' : 'Lunar (Vietnamese)'}</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="bi-day" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Ngày' : 'Day'}</label>
+              <input id="bi-day" type="number" min={1} max={31} value={form.day} onChange={(e) => setForm({ ...form, day: Number(e.target.value) })} className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 font-mono text-sm text-[#F5F2EA]" />
+            </div>
+            <div>
+              <label htmlFor="bi-month" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Tháng' : 'Month'}</label>
+              <input id="bi-month" type="number" min={1} max={12} value={form.month} onChange={(e) => setForm({ ...form, month: Number(e.target.value) })} className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 font-mono text-sm text-[#F5F2EA]" />
+            </div>
+            <div>
+              <label htmlFor="bi-year" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Năm (1900–2100)' : 'Year'}</label>
+              <input id="bi-year" type="number" min={1900} max={2100} value={form.year} onChange={(e) => setForm({ ...form, year: Number(e.target.value) })} className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 font-mono text-sm text-[#F5F2EA]" />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label htmlFor="bi-hour" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Giờ (0–23)' : 'Hour (0–23)'}</label>
+              <input id="bi-hour" type="number" min={0} max={23} value={form.hour} onChange={(e) => setForm({ ...form, hour: Number(e.target.value) })} className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 font-mono text-sm text-[#F5F2EA]" />
+            </div>
+            <div>
+              <label htmlFor="bi-min" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Phút (0–59)' : 'Minute'}</label>
+              <input id="bi-min" type="number" min={0} max={59} value={form.minute} onChange={(e) => setForm({ ...form, minute: Number(e.target.value) })} className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 font-mono text-sm text-[#F5F2EA]" />
+            </div>
+            <div>
+              <label htmlFor="bi-cert" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Độ chắc chắn giờ sinh' : 'Time certainty'}</label>
+              <select
+                id="bi-cert"
+                value={form.timeCertainty}
+                onChange={(e) => setForm({ ...form, timeCertainty: e.target.value as BirthProfile['timeCertainty'] })}
+                className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 text-sm text-[#F5F2EA]"
+              >
+                <option value="exact">{isVi ? 'Chính xác (có giấy khai sinh)' : 'Exact (birth record)'}</option>
+                <option value="approximate">{isVi ? 'Ước chừng (± 30–60 phút)' : 'Approximate (± 30–60 min)'}</option>
+                <option value="unknown">{isVi ? 'Không rõ giờ sinh' : 'Unknown birth time'}</option>
+              </select>
+            </div>
+          </div>
+
+          {form.inputType === 'lunar' && (
+            <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={form.isLunarLeapMonth}
+                onChange={(e) => setForm({ ...form, isLunarLeapMonth: e.target.checked })}
+                className="h-4 w-4 accent-[#D4AF37]"
+              />
+              {isVi ? 'Tháng nhuận âm lịch' : 'Lunar leap month'}
+            </label>
+          )}
+
+          {form.timeCertainty !== 'exact' && (
+            <p className="rounded-xl border border-amber-400/35 bg-amber-950/30 p-3 text-xs text-amber-200">
+              {isVi
+                ? 'Lưu ý: Khi giờ sinh chưa chắc chắn chính xác, Cung Mọc (Ascendant), Trụ Giờ (Bát Tự) và an cung Mệnh/Thân (Tử Vi) sẽ có cảnh báo độ bất định cao.'
+                : 'Note: Uncertain birth times carry high uncertainty for Ascendant, Hour Pillar, and Tu Vi Mệnh/Thân palaces.'}
+            </p>
+          )}
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="sm:col-span-2">
+              <label htmlFor="bi-city" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Chọn nhanh nơi sinh (tọa độ & múi giờ)' : 'City preset'}</label>
+              <select
+                id="bi-city"
+                value={CITY_PRESETS.some((c) => c.label === form.birthPlace) ? form.birthPlace : ''}
+                onChange={(e) => handleCityPreset(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 text-sm text-[#F5F2EA]"
+              >
+                <option value="">{form.birthPlace}</option>
+                {CITY_PRESETS.map((c) => (
+                  <option key={c.label} value={c.label}>{c.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="bi-lat" className="mb-1.5 block text-xs text-slate-300">{isVi ? 'Vĩ độ (°)' : 'Latitude'}</label>
+              <input id="bi-lat" type="number" step="0.0001" value={form.latitude} onChange={(e) => setForm({ ...form, latitude: Number(e.target.value) })} className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 font-mono text-sm text-[#F5F2EA]" />
+            </div>
+            <div>
+              <label htmlFor="bi-tz" className="mb-1.5 block text-xs text-slate-300">UTC Offset</label>
+              <input id="bi-tz" type="number" step="0.5" min={-12} max={14} value={form.timezoneOffsetHours} onChange={(e) => setForm({ ...form, timezoneOffsetHours: Number(e.target.value) })} className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 font-mono text-sm text-[#F5F2EA]" />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="bi-goals" className="mb-1.5 block text-xs text-slate-300">
+              {isVi ? 'Mục tiêu hiện tại (mỗi dòng 1 mục tiêu — dùng cho Hội đồng AI & tổng hợp)' : 'Current goals (one per line)'}
+            </label>
+            <textarea
+              id="bi-goals"
+              rows={3}
+              value={form.goalsText}
+              onChange={(e) => setForm({ ...form, goalsText: e.target.value })}
+              className="w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] p-3.5 text-sm text-[#F5F2EA] focus:border-[#D4AF37] focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-[#D4AF37] px-6 text-sm font-semibold text-[#060913] transition hover:bg-[#E5C76B] disabled:opacity-60 cursor-pointer"
+            >
+              <Save className="h-4 w-4" aria-hidden="true" />
+              <span>{saving ? (isVi ? 'Đang tính toán…' : 'Calculating…') : (isVi ? 'Lưu & Tính toán lại' : 'Save & Recalculate')}</span>
+            </button>
+            {notice && <span className="text-xs text-emerald-300">{notice}</span>}
+          </div>
+        </form>
+      </Panel>
+    </div>
+  );
+}
+
+export function BirthChartGraphScreen({
+  lang,
+  birth,
+  batTu,
+  tuVi,
+  natal,
+  numerology,
+  bigFive,
+  behavior,
+  predictions,
+}: {
+  lang: Language;
+  birth: BirthProfile;
+  batTu: BatTuChart;
+  tuVi: TuViChart;
+  natal: NatalChart;
+  numerology: NumerologyReport;
+  bigFive: BigFiveScores | null;
+  behavior: BehaviorProfile | null;
+  predictions: PredictionRecord[];
+}) {
+  const isVi = lang === 'vi';
+  const graph = buildKnowledgeGraph({
+    userName: birth.fullName,
+    birth,
+    batTu,
+    tuVi,
+    natal,
+    numerology,
+    bigFive,
+    behavior,
+    predictions,
+  });
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        eyebrow="Destiny Knowledge Graph · Natal Chart"
+        title={isVi ? 'Biểu đồ sinh & Mạng lưới tri thức' : 'Birth Chart & Knowledge Graph'}
+        subtitle={
+          isVi
+            ? 'Kết nối trực quan giữa dữ liệu sinh, quy tắc huyền học, tâm lý, hành vi và kết quả kiểm chứng thực tế.'
+            : 'Visual connections linking birth inputs, symbolic rules, psychology, behavior, and verified outcomes.'
+        }
+        epistemic="SYMBOLIC"
+        lang={lang}
+      />
+
+      <div className="grid gap-6 xl:grid-cols-12">
+        <Panel className="xl:col-span-5">
+          <h2 className="mb-3 font-display text-2xl font-semibold text-[#F5F2EA]">
+            {isVi ? 'Vòng tròn Hoàng đạo (Tropical)' : 'Tropical Natal Wheel'}
+          </h2>
+          <NatalWheelSVG chart={natal} />
+        </Panel>
+        <Panel className="xl:col-span-7">
+          <h2 className="mb-3 font-display text-2xl font-semibold text-[#F5F2EA]">
+            Destiny Knowledge Graph
+          </h2>
+          <p className="mb-4 text-xs text-slate-400">
+            {isVi ? 'Nhấn vào từng nút để xem lớp tri thức và nguồn gốc dữ liệu.' : 'Select any node to inspect its epistemic class and detail.'}
+          </p>
+          <KnowledgeGraphSVG nodes={graph.nodes} edges={graph.edges} />
+        </Panel>
+      </div>
+
+      <Panel>
+        <h2 className="mb-4 font-display text-2xl font-semibold text-[#F5F2EA]">
+          {isVi ? 'Nguồn tri thức & Giới hạn trường phái' : 'Documented Rule Sources'}
+        </h2>
+        <div className="divide-y divide-[#F5F2EA]/10">
+          {KNOWLEDGE_SOURCES.map((s) => (
+            <div key={s.id} className="py-3.5 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-[#F5F2EA]">{s.name}</span>
+                <span className="text-slate-500">·</span>
+                <span className="text-xs text-slate-400">{s.school}</span>
+                <span className="text-slate-500">·</span>
+                <EpistemicText kind={s.epistemicClass} lang={lang} />
+              </div>
+              <p className="mt-1 text-xs text-slate-300">{s.description}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{isVi ? 'Giới hạn: ' : 'Limit: '}{s.limitations}</p>
+            </div>
+          ))}
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+export function SynthesisScreen({
+  lang,
+  categories,
+}: {
+  lang: Language;
+  categories: LifeCategoryReport[];
+}) {
+  const isVi = lang === 'vi';
+  const [openId, setOpenId] = useState<string>(categories[0]?.id ?? 'ban-menh');
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        eyebrow="Omni Destiny Fusion (ODF) · 5 Layers"
+        title={isVi ? 'Bản mệnh tổng hợp · 12 Chuyên mục' : 'Synthesis · 12 Life Categories'}
+        subtitle={
+          isVi
+            ? 'Mỗi chuyên mục phân tách rõ nguồn đầu vào, phương pháp, điểm mạnh, rủi ro, giả định, mức bất định và hành động.'
+            : 'Every life domain separates inputs, methods, strengths, risks, assumptions, uncertainty, and actions.'
+        }
+        lang={lang}
+      />
+
+      <div className="space-y-3">
+        {categories.map((cat) => {
+          const isOpen = openId === cat.id;
+          return (
+            <div
+              key={cat.id}
+              className="rounded-2xl border border-[#F5F2EA]/10 bg-[#0A1020]/90 overflow-hidden"
+            >
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => setOpenId(isOpen ? '' : cat.id)}
+                className="flex min-h-[60px] w-full items-center justify-between gap-4 px-5 py-4 text-left transition hover:bg-[#0F172A]/60 cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                    <span className="font-mono tabular-nums text-[#E5C76B]">
+                      {String(cat.index).padStart(2, '0')}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <EpistemicText kind={cat.epistemicClass} lang={lang} />
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {isVi ? 'Bất định: ' : 'Uncertainty: '}{cat.uncertaintyLevel}
+                    </span>
+                  </div>
+                  <p className="mt-1 font-display text-xl font-semibold text-[#F5F2EA]">
+                    {isVi ? cat.titleVi : cat.titleEn}
+                  </p>
+                </div>
+                {isOpen ? (
+                  <ChevronUp className="h-4 w-4 shrink-0 text-[#D4AF37]" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                )}
+              </button>
+
+              {isOpen && (
+                <div className="space-y-4 border-t border-[#F5F2EA]/10 px-5 py-5 text-sm">
+                  <p className="font-medium text-[#F5F2EA]">{cat.overview}</p>
+                  <p className="leading-relaxed text-slate-300">{cat.detailedAnalysis}</p>
+
+                  <div className="grid gap-4 pt-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+                    <div>
+                      <p className="font-semibold text-[#E5C76B]">{isVi ? 'Điểm mạnh' : 'Strengths'}</p>
+                      <ul className="mt-1 space-y-1 text-slate-300">
+                        {cat.strengths.map((x, i) => <li key={i}>• {x}</li>)}
+                      </ul>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-amber-300">{isVi ? 'Hạn chế & Rủi ro' : 'Limitations & Risks'}</p>
+                      <ul className="mt-1 space-y-1 text-slate-300">
+                        {cat.limitations.concat(cat.risks).map((x, i) => <li key={i}>• {x}</li>)}
+                      </ul>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-emerald-300">{isVi ? 'Khuyến nghị hành động' : 'Recommended Actions'}</p>
+                      <ul className="mt-1 space-y-1 text-slate-300">
+                        {cat.actionRecommendations.map((x, i) => <li key={i}>• {x}</li>)}
+                      </ul>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-3 border-t border-[#F5F2EA]/5 pt-3 text-[11px] text-slate-400">
+                    <span>{isVi ? 'Phương pháp: ' : 'Methods: '}{cat.methodsUsed.join(', ')}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{isVi ? 'Giả định: ' : 'Assumptions: '}{cat.assumptions.join('; ')}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
