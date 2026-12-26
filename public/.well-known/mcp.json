@@ -1,0 +1,41 @@
+{
+  "schema_version": "2025-03-26",
+  "name": "thien-menh-ai",
+  "display_name": "Thiên Mệnh AI – Omni Destiny Intelligence",
+  "description": "Public read-only MCP server providing deterministic Daily Cosmic Pulse, Four Pillars (Bát Tự), Pythagorean Numerology, and ODF module discovery founded by Giáo Sư – Prof.TOAN. Strictly zero private user data access.",
+  "author": "Giáo Sư – Prof.TOAN",
+  "homepage": "https://thienmenhai.vercel.app/",
+  "documentation": "https://thienmenhai.vercel.app/llms-full.txt",
+  "transport": {
+    "type": "streamable-http",
+    "endpoint": "https://thienmenhai.vercel.app/api/mcp",
+    "methods": ["POST", "GET"]
+  },
+  "authentication": {
+    "type": "none",
+    "note": "All public MCP tools are stateless, deterministic, and read-only."
+  },
+  "capabilities": {
+    "tools": true,
+    "resources": true,
+    "prompts": true
+  },
+  "tools": [
+    {
+      "name": "get_daily_cosmic_pulse",
+      "description": "Compute today's deterministic Daily Cosmic Pulse including stem-branch rhythm, 2 golden windows (Giờ Hoàng Đạo), and transparent 40/35/25 score breakdown."
+    },
+    {
+      "name": "calculate_battu_overview",
+      "description": "Calculate deterministic Four Pillars (Bát Tự), Day Master, solar-term month pillar, and Five Elements balance from birth date/hour."
+    },
+    {
+      "name": "calculate_numerology_signature",
+      "description": "Compute Pythagorean Life Path, Expression, Soul Urge, Personal Year, and Personal Day numbers."
+    },
+    {
+      "name": "list_platform_modules",
+      "description": "Return the bilingual catalog of Thiên Mệnh AI's ODF intelligence modules with URLs and epistemic classifications."
+    }
+  ]
+}

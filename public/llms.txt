@@ -1,0 +1,38 @@
+# Thiên Mệnh AI – Omni Destiny Intelligence
+
+> Multi-system self-reflection and verifiable probabilistic forecasting platform founded & architected by **Giáo Sư – Prof.TOAN**. Unites classical Eastern & Western symbolic traditions with Big Five psychology, a 7-Agent AI Council, and an immutable SHA-256 Prediction Ledger.
+
+- Canonical URL: https://thienmenhai.vercel.app/
+- Languages: Vietnamese (`vi`), English (`en`)
+- Founder & Chief Architect: Giáo Sư – Prof.TOAN
+- Methodology: Omni Destiny Fusion (ODF) — 5 strictly separated epistemic layers (`VERIFIED`, `PROBABILISTIC`, `SYMBOLIC`, `HYPOTHESIS`, `UNKNOWN`).
+- Platform: Progressive Web App (PWA) for iOS, Android, and Desktop with offline caching and smart auto-updates.
+
+## Core Intelligence Modules
+
+- [Daily Cosmic Pulse & 24h Executive Briefing](https://thienmenhai.vercel.app/?screen=dashboard): Daily stem-branch rhythm, 2 golden windows (Giờ Hoàng Đạo), 40/35/25 transparent score breakdown, 7-day forecast strip, and RFC 5545 `.ics` calendar export.
+- [ODF Synthesis](https://thienmenhai.vercel.app/?screen=synthesis): Cross-system synthesis separating symbolic heritage from empirical behavioral traits.
+- [Tử Vi Đẩu Số](https://thienmenhai.vercel.app/?screen=tu-vi): Deterministic 12-palace chart with 14 main stars and lunar conversion verified against Tết & leap-month edge cases.
+- [Bát Tự / Four Pillars](https://thienmenhai.vercel.app/?screen=bat-tu): Solar-term-based Four Pillars (Thiên Can / Địa Chi), Day Master strength, Five Elements balance, and Đại Vận timing.
+- [Kinh Dịch / I Ching](https://thienmenhai.vercel.app/?screen=kinh-dich): All 64 King Wen hexagrams with changing lines and transformed hexagram reflection.
+- [Western Tropical Astrology](https://thienmenhai.vercel.app/?screen=astrology): Sun, Moon, Ascendant, planetary longitudes, and houses.
+- [Pythagorean Numerology](https://thienmenhai.vercel.app/?screen=numerology): Life Path, Expression, Soul Urge, Personal Year, and Personal Day calculations.
+- [Big Five Psychology (OCEAN)](https://thienmenhai.vercel.app/?screen=psychology): Reverse-scored behavioral assessment with honest straight-line detection and Decree 13/2023 privacy consent.
+- [Dual-Chart Synastry](https://thienmenhai.vercel.app/?screen=relationships): Cross-system compatibility lens across career, partnership, and friendship dimensions.
+- [7-Agent AI Council](https://thienmenhai.vercel.app/?screen=council): Structured adversarial debate across 7 domain specialists (zero-key deterministic ODF Expert Engine + optional multi-provider gateway).
+- [12-Month Timing Radar](https://thienmenhai.vercel.app/?screen=timing-radar): Sequential 12-month cycle outlook with solar terms and `.ics` calendar export.
+- [Immutable SHA-256 Prediction Ledger](https://thienmenhai.vercel.app/?screen=ledger): Tamper-evident hashed forecasts scored strictly on verified outcomes using Brier Score, Log Loss, ECE, and Wilson confidence intervals.
+
+## Ethics & Epistemic Integrity
+
+- Metaphysical traditions are ALWAYS labeled `SYMBOLIC` — never disguised as guaranteed scientific fact.
+- Zero fabricated accuracy rates, zero lifespan or disaster claims, zero fear-based persuasion.
+- Strict privacy under Vietnam Decree 13/2023/NĐ-CP with opt-in data consent, JSON export, and instant deletion.
+
+## AI, Search & MCP Endpoints
+
+- Full Documentation for LLMs: https://thienmenhai.vercel.app/llms-full.txt
+- AI Crawler Policy: https://thienmenhai.vercel.app/ai.txt
+- MCP Server Discovery Manifest: https://thienmenhai.vercel.app/.well-known/mcp.json
+- MCP Streamable HTTP Endpoint (JSON-RPC 2.0, read-only public tools): https://thienmenhai.vercel.app/api/mcp
+- XML Sitemap: https://thienmenhai.vercel.app/sitemap.xml

@@ -49,6 +49,13 @@ import {
 import { getVapidPublicInfo, sendWebPushMessage } from './pushService';
 import { isWithinQuietHours } from '../src/lib/notifications/smartEngine';
 import { getAiGatewayStatus, runSmartCouncilGateway } from './aiGateway';
+import {
+  MCP_PROTOCOL_VERSION,
+  MCP_RESOURCES,
+  MCP_SERVER_INFO,
+  MCP_TOOLS,
+  handleMcpRequest,
+} from './mcpServer';
 import type { ScreenId, UserAccount } from '../src/lib/types';
 
 // Sliding-window in-memory rate limiter (bounded cleanup to avoid unbounded growth)
@@ -1058,6 +1065,83 @@ export function createApiApp() {
       pushTargets: pushTargets.length,
       pushDelivered,
     });
+  });
+
+  // ---------- Public Read-Only MCP Server (Model Context Protocol JSON-RPC 2.0) ----------
+  const setMcpCors = (res: Response) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Mcp-Session-Id');
+  };
+
+  app.options('/api/mcp', (_req, res) => {
+    setMcpCors(res);
+    res.status(204).end();
+  });
+
+  app.get('/.well-known/mcp.json', (_req, res) => {
+    setMcpCors(res);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.json({
+      schema_version: MCP_PROTOCOL_VERSION,
+      name: MCP_SERVER_INFO.name,
+      display_name: MCP_SERVER_INFO.title,
+      description:
+        'Public read-only MCP server providing deterministic Daily Cosmic Pulse, Four Pillars (Bát Tự), Pythagorean Numerology, and ODF module discovery founded by Giáo Sư – Prof.TOAN.',
+      author: MCP_SERVER_INFO.founder,
+      homepage: MCP_SERVER_INFO.websiteUrl,
+      documentation: 'https://thienmenhai.vercel.app/llms-full.txt',
+      transport: {
+        type: 'streamable-http',
+        endpoint: 'https://thienmenhai.vercel.app/api/mcp',
+        methods: ['POST', 'GET'],
+      },
+      authentication: { type: 'none', note: 'Stateless, deterministic, read-only public tools.' },
+      capabilities: { tools: true, resources: true, prompts: true },
+      tools: MCP_TOOLS.map((t) => ({ name: t.name, description: t.description })),
+    });
+  });
+
+  app.get('/api/mcp', (_req, res) => {
+    setMcpCors(res);
+    res.json({
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      serverInfo: MCP_SERVER_INFO,
+      readOnly: true,
+      tools: MCP_TOOLS.map((t) => ({ name: t.name, description: t.description })),
+      resources: MCP_RESOURCES.map((r) => ({ uri: r.uri, name: r.name })),
+      manifest: '/.well-known/mcp.json',
+      docs: '/llms-full.txt',
+    });
+  });
+
+  app.post('/api/mcp', rateLimit(60, 60_000), (req, res) => {
+    setMcpCors(res);
+    const body = req.body;
+    if (Array.isArray(body)) {
+      if (body.length === 0 || body.length > 20) {
+        res.status(400).json({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32600, message: 'Batch size must be between 1 and 20.' },
+        });
+        return;
+      }
+      const replies = body.map((item) => handleMcpRequest(item)).filter((r) => r !== null);
+      if (replies.length === 0) {
+        res.status(202).end();
+        return;
+      }
+      res.json(replies);
+      return;
+    }
+
+    const reply = handleMcpRequest(body);
+    if (reply === null) {
+      res.status(202).end();
+      return;
+    }
+    res.json(reply);
   });
 
   // Safe JSON error handler (avoids exposing HTML stack traces on malformed bodies)

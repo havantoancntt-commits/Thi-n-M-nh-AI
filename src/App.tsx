@@ -16,6 +16,7 @@ import { OfflineBanner } from './components/ui/Primitives';
 import { PWAUpdateToast } from './components/ui/PWAExperience';
 import { InAppBrowserGuide, openInAppBrowserGuide } from './components/ui/InAppBrowserGuide';
 import { detectInAppBrowserInfo } from './lib/pwa/pwaCore';
+import { applyDocumentSeo } from './lib/seo/seoMeta';
 import type { LegalTab } from './components/ui/LegalModal';
 import { LandingScreen } from './components/screens/LandingScreen';
 import type { InstantBirthDraft } from './components/ui/InstantDestinyPreview';
@@ -268,12 +269,13 @@ export default function App() {
     }
   }, [lang]);
 
-  // Persist current workspace screen ID (non-sensitive enum only) so reload restores the exact view
+  // Persist current workspace screen ID & dynamically update SEO meta tags per screen/language
   useEffect(() => {
     if (user && WORKSPACE_SCREENS.has(screen)) {
       writeSavedScreen(screen);
     }
-  }, [user, screen]);
+    applyDocumentSeo(screen, lang);
+  }, [user, screen, lang]);
 
   // Auto-dismiss success notices smoothly
   useEffect(() => {

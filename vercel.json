@@ -20,7 +20,7 @@
       "destination": "https://gen-lang-client-0254016121.firebaseapp.com/__/firebase/$1"
     },
     {
-      "source": "/((?!api/|__/|assets/|src/assets/|sw\\.js|push-sw\\.js|manifest\\.webmanifest|registerSW\\.js|icon\\.svg|apple-touch-icon\\.png|pwa-.*\\.png|workbox-.*\\.js).*)",
+      "source": "/((?!api/|__/|assets/|src/assets/|sw\\.js|push-sw\\.js|manifest\\.webmanifest|registerSW\\.js|icon\\.svg|apple-touch-icon\\.png|og-share-card\\.jpg|pwa-.*\\.png|workbox-.*\\.js|robots\\.txt|sitemap\\.xml|llms\\.txt|llms-full\\.txt|ai\\.txt|\\.well-known/).*)",
       "destination": "/index.html"
     }
   ],
@@ -39,6 +39,34 @@
       "source": "/(sw\\.js|push-sw\\.js|registerSW\\.js|manifest\\.webmanifest|index\\.html)",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/(llms\\.txt|llms-full\\.txt|ai\\.txt|robots\\.txt)",
+      "headers": [
+        { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }
+      ]
+    },
+    {
+      "source": "/sitemap\\.xml",
+      "headers": [
+        { "key": "Content-Type", "value": "application/xml; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }
+      ]
+    },
+    {
+      "source": "/\\.well-known/mcp\\.json",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json; charset=utf-8" },
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
+    },
+    {
+      "source": "/og-share-card\\.jpg",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }
       ]
     },
     {

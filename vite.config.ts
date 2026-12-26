@@ -92,7 +92,15 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/__\//,
+            /^\/\.well-known\//,
+            /^\/robots\.txt$/,
+            /^\/sitemap\.xml$/,
+            /^\/llms(-full)?\.txt$/,
+            /^\/ai\.txt$/,
+          ],
           runtimeCaching: [
             {
               urlPattern: /^\/(?:api|__)\/.*/i,

@@ -1,0 +1,72 @@
+# Thiên Mệnh AI – Omni Destiny Intelligence (Prof.TOAN)
+# https://thienmenhai.vercel.app/
+# Search Engines, Social Preview Bots & AI Search Crawlers Policy
+
+User-agent: *
+Allow: /
+Allow: /api/mcp
+Allow: /.well-known/mcp.json
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /ai.txt
+Disallow: /api/auth/
+Disallow: /api/admin/
+Disallow: /api/me/
+Disallow: /api/user/
+Disallow: /api/notifications/
+Disallow: /api/push/
+Disallow: /api/council/
+Disallow: /api/predictions/
+
+# AI Search & Citation Engines (Explicitly Allowed for Public Knowledge Discovery)
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-Web
+Allow: /
+
+User-agent: anthropic-ai
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+User-agent: Bytespider
+Allow: /
+
+# Social Media Rich Card Crawlers
+User-agent: facebookexternalhit
+Allow: /
+
+User-agent: Twitterbot
+Allow: /
+
+User-agent: LinkedInBot
+Allow: /
+
+User-agent: TelegramBot
+Allow: /
+
+User-agent: Discordbot
+Allow: /
+
+User-agent: Zalo
+Allow: /
+
+Sitemap: https://thienmenhai.vercel.app/sitemap.xml
+Host: https://thienmenhai.vercel.app
