@@ -26,6 +26,8 @@ import { CosmicImage } from '../ui/Primitives';
 import { GoogleSignInButton } from '../ui/GoogleBrand';
 import { StarfieldCanvas } from '../ui/SmartEffects';
 import { SacredMandala } from '../ui/SacredEffects';
+import { InAppBrowserMockToolbar, openInAppBrowserGuide } from '../ui/InAppBrowserGuide';
+import { detectInAppBrowserInfo, type InAppBrowserInfo } from '../../lib/pwa/pwaCore';
 
 export function AuthScreen({
   lang,
@@ -55,10 +57,14 @@ export function AuthScreen({
   const [statusNote, setStatusNote] = useState('');
   const [copiedKey, setCopiedKey] = useState<'domain' | 'url' | null>(null);
   const [inAppName, setInAppName] = useState<string | null>(null);
+  const [inAppInfo, setInAppInfo] = useState<InAppBrowserInfo | null>(null);
   const [topLevel, setTopLevel] = useState(true);
 
   useEffect(() => {
     setInAppName(detectInAppBrowser());
+    if (typeof navigator !== 'undefined') {
+      setInAppInfo(detectInAppBrowserInfo(navigator.userAgent || '', navigator.maxTouchPoints || 0));
+    }
     setTopLevel(isTopLevelWindow());
   }, []);
 
@@ -107,6 +113,9 @@ export function AuthScreen({
       const info = extractGoogleAuthErrorInfo(err, lang);
       setGoogleErrorInfo(info);
       setError(info.message);
+      if (info.isInAppBrowser) {
+        openInAppBrowserGuide('google-auth');
+      }
     } finally {
       setGoogleLoading(false);
     }
@@ -304,36 +313,51 @@ export function AuthScreen({
               </p>
             </div>
 
-            {/* Proactive In-App Browser Guidance (Zalo, Facebook, TikTok, Instagram) */}
+            {/* Proactive In-App Browser Guidance (TikTok, Zalo, Facebook, Instagram) */}
             {inAppName && (
               <div
                 role="note"
-                className="mt-4 space-y-2 rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 p-3 text-xs leading-relaxed text-[#F8E8B0]"
+                className="mt-4 space-y-2.5 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 p-3.5 text-xs leading-relaxed text-[#F8E8B0]"
               >
                 <div className="flex items-start gap-2">
                   <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-[#E5C76B]" aria-hidden="true" />
                   <p>
                     {isVi
-                      ? `Bạn đang mở bằng trình duyệt trong ${inAppName}. Google thường chặn đăng nhập tại đây — hãy mở đường dẫn bằng Chrome hoặc Safari.`
-                      : `You are inside ${inAppName}'s in-app browser. Google often blocks sign-in here — open this link in Chrome or Safari.`}
+                      ? `Bạn đang mở từ ${inAppName}. Google chặn đăng nhập Gmail tại đây — chạm dấu ${inAppInfo?.menuSymbol ?? '•••'} góc trên phải để mở bằng ${inAppInfo?.targetBrowser ?? 'Chrome / Safari'}.`
+                      : `You are inside ${inAppName}'s in-app browser. Google blocks sign-in here — tap ${inAppInfo?.menuSymbol ?? '•••'} top-right to open in ${inAppInfo?.targetBrowser ?? 'Chrome or Safari'}.`}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => copyText(currentUrl, 'url')}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#060913]/60 px-3 text-[11px] font-semibold text-[#F8E8B0] hover:bg-[#060913]/90 cursor-pointer"
-                >
-                  {copiedKey === 'url' ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span>
-                    {copiedKey === 'url'
-                      ? isVi ? 'Đã sao chép đường dẫn' : 'Link copied'
-                      : isVi ? 'Sao chép đường dẫn' : 'Copy link'}
-                  </span>
-                </button>
+                {inAppInfo && <InAppBrowserMockToolbar info={inAppInfo} lang={lang} />}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openInAppBrowserGuide('google-auth')}
+                    className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#D4AF37] px-3 text-[11px] font-bold text-[#060913] transition hover:bg-[#E5C76B] whitespace-nowrap cursor-pointer"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {isVi
+                        ? `Hướng dẫn chạm ${inAppInfo?.menuSymbol ?? '•••'}`
+                        : `Show ${inAppInfo?.menuSymbol ?? '•••'} guide`}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyText(currentUrl, 'url')}
+                    className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-[#D4AF37]/45 bg-[#060913]/60 px-3 text-[11px] font-semibold text-[#F8E8B0] hover:bg-[#060913]/90 whitespace-nowrap cursor-pointer"
+                  >
+                    {copiedKey === 'url' ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>
+                      {copiedKey === 'url'
+                        ? isVi ? 'Đã chép' : 'Copied'
+                        : isVi ? 'Sao chép link' : 'Copy link'}
+                    </span>
+                  </button>
+                </div>
               </div>
             )}
 

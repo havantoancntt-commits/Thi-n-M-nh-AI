@@ -14,6 +14,8 @@ import type {
 } from './lib/types';
 import { OfflineBanner } from './components/ui/Primitives';
 import { PWAUpdateToast } from './components/ui/PWAExperience';
+import { InAppBrowserGuide, openInAppBrowserGuide } from './components/ui/InAppBrowserGuide';
+import { detectInAppBrowserInfo } from './lib/pwa/pwaCore';
 import type { LegalTab } from './components/ui/LegalModal';
 import { LandingScreen } from './components/screens/LandingScreen';
 import type { InstantBirthDraft } from './components/ui/InstantDestinyPreview';
@@ -359,6 +361,12 @@ export default function App() {
     setGuestMode(false);
     setScreen('auth');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (
+      typeof navigator !== 'undefined' &&
+      detectInAppBrowserInfo(navigator.userAgent || '', navigator.maxTouchPoints || 0)
+    ) {
+      window.setTimeout(() => openInAppBrowserGuide('google-auth'), 120);
+    }
   };
 
   const resetWorkspaceState = () => {
@@ -685,6 +693,7 @@ export default function App() {
       )}
       <OfflineBanner lang={lang} />
       <PWAUpdateToast lang={lang} />
+      <InAppBrowserGuide lang={lang} />
     </>
   );
 

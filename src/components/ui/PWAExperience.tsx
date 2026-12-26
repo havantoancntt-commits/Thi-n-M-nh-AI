@@ -16,9 +16,10 @@ import {
   X,
 } from 'lucide-react';
 import type { Language } from '../../lib/types';
-import type { DevicePlatform } from '../../lib/pwa/pwaCore';
+import { detectInAppBrowserInfo, type DevicePlatform } from '../../lib/pwa/pwaCore';
 import { useOnlineStatus, usePWAInstall, useSWUpdate } from '../../hooks/usePWAInstall';
 import { AstrolabeCrestIcon } from './BrandMarks';
+import { InAppBrowserMockToolbar, openInAppBrowserGuide } from './InAppBrowserGuide';
 
 function getPlatformLabel(platform: DevicePlatform, isVi: boolean): string {
   switch (platform) {
@@ -166,41 +167,73 @@ export function PWAInstallGuideModal({
             </ol>
           )}
 
-          {isInApp && (
-            <div className="space-y-3">
-              <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 p-3.5 text-xs leading-relaxed text-amber-100">
-                <div className="flex items-center gap-2 font-semibold text-amber-200">
-                  <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>
+          {isInApp && (() => {
+            const detected =
+              typeof navigator !== 'undefined'
+                ? detectInAppBrowserInfo(navigator.userAgent || '', navigator.maxTouchPoints || 0)
+                : null;
+            return (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 p-3.5 text-xs leading-relaxed text-amber-100">
+                  <div className="flex items-center gap-2 font-semibold text-amber-200">
+                    <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {isVi
+                        ? detected
+                          ? `Bạn đang mở từ ${detected.appName}`
+                          : 'Bạn đang mở trong trình duyệt nội bộ'
+                        : detected
+                        ? `Opened inside ${detected.appName}`
+                        : 'You are inside an in-app browser'}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-amber-100/90">
                     {isVi
-                      ? 'Bạn đang mở trong trình duyệt nội bộ (Zalo / Facebook / App khác)'
-                      : 'You are inside an in-app browser'}
-                  </span>
+                      ? detected
+                        ? `Chạm dấu ${detected.menuSymbol} góc trên bên phải → chọn “${detected.openActionVi}” để mở bằng ${detected.targetBrowser}, cài đặt PWA và đăng nhập Gmail mượt nhất.`
+                        : 'Chạm dấu ••• hoặc ⋮ góc trên bên phải → Mở bằng trình duyệt gốc (Chrome / Safari) để cài đặt ứng dụng.'
+                      : detected
+                      ? `Tap ${detected.menuSymbol} at the top-right → select “${detected.openActionEn}” to open in ${detected.targetBrowser}.`
+                      : 'Tap the top-right menu icon → Open in Chrome or Safari to install the app.'}
+                  </p>
                 </div>
-                <p className="mt-1.5 text-amber-100/90">
-                  {isVi
-                    ? platform === 'ios-other'
-                      ? 'Hãy sao chép liên kết và mở bằng Safari để cài Thiên Mệnh AI lên Màn hình chính và nhận thông báo ổn định nhất.'
-                      : 'Hãy nhấn biểu tượng ⋮ hoặc sao chép liên kết và mở bằng Chrome để cài ứng dụng chuẩn quốc tế chỉ với 1 chạm.'
-                    : platform === 'ios-other'
-                    ? 'Copy the link below and open it in Safari to install Thiên Mệnh AI to your Home Screen.'
-                    : 'Tap the menu icon or copy the link and open it in Chrome for 1-tap installation.'}
-                </p>
+
+                {detected && (
+                  <>
+                    <InAppBrowserMockToolbar info={detected} lang={lang} />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        openInAppBrowserGuide('pwa-install');
+                      }}
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] px-4 text-xs font-bold text-[#060913] transition hover:brightness-105 cursor-pointer"
+                    >
+                      <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                      <span>
+                        {isVi
+                          ? `Xem mũi tên chỉ dấu ${detected.menuSymbol}`
+                          : `Show top-right ${detected.menuSymbol} pointer`}
+                      </span>
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleCopyUrl}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/15 px-4 text-xs font-semibold text-[#F8E8B0] transition hover:bg-[#D4AF37]/25 cursor-pointer"
+                >
+                  {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+                  <span>
+                    {copied
+                      ? isVi ? 'Đã sao chép liên kết' : 'Link copied'
+                      : isVi ? 'Sao chép liên kết để mở bằng trình duyệt gốc' : 'Copy link to open in system browser'}
+                  </span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={handleCopyUrl}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/15 px-4 text-xs font-semibold text-[#F8E8B0] transition hover:bg-[#D4AF37]/25 cursor-pointer"
-              >
-                {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
-                <span>
-                  {copied
-                    ? isVi ? 'Đã sao chép liên kết' : 'Link copied'
-                    : isVi ? 'Sao chép liên kết để mở bằng trình duyệt gốc' : 'Copy link to open in system browser'}
-                </span>
-              </button>
-            </div>
-          )}
+            );
+          })()}
 
           {isMacSafari && (
             <div className="rounded-xl border border-[#F5F2EA]/10 bg-white/[0.03] p-4 text-xs leading-relaxed text-slate-300">

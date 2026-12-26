@@ -21,6 +21,7 @@ import {
 } from 'firebase/auth';
 import defaultFirebaseConfig from '../../../firebase-applet-config.json';
 import type { Language } from '../types';
+import { detectInAppBrowserInfo } from '../pwa/pwaCore';
 
 export const GOOGLE_SIGN_IN_SCOPES = [
   'https://www.googleapis.com/auth/userinfo.email',
@@ -108,13 +109,8 @@ export function isStandalonePWA(): boolean {
  */
 export function detectInAppBrowser(): string | null {
   if (typeof navigator === 'undefined') return null;
-  const ua = navigator.userAgent || '';
-  if (/Zalo/i.test(ua)) return 'Zalo';
-  if (/FBAN|FBAV|FB_IAB|FBIOS/i.test(ua)) return 'Facebook / Messenger';
-  if (/Instagram/i.test(ua)) return 'Instagram';
-  if (/BytedanceWebview|musical_ly|TikTok/i.test(ua)) return 'TikTok';
-  if (/Line\//i.test(ua)) return 'LINE';
-  return null;
+  const info = detectInAppBrowserInfo(navigator.userAgent || '', navigator.maxTouchPoints || 0);
+  return info ? info.appName : null;
 }
 
 export function hasPendingGoogleRedirect(): boolean {

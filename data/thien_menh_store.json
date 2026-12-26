@@ -484,6 +484,26 @@
   ],
   "visitEvents": [
     {
+      "id": "8629c0b3-d014-4733-9237-cfb0f6ccecab",
+      "sessionHash": "4fd825ee4a2cdbe6",
+      "userId": null,
+      "screen": "landing",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-26T14:11:01.290Z"
+    },
+    {
+      "id": "bcf0dc18-d32d-47c2-945a-fb7f6aec9aea",
+      "sessionHash": "06641661fd943f70",
+      "userId": null,
+      "screen": "landing",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-26T14:10:58.910Z"
+    },
+    {
       "id": "d0dc5543-ddd9-47d0-a026-085cb4d1df11",
       "sessionHash": "245e30bdffbada9e",
       "userId": null,
