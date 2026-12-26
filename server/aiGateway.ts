@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { calculateBatTu } from '../src/lib/calculations/battu';
 import { calculateTuVi } from '../src/lib/calculations/tuvi';
 import { calculateNatalChart } from '../src/lib/calculations/astrology';
+import { evaluatePredictions } from '../src/lib/forecast/metrics';
 import {
   LOCAL_EXPERT_MODEL_VERSION,
   runLocalExpertCouncil,
@@ -46,53 +47,86 @@ const agentSchema = z.object({
     'CRITICAL_THINKING',
     'SUPREME_SYNTHESIS',
   ]),
-  agentName: z.string(),
-  roleTitle: z.string(),
+  agentName: z.string().min(1).max(160),
+  roleTitle: z.string().min(1).max(160),
   status: z.enum(['COMPLETED', 'INSUFFICIENT_DATA']),
   epistemicClass: z.enum(['VERIFIED', 'PROBABILISTIC', 'SYMBOLIC', 'HYPOTHESIS', 'UNKNOWN']),
-  summary: z.string(),
-  arguments: z.array(z.string()),
-  evidenceSources: z.array(z.string()),
-  assumptions: z.array(z.string()),
-  limitations: z.array(z.string()),
-  contradictionsFound: z.array(z.string()),
-  actionableGuidance: z.array(z.string()),
+  summary: z.string().max(1500),
+  arguments: z.array(z.string().max(800)).max(10),
+  evidenceSources: z.array(z.string().max(300)).max(10),
+  assumptions: z.array(z.string().max(400)).max(8),
+  limitations: z.array(z.string().max(400)).max(8),
+  contradictionsFound: z.array(z.string().max(400)).max(8),
+  actionableGuidance: z.array(z.string().max(500)).max(8),
 });
+
+const REQUIRED_AGENT_IDS = [
+  'EASTERN_METAPHYSICS',
+  'WESTERN_ASTROLOGY',
+  'HUMAN_PSYCHOLOGY',
+  'DATA_INTELLIGENCE',
+  'FORECASTING',
+  'CRITICAL_THINKING',
+  'SUPREME_SYNTHESIS',
+] as const;
 
 const llmCouncilPayloadSchema = z.object({
   overallStatus: z.enum(['COMPLETED', 'INSUFFICIENT_DATA']),
-  dataQualityNote: z.string(),
-  agents: z.array(agentSchema).length(7),
+  dataQualityNote: z.string().max(1000),
+  agents: z
+    .array(agentSchema)
+    .length(7)
+    .refine(
+      (arr) => new Set(arr.map((a) => a.agentId)).size === REQUIRED_AGENT_IDS.length,
+      { message: 'Agents must contain all 7 distinct specialist IDs.' }
+    ),
   synthesis: z.object({
-    coreInsight: z.string(),
-    convergences: z.array(z.string()),
-    divergences: z.array(z.string()),
-    verifiedFacts: z.array(z.string()),
-    symbolicThemes: z.array(z.string()),
-    hypotheses: z.array(z.string()),
-    unknowns: z.array(z.string()),
-    recommendedActions: z.array(z.string()),
-    ethicsReminder: z.string(),
+    coreInsight: z.string().max(2000),
+    convergences: z.array(z.string().max(500)).max(10),
+    divergences: z.array(z.string().max(500)).max(10),
+    verifiedFacts: z.array(z.string().max(500)).max(12),
+    symbolicThemes: z.array(z.string().max(500)).max(12),
+    hypotheses: z.array(z.string().max(500)).max(12),
+    unknowns: z.array(z.string().max(500)).max(12),
+    recommendedActions: z.array(z.string().max(500)).max(10),
+    ethicsReminder: z.string().max(1000),
   }),
 });
+
+function normalizeAiBaseUrl(rawUrl: string): string {
+  return rawUrl
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/chat\/completions$/i, '')
+    .replace(/\/+$/, '');
+}
 
 /** Validates that a configured OpenAI-compatible base URL is public HTTPS (blocks SSRF targets). */
 export function isSafeAiBaseUrl(rawUrl: string): boolean {
   try {
-    const parsed = new URL(rawUrl);
+    const parsed = new URL(normalizeAiBaseUrl(rawUrl));
     if (parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (!host) return false;
     if (
       host === 'localhost' ||
       host === '127.0.0.1' ||
       host === '::1' ||
       host === '0.0.0.0' ||
       host.endsWith('.local') ||
-      host.endsWith('.internal')
+      host.endsWith('.internal') ||
+      host.endsWith('.localhost')
     ) {
       return false;
     }
-    if (/^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) {
+    // Block pure decimal / hex / octal IPv4 encodings (e.g., 2130706433, 0x7f000001)
+    if (/^(0x[0-9a-f]+|\d+)$/i.test(host)) return false;
+    // Block IPv6 private (fc00::/7), link-local (fe80::/10), unspecified, and IPv4-mapped forms
+    if (host.includes(':')) {
+      if (/^(fc|fd|fe[89ab]|::ffff:|0*:0*:0*:0*:0*:0*:0*:0*$)/i.test(host)) return false;
+    }
+    if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host) || /^0\./.test(host)) {
       return false;
     }
     const match172 = /^172\.(\d{1,3})\./.exec(host);
@@ -108,7 +142,7 @@ export function isSafeAiBaseUrl(rawUrl: string): boolean {
 export function isOpenAiCompatConfigured(): boolean {
   const key = process.env.AI_API_KEY?.trim();
   if (!key || key.length < 10) return false;
-  const baseUrl = (process.env.AI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL).replace(/\/+$/, '');
+  const baseUrl = normalizeAiBaseUrl(process.env.AI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL);
   return isSafeAiBaseUrl(baseUrl);
 }
 
@@ -170,7 +204,7 @@ async function runOpenAiCompatCouncil(params: {
   contextSnapshot: Record<string, unknown>;
 }): Promise<CouncilSession> {
   const apiKey = process.env.AI_API_KEY!.trim();
-  const baseUrl = (process.env.AI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL).replace(/\/+$/, '');
+  const baseUrl = normalizeAiBaseUrl(process.env.AI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL);
   const model = process.env.AI_MODEL?.trim() || DEFAULT_OPENAI_MODEL;
 
   if (!isSafeAiBaseUrl(baseUrl)) {
@@ -265,14 +299,62 @@ export async function runSmartCouncilGateway(params: {
     predictions: PredictionRecord[];
   };
 }): Promise<{ session: CouncilSession; fallbackUsed: boolean; fallbackReason?: string }> {
-  const buildLocal = () => {
-    const birth = params.workspace.birthProfile;
-    const batTu = birth ? calculateBatTu(birth) : null;
-    const tuVi = birth ? calculateTuVi(birth) : null;
-    const natal = birth ? calculateNatalChart(birth) : null;
-    return runLocalExpertCouncil({
+  const birth = params.workspace.birthProfile;
+  const batTu = birth ? calculateBatTu(birth) : null;
+  const tuVi = birth ? calculateTuVi(birth) : null;
+  const natal = birth ? calculateNatalChart(birth) : null;
+  const evalStats = evaluatePredictions(params.workspace.predictions);
+
+  // Build authoritative server-side context snapshot (never trust arbitrary client context payloads)
+  const serverContextSnapshot: Record<string, unknown> = {
+    birthProfile: birth
+      ? {
+          date: `${birth.year}-${String(birth.month).padStart(2, '0')}-${String(birth.day).padStart(2, '0')}`,
+          time: `${String(birth.hour).padStart(2, '0')}:${String(birth.minute).padStart(2, '0')}`,
+          inputType: birth.inputType,
+          timeCertainty: birth.timeCertainty,
+          goals: birth.currentGoals.slice(0, 5),
+        }
+      : 'INSUFFICIENT_DATA',
+    batTu: batTu
+      ? {
+          dayMaster: `${batTu.dayMaster.stemName} (${batTu.dayMaster.element}, ${batTu.dayMaster.strengthEstimate})`,
+          favorableElements: batTu.dayMaster.favorableElements,
+          currentYearPillar: `${batTu.currentYearPillar.canChi} (${batTu.currentYearPillar.tenGodVi})`,
+          currentMonthPillar: `${batTu.currentMonthPillar.canChi} (${batTu.currentMonthPillar.tenGodVi})`,
+          elementDistribution: batTu.elementDistribution,
+        }
+      : 'INSUFFICIENT_DATA',
+    tuVi: tuVi
+      ? {
+          menhBranch: tuVi.menhBranchName,
+          cuc: tuVi.cucName,
+          napAm: tuVi.napAm,
+          annualLimitBranch: tuVi.annualLimitBranch,
+        }
+      : 'INSUFFICIENT_DATA',
+    westernAstrology: natal
+      ? {
+          sunSign: natal.sunSign.nameEn,
+          moonSign: natal.moonSign.nameEn,
+          ascendant: natal.ascendant.sign.nameEn,
+          elementBalance: natal.elementBalance,
+        }
+      : 'INSUFFICIENT_DATA',
+    bigFive: params.workspace.bigFive ?? 'INSUFFICIENT_DATA',
+    behavior: params.workspace.behavior ?? 'INSUFFICIENT_DATA',
+    forecastLedger: {
+      totalPredictions: evalStats.totalPredictions,
+      verifiedCount: evalStats.verifiedCount,
+      brierScore: evalStats.brierScore,
+      accuracyAt50: evalStats.accuracyAt50,
+    },
+  };
+
+  const buildLocal = () =>
+    runLocalExpertCouncil({
       userId: params.userId,
-      question: params.question,
+      question: params.question.trim(),
       domain: params.domain,
       language: params.language,
       birth,
@@ -284,7 +366,6 @@ export async function runSmartCouncilGateway(params: {
       predictions: params.workspace.predictions,
       sessionId: `CS-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
     });
-  };
 
   if (params.enginePreference === 'local') {
     return { session: buildLocal(), fallbackUsed: false };
@@ -300,16 +381,24 @@ export async function runSmartCouncilGateway(params: {
     };
   }
 
+  const llmParams = {
+    userId: params.userId,
+    question: params.question.trim(),
+    domain: params.domain,
+    language: params.language,
+    contextSnapshot: serverContextSnapshot,
+  };
+
   // Try configured external provider first; gracefully fall back to local ODF engine on outage/quota
   if (status.providerMode === 'OPENAI_COMPAT') {
     try {
-      const session = await runOpenAiCompatCouncil(params);
+      const session = await runOpenAiCompatCouncil(llmParams);
       return { session, fallbackUsed: false };
     } catch (err) {
       console.error('OpenAI-compatible gateway failed, falling back to local engine:', err);
       if (status.geminiConfigured) {
         try {
-          const gemSession = await runLiveGeminiCouncil(params);
+          const gemSession = await runLiveGeminiCouncil(llmParams);
           return { session: gemSession, fallbackUsed: true, fallbackReason: 'PRIMARY_PROVIDER_UNAVAILABLE' };
         } catch (err2) {
           console.error('Gemini fallback also failed:', err2);
@@ -324,7 +413,7 @@ export async function runSmartCouncilGateway(params: {
   }
 
   try {
-    const session = await runLiveGeminiCouncil(params);
+    const session = await runLiveGeminiCouncil(llmParams);
     return { session, fallbackUsed: false };
   } catch (err) {
     console.error('Gemini gateway failed, falling back to local engine:', err);

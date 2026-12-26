@@ -72,7 +72,8 @@ export function runLocalExpertCouncil(params: {
   sessionId?: string;
 }): CouncilSession {
   const isVi = params.language !== 'en';
-  const { birth, batTu, tuVi, natal, bigFive, behavior, predictions, question, domain } = params;
+  const { birth, batTu, tuVi, natal, bigFive, behavior, predictions, domain } = params;
+  const question = params.question.trim();
 
   const hasBirth = Boolean(birth);
   const exactTime = birth?.timeCertainty === 'exact';
@@ -359,7 +360,7 @@ export function runLocalExpertCouncil(params: {
     assumptions: [isVi ? 'Các bản ghi đã lưu phản ánh đúng dữ liệu bạn tự nhập.' : 'Stored records reflect user-entered facts.'],
     limitations: [isVi ? 'Chưa bao gồm biến số thị trường vĩ mô bên ngoài.' : 'Excludes external macroeconomic feeds.'],
     contradictionsFound:
-      !hasVerifiedForecasts && domain.includes('Tài chính')
+      !hasVerifiedForecasts && /(tài chính|finance|career|đầu tư|risk|rủi ro)/i.test(domain)
         ? [isVi ? 'Câu hỏi liên quan tài chính/định lượng nhưng chưa có dự báo thực tế đã kiểm chứng.' : 'Finance/quantitative question lacks verified empirical records.']
         : [],
     actionableGuidance: [

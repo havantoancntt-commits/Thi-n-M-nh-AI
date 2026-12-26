@@ -176,7 +176,8 @@ export async function runLiveGeminiCouncil(params: {
     throw new Error('INVALID_JSON_FROM_GEMINI');
   }
 
-  if (!Array.isArray(parsed.agents) || parsed.agents.length !== 7 || !parsed.synthesis) {
+  const distinctIds = new Set(Array.isArray(parsed.agents) ? parsed.agents.map((a) => a.agentId) : []);
+  if (!Array.isArray(parsed.agents) || parsed.agents.length !== 7 || distinctIds.size !== 7 || !parsed.synthesis) {
     throw new Error('INVALID_COUNCIL_STRUCTURE');
   }
 

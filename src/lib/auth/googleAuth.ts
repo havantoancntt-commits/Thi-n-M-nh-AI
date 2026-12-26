@@ -8,10 +8,12 @@
 
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
+  setPersistence,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -26,6 +28,10 @@ export const GOOGLE_SIGN_IN_SCOPES = [
 ] as const;
 
 export const REDIRECT_PENDING_KEY = 'tm_google_redirect_pending';
+// Non-secret boolean UI hint only (never stores tokens, email, or personal info).
+// Lets the app skip loading Firebase on reload for anonymous guests while silently
+// restoring persisted Google sessions for signed-in users.
+export const GOOGLE_SESSION_HINT_KEY = 'tm_has_google_session';
 
 // Optional Vercel VITE_FIREBASE_* overrides with safe fallback to firebase-applet-config.json
 const env = import.meta.env as Record<string, string | undefined>;
@@ -44,6 +50,8 @@ export const FIREBASE_AUTHORIZED_DOMAINS_URL = `https://console.firebase.google.
 
 const app = getApps().length > 0 ? getApp() : initializeApp(resolvedFirebaseConfig);
 const auth = getAuth(app);
+// Explicitly keep Google auth session across page refreshes & PWA relaunches (IndexedDB).
+void setPersistence(auth, browserLocalPersistence).catch(() => {});
 
 const provider = new GoogleAuthProvider();
 for (const scope of GOOGLE_SIGN_IN_SCOPES) {
@@ -118,6 +126,77 @@ export function hasPendingGoogleRedirect(): boolean {
   }
 }
 
+export function hasGoogleSessionHint(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(GOOGLE_SESSION_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setGoogleSessionHint(active: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (active) window.localStorage.setItem(GOOGLE_SESSION_HINT_KEY, '1');
+    else window.localStorage.removeItem(GOOGLE_SESSION_HINT_KEY);
+  } catch {
+    // ignore storage errors in private/restricted WebViews
+  }
+}
+
+/**
+ * Waits for Firebase Auth to finish hydrating its persisted IndexedDB session
+ * on page reload and returns a fresh verified ID token without storing tokens in Web Storage.
+ */
+export async function waitForGoogleSessionIdToken(
+  timeoutMs = 7000
+): Promise<{ idToken: string; email: string | null } | null> {
+  if (auth.currentUser) {
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      if (idToken) return { idToken, email: auth.currentUser.email };
+    } catch {
+      return null;
+    }
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let unsubscribe = () => {};
+    const finish = (val: { idToken: string; email: string | null } | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      unsubscribe();
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => finish(null), timeoutMs);
+    unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        finish(null);
+        return;
+      }
+      try {
+        const idToken = await user.getIdToken();
+        if (idToken) finish({ idToken, email: user.email });
+        else finish(null);
+      } catch {
+        finish(null);
+      }
+    });
+  });
+}
+
+export async function getFreshGoogleIdToken(): Promise<string | null> {
+  if (!auth.currentUser) return null;
+  try {
+    return (await auth.currentUser.getIdToken()) || null;
+  } catch {
+    return null;
+  }
+}
+
 function setPendingGoogleRedirect(pending: boolean): void {
   if (typeof window === 'undefined') return;
   try {
@@ -157,6 +236,7 @@ export async function signInWithGooglePopup(lang: Language = 'vi'): Promise<Goog
     }
     cachedAccessToken = accessToken || null;
     setPendingGoogleRedirect(false);
+    setGoogleSessionHint(true);
     return {
       firebaseUser: result.user,
       accessToken,
@@ -203,6 +283,7 @@ export async function consumeGoogleRedirectResult(): Promise<GoogleSignInResult 
     const idToken = await result.user.getIdToken();
     if (!idToken) return null;
     cachedAccessToken = accessToken || null;
+    setGoogleSessionHint(true);
     return {
       firebaseUser: result.user,
       accessToken,
@@ -220,6 +301,7 @@ export function getGoogleAccessToken(): string | null {
 export async function signOutGoogle(): Promise<void> {
   cachedAccessToken = null;
   setPendingGoogleRedirect(false);
+  setGoogleSessionHint(false);
   try {
     await signOut(auth);
   } catch {

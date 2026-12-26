@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import type {
   AppConfigStatus,
   BehaviorProfile,
@@ -27,17 +27,65 @@ const SupportModal = lazy(() =>
 const LegalModal = lazy(() =>
   import('./components/ui/LegalModal').then((m) => ({ default: m.LegalModal }))
 );
+const LogoutConfirmModal = lazy(() =>
+  import('./components/ui/LogoutConfirmModal').then((m) => ({ default: m.LogoutConfirmModal }))
+);
 
-function ScreenFallback({ lang }: { lang: Language }) {
+const LAST_SCREEN_KEY = 'tm_last_screen';
+const WORKSPACE_SCREENS = new Set<ScreenId>([
+  'dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis',
+  'tu-vi', 'bat-tu', 'kinh-dich', 'numerology', 'astrology',
+  'psychology', 'career-wealth', 'relationships', 'council',
+  'timing-radar', 'forecast', 'ledger', 'calibration', 'report', 'settings', 'admin',
+]);
+
+function readSavedScreen(): ScreenId | null {
+  try {
+    const raw = window.sessionStorage.getItem(LAST_SCREEN_KEY) as ScreenId | null;
+    return raw && WORKSPACE_SCREENS.has(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedScreen(screenId: ScreenId | null): void {
+  try {
+    if (screenId && WORKSPACE_SCREENS.has(screenId)) {
+      window.sessionStorage.setItem(LAST_SCREEN_KEY, screenId);
+    } else {
+      window.sessionStorage.removeItem(LAST_SCREEN_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readGoogleHintSafe(): boolean {
+  try {
+    return window.localStorage.getItem('tm_has_google_session') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function readRedirectPendingSafe(): boolean {
+  try {
+    return window.sessionStorage.getItem('tm_google_redirect_pending') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function ScreenFallback({ lang, message }: { lang: Language; message?: string }) {
   return (
     <div
       className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#060913] text-[#F5F2EA]"
       role="status"
-      aria-label={lang === 'vi' ? 'Đang mở giao diện' : 'Loading view'}
+      aria-label={message || (lang === 'vi' ? 'Đang mở giao diện' : 'Loading view')}
     >
       <div className="h-10 w-10 animate-spin rounded-full border-2 border-[#D4AF37]/20 border-t-[#E5C76B]" />
       <p className="text-xs tracking-wide text-slate-400">
-        {lang === 'vi' ? 'Đang mở không gian Thiên Mệnh AI…' : 'Opening Thiên Mệnh AI…'}
+        {message || (lang === 'vi' ? 'Đang mở không gian Thiên Mệnh AI…' : 'Opening Thiên Mệnh AI…')}
       </p>
     </div>
   );
@@ -51,6 +99,17 @@ export default function App() {
   const [guestMode, setGuestMode] = useState(false);
   const [configStatus, setConfigStatus] = useState<AppConfigStatus | null>(null);
   const [supportOpen, setSupportOpen] = useState(false);
+  const [authNotice, setAuthNotice] = useState<{
+    message: string;
+    tone: 'error' | 'success';
+    retryRestore?: boolean;
+  } | null>(null);
+  const [restoringAuth, setRestoringAuth] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return readRedirectPendingSafe() || readGoogleHintSafe();
+  });
+  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [legalModal, setLegalModal] = useState<{ open: boolean; tab: LegalTab }>({
     open: false,
     tab: 'terms',
@@ -62,6 +121,135 @@ export default function App() {
   const [behavior, setBehavior] = useState<BehaviorProfile | null>(null);
   const [predictions, setPredictions] = useState<PredictionRecord[]>([]);
   const [councilSessions, setCouncilSessions] = useState<CouncilSession[]>([]);
+
+  const handleAuthenticated = useCallback(
+    async (authedUser: UserAccount, bearer: string, targetScreenOverride?: ScreenId) => {
+      setUser(authedUser);
+      setToken(bearer);
+      setGuestMode(false);
+      setAuthNotice(null);
+      try {
+        const res = await fetch('/api/workspace', {
+          headers: { Authorization: `Bearer ${bearer}` },
+        });
+        if (res.ok) {
+          const ws = await res.json();
+          setBirth(ws.birthProfile ?? null);
+          setBigFive(ws.bigFive ?? null);
+          setBehavior(ws.behavior ?? null);
+          setPredictions(Array.isArray(ws.predictions) ? ws.predictions : []);
+          setCouncilSessions(Array.isArray(ws.councilSessions) ? ws.councilSessions : []);
+        } else {
+          setBirth(null);
+          setBigFive(null);
+          setBehavior(null);
+          setPredictions([]);
+          setCouncilSessions([]);
+        }
+      } catch {
+        setBirth(null);
+        setBigFive(null);
+        setBehavior(null);
+        setPredictions([]);
+        setCouncilSessions([]);
+      }
+      const nextScreen = targetScreenOverride ?? 'dashboard';
+      const safeNext: ScreenId =
+        nextScreen === 'admin' &&
+        !(authedUser.role === 'admin' && authedUser.email.toLowerCase() === 'prof.toan@gmail.com')
+          ? 'dashboard'
+          : nextScreen;
+      setScreen(safeNext);
+      writeSavedScreen(safeNext);
+    },
+    []
+  );
+
+  // Silently restore persisted Gmail session on reload (zero tokens saved in Web Storage)
+  const restoreGoogleSession = useCallback(
+    async (preferredScreen?: ScreenId | null) => {
+      setRestoringAuth(true);
+      try {
+        const mod = await import('./lib/auth/googleAuth');
+        let idToken: string | null = null;
+
+        if (mod.hasPendingGoogleRedirect()) {
+          const redirectRes = await mod.consumeGoogleRedirectResult();
+          idToken = redirectRes?.idToken ?? null;
+        }
+
+        if (!idToken && mod.hasGoogleSessionHint()) {
+          const persisted = await mod.waitForGoogleSessionIdToken(7000);
+          idToken = persisted?.idToken ?? null;
+        }
+
+        if (!idToken) {
+          // Firebase confirmed no persisted Google session remains
+          mod.setGoogleSessionHint(false);
+          return;
+        }
+
+        const verify = await fetch('/api/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        });
+
+        if (verify.status === 401 || verify.status === 403) {
+          const errData = await verify.json().catch(() => null);
+          await mod.signOutGoogle();
+          setAuthNotice({
+            tone: 'error',
+            message:
+              errData?.message ||
+              'Phiên Google không còn hợp lệ. Vui lòng đăng nhập lại bằng Gmail.',
+          });
+          return;
+        }
+
+        if (!verify.ok) {
+          setAuthNotice({
+            tone: 'error',
+            retryRestore: true,
+            message:
+              'Máy chủ tạm thời chưa phản hồi để khôi phục phiên Gmail. Tài khoản của bạn vẫn được giữ nguyên.',
+          });
+          return;
+        }
+
+        const data = await verify.json();
+        if (data?.user && data?.token) {
+          const restoreTarget = preferredScreen ?? readSavedScreen() ?? 'dashboard';
+          await handleAuthenticated(data.user, data.token, restoreTarget);
+        }
+      } catch {
+        // Keep session hint intact on transient offline/network error so reload retries automatically
+        setAuthNotice({
+          tone: 'error',
+          retryRestore: true,
+          message:
+            'Chưa thể kết nối mạng để khôi phục phiên Gmail. Bạn có thể thử lại khi kết nối ổn định.',
+        });
+      } finally {
+        setRestoringAuth(false);
+      }
+    },
+    [handleAuthenticated]
+  );
+
+  // Persist current workspace screen ID (non-sensitive enum only) so reload restores the exact view
+  useEffect(() => {
+    if (user && WORKSPACE_SCREENS.has(screen)) {
+      writeSavedScreen(screen);
+    }
+  }, [user, screen]);
+
+  // Auto-dismiss success notices smoothly
+  useEffect(() => {
+    if (!authNotice || authNotice.tone !== 'success') return;
+    const t = window.setTimeout(() => setAuthNotice(null), 4500);
+    return () => window.clearTimeout(t);
+  }, [authNotice]);
 
   useEffect(() => {
     fetch('/api/status')
@@ -83,28 +271,9 @@ export default function App() {
       setScreen(qsScreen);
     }
 
-    // Complete pending Google redirect sign-in cleanly (only loads Firebase if redirect was initiated)
-    try {
-      if (window.sessionStorage.getItem('tm_google_redirect_pending') === '1') {
-        import('./lib/auth/googleAuth')
-          .then(async ({ consumeGoogleRedirectResult }) => {
-            const res = await consumeGoogleRedirectResult();
-            if (!res?.idToken) return;
-            const verify = await fetch('/api/auth/google', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ idToken: res.idToken }),
-            });
-            if (!verify.ok) return;
-            const data = await verify.json();
-            if (data?.user && data?.token) {
-              handleAuthenticated(data.user, data.token);
-            }
-          })
-          .catch(() => {});
-      }
-    } catch {
-      // ignore sessionStorage access errors
+    // Complete pending redirect OR silently restore persisted Gmail session
+    if (readRedirectPendingSafe() || readGoogleHintSafe()) {
+      void restoreGoogleSession(qsScreen);
     }
 
     // Privacy-safe visit event for landing
@@ -129,7 +298,7 @@ export default function App() {
       if (idle && cancelIdle) cancelIdle(timer);
       else window.clearTimeout(timer);
     };
-  }, []);
+  }, [restoreGoogleSession]);
 
   const openLegal = (tab: LegalTab = 'terms') => {
     setLegalModal({ open: true, tab });
@@ -158,38 +327,7 @@ export default function App() {
     setBehavior(null);
     setPredictions([]);
     setCouncilSessions([]);
-  };
-
-  const handleAuthenticated = async (authedUser: UserAccount, bearer: string) => {
-    setUser(authedUser);
-    setToken(bearer);
-    setGuestMode(false);
-    try {
-      const res = await fetch('/api/workspace', {
-        headers: { Authorization: `Bearer ${bearer}` },
-      });
-      if (res.ok) {
-        const ws = await res.json();
-        setBirth(ws.birthProfile ?? null);
-        setBigFive(ws.bigFive ?? null);
-        setBehavior(ws.behavior ?? null);
-        setPredictions(Array.isArray(ws.predictions) ? ws.predictions : []);
-        setCouncilSessions(Array.isArray(ws.councilSessions) ? ws.councilSessions : []);
-      } else {
-        setBirth(null);
-        setBigFive(null);
-        setBehavior(null);
-        setPredictions([]);
-        setCouncilSessions([]);
-      }
-    } catch {
-      setBirth(null);
-      setBigFive(null);
-      setBehavior(null);
-      setPredictions([]);
-      setCouncilSessions([]);
-    }
-    setScreen('dashboard');
+    writeSavedScreen(null);
   };
 
   const safeSignOutGoogle = async () => {
@@ -197,17 +335,45 @@ export default function App() {
       const { signOutGoogle } = await import('./lib/auth/googleAuth');
       await signOutGoogle();
     } catch {
-      // ignore if firebase module wasn't loaded
+      try {
+        window.localStorage.removeItem('tm_has_google_session');
+        window.sessionStorage.removeItem('tm_google_redirect_pending');
+      } catch {
+        // ignore storage errors
+      }
     }
   };
 
-  const handleLogout = async () => {
-    if (token) {
-      fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  const requestLogout = () => {
+    setLogoutModalOpen(true);
+  };
+
+  const performLogout = async () => {
+    setLoggingOut(true);
+    const wasGoogle = user?.authProvider === 'google';
+    try {
+      if (token) {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => {});
+      }
+      await safeSignOutGoogle();
+      resetWorkspaceState();
+      setLogoutModalOpen(false);
+      setScreen('landing');
+      setAuthNotice({
+        tone: 'success',
+        message:
+          lang === 'vi'
+            ? wasGoogle
+              ? 'Đã đăng xuất khỏi tài khoản Gmail an toàn. Dữ liệu của bạn vẫn được lưu trên máy chủ.'
+              : 'Đã đăng xuất an toàn. Dữ liệu của bạn vẫn được lưu trên máy chủ.'
+            : 'Signed out safely. Your saved server data remains intact.',
+      });
+    } finally {
+      setLoggingOut(false);
     }
-    await safeSignOutGoogle();
-    resetWorkspaceState();
-    setScreen('landing');
   };
 
   const extractError = async (res: Response, fallback: string) => {
@@ -431,9 +597,64 @@ export default function App() {
           />
         </Suspense>
       )}
+      {logoutModalOpen && (
+        <Suspense fallback={null}>
+          <LogoutConfirmModal
+            open={logoutModalOpen}
+            lang={lang}
+            user={user}
+            loading={loggingOut}
+            onCancel={() => setLogoutModalOpen(false)}
+            onConfirm={performLogout}
+          />
+        </Suspense>
+      )}
+      {authNotice && (
+        <div
+          role={authNotice.tone === 'error' ? 'alert' : 'status'}
+          className={`fixed left-1/2 top-4 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-xl border px-4 py-2.5 text-xs shadow-lg backdrop-blur-sm ${
+            authNotice.tone === 'success'
+              ? 'border-emerald-400/40 bg-[#071A15]/95 text-emerald-100'
+              : 'border-rose-400/40 bg-[#1B0E16]/95 text-rose-100'
+          }`}
+        >
+          <span>{authNotice.message}</span>
+          {authNotice.retryRestore && (
+            <button
+              type="button"
+              onClick={() => {
+                setAuthNotice(null);
+                void restoreGoogleSession();
+              }}
+              className="shrink-0 font-semibold text-[#E5C76B] hover:underline cursor-pointer"
+            >
+              {lang === 'vi' ? 'Thử lại' : 'Retry'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setAuthNotice(null)}
+            className="shrink-0 font-semibold opacity-80 hover:opacity-100 hover:underline cursor-pointer"
+          >
+            {lang === 'vi' ? 'Đóng' : 'Dismiss'}
+          </button>
+        </div>
+      )}
       <OfflineBanner lang={lang} />
     </>
   );
+
+  if (restoringAuth && !user) {
+    return (
+      <>
+        <ScreenFallback
+          lang={lang}
+          message={lang === 'vi' ? 'Đang khôi phục phiên đăng nhập Gmail…' : 'Restoring your Google session…'}
+        />
+        {globalOverlays}
+      </>
+    );
+  }
 
   const inWorkspace = Boolean(user || guestMode);
 
@@ -491,7 +712,7 @@ export default function App() {
         onSessionAdded={(s) => setCouncilSessions((prev) => [s, ...prev])}
         onConsentUpdate={handleConsentUpdate}
         onDeleteAccount={handleDeleteAccount}
-        onLogout={handleLogout}
+        onLogout={requestLogout}
         onOpenAuth={openAuthScreen}
         onOpenSupport={() => setSupportOpen(true)}
         onOpenLegal={openLegal}

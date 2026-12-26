@@ -55,7 +55,8 @@ import type { ScreenId, UserAccount } from '../src/lib/types';
 const rateBuckets = new Map<string, number[]>();
 function rateLimit(maxHits: number, windowMs: number) {
   return (req: Request, res: Response, next: NextFunction) => {
-    const key = `${req.ip || 'unknown'}:${req.path}`;
+    const routePattern = req.route?.path ? String(req.route.path) : req.path;
+    const key = `${req.ip || 'unknown'}:${req.method}:${req.baseUrl}${routePattern}`;
     const now = Date.now();
     const hits = (rateBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
     if (hits.length >= maxHits) {
@@ -155,25 +156,37 @@ const googleAuthSchema = z.object({
   idToken: z.string().min(20).max(4096),
 });
 
-const birthProfileSchema = z.object({
-  label: z.string().min(1).max(80).default('Hồ sơ chính'),
-  fullName: z.string().min(1).max(120),
-  inputType: z.enum(['solar', 'lunar']),
-  year: z.number().int().min(1900).max(2100),
-  month: z.number().int().min(1).max(12),
-  day: z.number().int().min(1).max(31),
-  hour: z.number().int().min(0).max(23),
-  minute: z.number().int().min(0).max(59),
-  isLunarLeapMonth: z.boolean().optional(),
-  timeCertainty: z.enum(['exact', 'approximate', 'unknown']),
-  genderConvention: z.enum(['male', 'female']),
-  birthPlace: z.string().min(1).max(160),
-  latitude: z.number().min(-90).max(90),
-  longitude: z.number().min(-180).max(180),
-  timezoneOffsetHours: z.number().min(-12).max(14),
-  timezoneIana: z.string().min(1).max(80),
-  currentGoals: z.array(z.string().max(200)).max(10),
-});
+const birthProfileSchema = z
+  .object({
+    label: z.string().min(1).max(80).default('Hồ sơ chính'),
+    fullName: z.string().min(1).max(120),
+    inputType: z.enum(['solar', 'lunar']),
+    year: z.number().int().min(1900).max(2100),
+    month: z.number().int().min(1).max(12),
+    day: z.number().int().min(1).max(31),
+    hour: z.number().int().min(0).max(23),
+    minute: z.number().int().min(0).max(59),
+    isLunarLeapMonth: z.boolean().optional(),
+    timeCertainty: z.enum(['exact', 'approximate', 'unknown']),
+    genderConvention: z.enum(['male', 'female']),
+    birthPlace: z.string().min(1).max(160),
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+    timezoneOffsetHours: z.number().min(-12).max(14),
+    timezoneIana: z.string().min(1).max(80),
+    currentGoals: z.array(z.string().max(200)).max(10),
+  })
+  .refine(
+    (d) => {
+      if (d.inputType === 'lunar') {
+        return d.day >= 1 && d.day <= 30;
+      }
+      const isLeap = (d.year % 4 === 0 && d.year % 100 !== 0) || d.year % 400 === 0;
+      const maxDays = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][d.month - 1] ?? 31;
+      return d.day >= 1 && d.day <= maxDays;
+    },
+    { message: 'Ngày sinh không hợp lệ cho tháng/năm đã chọn.' }
+  );
 
 const bigFiveSchema = z.object({
   openness: z.number().min(0).max(100),
@@ -208,7 +221,11 @@ const predictionSchema = z.object({
   predictionProbability: z.number().min(0.01).max(0.99),
   baselineProbability: z.number().min(0.01).max(0.99).default(0.5),
   forecastHorizonDays: z.number().int().min(1).max(1825),
-  targetDueDate: z.string().min(8).max(32),
+  targetDueDate: z
+    .string()
+    .min(8)
+    .max(32)
+    .refine((v) => !Number.isNaN(Date.parse(v)), { message: 'Ngày đáo hạn dự báo không hợp lệ.' }),
   evidenceSnapshot: z.string().min(3).max(800),
   assumptions: z.array(z.string().max(240)).max(10),
   uncertaintyFactors: z.array(z.string().max(240)).max(10),
@@ -233,11 +250,10 @@ const verifyOutcomeSchema = z.object({
 });
 
 const councilSchema = z.object({
-  question: z.string().min(8).max(800),
-  domain: z.string().min(2).max(120),
+  question: z.string().trim().min(8).max(800),
+  domain: z.string().trim().min(2).max(120),
   language: z.enum(['vi', 'en']).default('vi'),
   enginePreference: z.enum(['auto', 'local']).default('auto'),
-  contextSnapshot: z.record(z.string(), z.unknown()).default({}),
 });
 
 const consentSchema = z.object({
@@ -322,6 +338,7 @@ const adminBroadcastSchema = z.object({
 export function createApiApp() {
   const app = express();
 
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '512kb' }));
 
@@ -329,6 +346,7 @@ export function createApiApp() {
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     next();
   });
 
@@ -471,14 +489,22 @@ export function createApiApp() {
     }
 
     try {
-      const verifyRes = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fb.apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idToken: parsed.data.idToken }),
-        }
-      );
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10_000);
+      let verifyRes: globalThis.Response;
+      try {
+        verifyRes = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fb.apiKey)}`,
+          {
+            method: 'POST',
+            signal: controller.signal,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idToken: parsed.data.idToken }),
+          }
+        );
+      } finally {
+        clearTimeout(timer);
+      }
 
       if (!verifyRes.ok) {
         res.status(401).json({
@@ -681,7 +707,7 @@ export function createApiApp() {
         question: parsed.data.question,
         domain: parsed.data.domain,
         language: parsed.data.language,
-        contextSnapshot: parsed.data.contextSnapshot,
+        contextSnapshot: {},
         enginePreference: parsed.data.enginePreference,
         hasExternalAiConsent,
         workspace,
@@ -787,6 +813,8 @@ export function createApiApp() {
       pushDelivered,
       notifications,
       unreadCount: notifications.filter((n) => !n.readAt).length,
+      preferences: prefs,
+      pushSubscribed: subs.length > 0,
     });
   });
 
@@ -1014,6 +1042,22 @@ export function createApiApp() {
       pushTargets: pushTargets.length,
       pushDelivered,
     });
+  });
+
+  // Safe JSON error handler (avoids exposing HTML stack traces on malformed bodies)
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'INVALID_JSON', message: 'Dữ liệu gửi lên không đúng định dạng JSON.' });
+      return;
+    }
+    if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.too.large') {
+      res.status(413).json({ error: 'PAYLOAD_TOO_LARGE', message: 'Dung lượng dữ liệu gửi lên vượt quá giới hạn.' });
+      return;
+    }
+    console.error('Unhandled API error:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: 'Đã xảy ra lỗi máy chủ.' });
+    }
   });
 
   return app;

@@ -90,6 +90,7 @@ test('isSafeAiBaseUrl blocks SSRF targets and accepts standard HTTPS LLM endpoin
   assert.equal(isSafeAiBaseUrl('https://api.deepseek.com/v1'), true);
   assert.equal(isSafeAiBaseUrl('https://openrouter.ai/api/v1'), true);
   assert.equal(isSafeAiBaseUrl('https://api.groq.com/openai/v1'), true);
+  assert.equal(isSafeAiBaseUrl('https://api.openai.com/v1/chat/completions'), true);
 
   assert.equal(isSafeAiBaseUrl('http://api.openai.com/v1'), false);
   assert.equal(isSafeAiBaseUrl('https://localhost:8080/v1'), false);
@@ -98,4 +99,12 @@ test('isSafeAiBaseUrl blocks SSRF targets and accepts standard HTTPS LLM endpoin
   assert.equal(isSafeAiBaseUrl('https://10.0.0.1/v1'), false);
   assert.equal(isSafeAiBaseUrl('https://192.168.1.5/v1'), false);
   assert.equal(isSafeAiBaseUrl('https://172.16.0.1/v1'), false);
+  assert.equal(isSafeAiBaseUrl('https://user:pass@api.openai.com/v1'), false);
+  assert.equal(isSafeAiBaseUrl('https://[::1]/v1'), false);
+  assert.equal(isSafeAiBaseUrl('https://[fd00::1]/v1'), false);
+  assert.equal(isSafeAiBaseUrl('https://[fe80::1]/v1'), false);
+  assert.equal(isSafeAiBaseUrl('https://[::ffff:127.0.0.1]/v1'), false);
+  assert.equal(isSafeAiBaseUrl('https://2130706433/v1'), false);
+  assert.equal(isSafeAiBaseUrl('https://0x7f000001/v1'), false);
+  assert.equal(isSafeAiBaseUrl('https://metadata.google.internal/v1'), false);
 });

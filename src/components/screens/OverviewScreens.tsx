@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, ChevronDown, ChevronUp, Save } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp, LogOut, Save } from 'lucide-react';
 import type {
   BehaviorProfile,
   BigFiveScores,
@@ -323,6 +323,7 @@ export function ProfileScreen({
   bigFive,
   behavior,
   onNavigate,
+  onLogout,
 }: {
   lang: Language;
   user: UserAccount | null;
@@ -330,6 +331,7 @@ export function ProfileScreen({
   bigFive: BigFiveScores | null;
   behavior: BehaviorProfile | null;
   onNavigate: (s: ScreenId) => void;
+  onLogout: () => void;
 }) {
   const isVi = lang === 'vi';
   return (
@@ -372,6 +374,22 @@ export function ProfileScreen({
                   </dd>
                 </div>
               </dl>
+              <div className="border-t border-[#F5F2EA]/10 pt-3">
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-rose-400/35 bg-rose-500/10 px-4 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {isVi
+                      ? user.authProvider === 'google'
+                        ? 'Đăng xuất Gmail'
+                        : 'Đăng xuất'
+                      : 'Sign out'}
+                  </span>
+                </button>
+              </div>
             </>
           ) : (
             <div className="space-y-3">

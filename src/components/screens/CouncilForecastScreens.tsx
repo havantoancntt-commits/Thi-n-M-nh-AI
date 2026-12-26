@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Heart, Lock, Printer, Scale, Send, ShieldAlert, Trash2 } from 'lucide-react';
+import { Download, Heart, Lock, LogOut, Printer, Scale, Send, ShieldAlert, Trash2 } from 'lucide-react';
 import type {
   AppConfigStatus,
   BehaviorProfile,
@@ -15,7 +15,7 @@ import type {
   UserConsent,
 } from '../../lib/types';
 import { CATEGORY_LABELS_VI, evaluatePredictions, stratifyMetrics } from '../../lib/forecast/metrics';
-import { formatDateShort, formatNum, formatPct, TEXT } from '../../lib/i18n';
+import { formatDateShort, formatNum, formatPct } from '../../lib/i18n';
 import { CalibrationChartSVG } from '../charts/CosmicCharts';
 import { EpistemicText, PWAInstallButton, Panel, SectionHeader } from '../ui/Primitives';
 import { SupportPanel } from '../ui/SupportDonate';
@@ -63,6 +63,12 @@ export function CouncilScreen({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [active, setActive] = useState<CouncilSession | null>(sessions[0] ?? null);
+
+  React.useEffect(() => {
+    if (!active && sessions.length > 0) {
+      setActive(sessions[0]);
+    }
+  }, [active, sessions]);
 
   const hasConsent = Boolean(user?.consent?.aiCouncilProcessing);
   const externalProviderReady = Boolean(
@@ -129,16 +135,6 @@ export function CouncilScreen({
           domain,
           language: lang,
           enginePreference,
-          contextSnapshot: {
-            birthDate: birth ? `${birth.day}/${birth.month}/${birth.year} ${birth.hour}:${birth.minute} (${birth.inputType})` : 'INSUFFICIENT_DATA',
-            timeCertainty: birth?.timeCertainty ?? 'unknown',
-            goals: birth?.currentGoals ?? [],
-            batTuDayMaster: batTu ? `${batTu.dayMaster.stemName} (${batTu.dayMaster.element})` : 'INSUFFICIENT_DATA',
-            tuViMenh: tuVi ? `${tuVi.menhBranchName} / ${tuVi.cucName}` : 'INSUFFICIENT_DATA',
-            astrology: natal ? `Sun ${natal.sunSign.nameEn}, Moon ${natal.moonSign.nameEn}, ASC ${natal.ascendant.sign.nameEn}` : 'INSUFFICIENT_DATA',
-            bigFive: bigFive ?? 'INSUFFICIENT_DATA',
-            behavior: behavior ?? 'INSUFFICIENT_DATA',
-          },
         }),
       });
       const data = await res.json();
@@ -1074,8 +1070,13 @@ export function SettingsScreen({
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
                   {isVi ? 'Xuất dữ liệu JSON' : 'Export JSON'}
                 </button>
-                <button type="button" onClick={onLogout} className="min-h-[42px] rounded-xl border border-[#F5F2EA]/15 px-4 text-xs text-slate-300 cursor-pointer">
-                  {isVi ? 'Đăng xuất' : 'Log out'}
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#F5F2EA]/15 px-4 text-xs font-medium text-slate-200 transition hover:border-rose-400/40 hover:bg-rose-500/10 hover:text-rose-200 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isVi ? (user.authProvider === 'google' ? 'Đăng xuất Gmail' : 'Đăng xuất') : 'Sign out'}</span>
                 </button>
                 <button
                   type="button"

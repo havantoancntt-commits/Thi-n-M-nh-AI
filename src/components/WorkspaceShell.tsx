@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   Award,
   Bell,
@@ -15,6 +15,7 @@ import {
   HeartHandshake,
   LayoutDashboard,
   LogIn,
+  LogOut,
   Menu,
   Network,
   Orbit,
@@ -68,37 +69,45 @@ import {
   ProfileScreen,
   SynthesisScreen,
 } from './screens/OverviewScreens';
-import {
-  BatTuScreen,
-  KinhDichScreen,
-  NumerologyScreen,
-  TuViScreen,
-} from './screens/EasternScreens';
-import {
-  AstrologyScreen,
-  CareerWealthScreen,
-  PsychologyScreen,
-  RelationshipsScreen,
-} from './screens/WesternHumanScreens';
-import {
-  CouncilScreen,
-  ForecastScreen,
-  LedgerScreen,
-  MasterReportScreen,
-  SettingsScreen,
-} from './screens/CouncilForecastScreens';
 
-import {
-  CalibrationPassportScreen,
-  TimingRadarScreen,
-} from './screens/ExclusiveScreens';
-import { AdminConsoleScreen } from './screens/AdminConsoleScreen';
 import { NotificationCenterDrawer } from './ui/NotificationCenter';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   buildPersonalizedNotifications,
 } from '../lib/notifications/smartEngine';
 import { trackVisitEvent } from '../lib/notifications/pushClient';
+
+const TuViScreen = lazy(() => import('./screens/EasternScreens').then((m) => ({ default: m.TuViScreen })));
+const BatTuScreen = lazy(() => import('./screens/EasternScreens').then((m) => ({ default: m.BatTuScreen })));
+const KinhDichScreen = lazy(() => import('./screens/EasternScreens').then((m) => ({ default: m.KinhDichScreen })));
+const NumerologyScreen = lazy(() => import('./screens/EasternScreens').then((m) => ({ default: m.NumerologyScreen })));
+const AstrologyScreen = lazy(() => import('./screens/WesternHumanScreens').then((m) => ({ default: m.AstrologyScreen })));
+const PsychologyScreen = lazy(() => import('./screens/WesternHumanScreens').then((m) => ({ default: m.PsychologyScreen })));
+const CareerWealthScreen = lazy(() => import('./screens/WesternHumanScreens').then((m) => ({ default: m.CareerWealthScreen })));
+const RelationshipsScreen = lazy(() => import('./screens/WesternHumanScreens').then((m) => ({ default: m.RelationshipsScreen })));
+const CouncilScreen = lazy(() => import('./screens/CouncilForecastScreens').then((m) => ({ default: m.CouncilScreen })));
+const ForecastScreen = lazy(() => import('./screens/CouncilForecastScreens').then((m) => ({ default: m.ForecastScreen })));
+const LedgerScreen = lazy(() => import('./screens/CouncilForecastScreens').then((m) => ({ default: m.LedgerScreen })));
+const MasterReportScreen = lazy(() => import('./screens/CouncilForecastScreens').then((m) => ({ default: m.MasterReportScreen })));
+const SettingsScreen = lazy(() => import('./screens/CouncilForecastScreens').then((m) => ({ default: m.SettingsScreen })));
+const TimingRadarScreen = lazy(() => import('./screens/ExclusiveScreens').then((m) => ({ default: m.TimingRadarScreen })));
+const CalibrationPassportScreen = lazy(() => import('./screens/ExclusiveScreens').then((m) => ({ default: m.CalibrationPassportScreen })));
+const AdminConsoleScreen = lazy(() => import('./screens/AdminConsoleScreen').then((m) => ({ default: m.AdminConsoleScreen })));
+
+const ALLOWED_SW_SCREENS = new Set<ScreenId>([
+  'dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis',
+  'tu-vi', 'bat-tu', 'kinh-dich', 'numerology', 'astrology',
+  'psychology', 'career-wealth', 'relationships', 'council',
+  'timing-radar', 'forecast', 'ledger', 'calibration', 'report', 'settings', 'admin',
+]);
+
+function ModuleFallback() {
+  return (
+    <div className="flex min-h-[260px] items-center justify-center" role="status" aria-label="Đang tải chuyên mục">
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4AF37]/20 border-t-[#E5C76B]" />
+    </div>
+  );
+}
 
 const SIDEBAR_GROUPS: { titleVi: string; titleEn: string; items: ScreenId[] }[] = [
   { titleVi: 'Trung tâm', titleEn: 'Core', items: ['dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis'] },
@@ -195,7 +204,7 @@ export default function WorkspaceShell({
   onSessionAdded: (s: CouncilSession) => void;
   onConsentUpdate: (consent: Omit<UserConsent, 'updatedAt'>) => Promise<void>;
   onDeleteAccount: () => Promise<void>;
-  onLogout: () => Promise<void>;
+  onLogout: () => void;
   onOpenAuth: () => void;
   onOpenSupport: () => void;
   onOpenLegal: (tab?: LegalTab) => void;
@@ -224,11 +233,15 @@ export default function WorkspaceShell({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Listen for Service Worker push notification click navigation messages
+  // Listen for Service Worker push notification click navigation messages (allowlist validated)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     const onSwMsg = (e: MessageEvent) => {
-      if (e.data?.type === 'TM_NAVIGATE_SCREEN' && typeof e.data.screen === 'string') {
+      if (
+        e.data?.type === 'TM_NAVIGATE_SCREEN' &&
+        typeof e.data.screen === 'string' &&
+        ALLOWED_SW_SCREENS.has(e.data.screen as ScreenId)
+      ) {
         setScreen(e.data.screen as ScreenId);
       }
     };
@@ -269,19 +282,16 @@ export default function WorkspaceShell({
     setSyncingNotifs(true);
     try {
       if (token && user) {
-        await fetch('/api/notifications/sync', {
+        const res = await fetch('/api/notifications/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ localHour: new Date().getHours() }),
-        }).catch(() => {});
-        const res = await fetch('/api/notifications', {
-          headers: { Authorization: `Bearer ${token}` },
         });
         if (res.ok) {
           const data = await res.json();
           setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
           if (data.preferences) setNotifPrefs(data.preferences);
-          setPushSubscribed(Boolean(data.pushSubscribed));
+          if (typeof data.pushSubscribed === 'boolean') setPushSubscribed(data.pushSubscribed);
         }
       } else {
         const localItems = buildPersonalizedNotifications({
@@ -395,6 +405,7 @@ export default function WorkspaceShell({
             bigFive={bigFive}
             behavior={behavior}
             onNavigate={navigate}
+            onLogout={onLogout}
           />
         );
       case 'birth-input':
@@ -631,19 +642,29 @@ export default function WorkspaceShell({
 
         <div className="space-y-2.5 border-t border-[#D4AF37]/15 p-4 text-[11px] text-slate-400">
           {user ? (
-            <button
-              type="button"
-              onClick={() => navigate('profile')}
-              className="flex w-full items-center gap-2.5 text-left transition hover:opacity-90 cursor-pointer"
-            >
-              <UserAvatar user={user} size="sm" />
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium text-[#F5F2EA]">{user.fullName}</div>
-                <div className="truncate text-[10px] text-slate-400">
-                  {user.authProvider === 'google' ? 'Google Verified' : user.email}
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={() => navigate('profile')}
+                className="flex w-full items-center gap-2.5 text-left transition hover:opacity-90 cursor-pointer"
+              >
+                <UserAvatar user={user} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium text-[#F5F2EA]">{user.fullName}</div>
+                  <div className="truncate text-[10px] text-slate-400">
+                    {user.authProvider === 'google' ? 'Google Verified' : user.email}
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="flex min-h-[34px] w-full items-center gap-2 rounded-lg border border-[#F5F2EA]/10 px-2.5 text-left text-[11px] font-medium text-slate-300 transition hover:border-rose-400/40 hover:bg-rose-500/10 hover:text-rose-200 cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{lang === 'vi' ? 'Đăng xuất' : 'Sign out'}</span>
+              </button>
+            </div>
           ) : (
             <button
               type="button"
@@ -740,7 +761,9 @@ export default function WorkspaceShell({
             className="animate-horizon-sweep pointer-events-none mx-auto mb-3 h-px max-w-xl bg-gradient-to-r from-transparent via-[#E5C76B]/65 to-transparent"
           />
           <div key={screen} className="animate-screen-in">
-            {renderMain()}
+            <Suspense fallback={<ModuleFallback />}>
+              {renderMain()}
+            </Suspense>
           </div>
         </main>
       </div>
@@ -867,6 +890,19 @@ export default function WorkspaceShell({
                   <span>{lang === 'vi' ? 'Ngôn ngữ' : 'Language'}</span>
                   <span className="font-semibold text-[#E5C76B]">{lang === 'vi' ? 'Tiếng Việt' : 'English'}</span>
                 </button>
+                {user && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      onLogout();
+                    }}
+                    className="flex min-h-[42px] w-full items-center gap-2 rounded-xl border border-rose-400/25 bg-rose-500/10 px-3 text-left text-xs font-medium text-rose-200 transition hover:bg-rose-500/20 cursor-pointer"
+                  >
+                    <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{lang === 'vi' ? `Đăng xuất (${user.email})` : 'Sign out'}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

@@ -389,8 +389,8 @@ export function LandingScreen({
                 </h3>
                 <p className="text-sm leading-[1.7] text-slate-300">
                   {isVi
-                    ? 'Phân tích độc lập, đối chiếu mâu thuẫn, phát hiện thiên kiến xác nhận (Critical Thinking Agent) và tách biệt nguồn dữ liệu. Gọi Gemini API an toàn phía máy chủ.'
-                    : 'Independent domain specialists debate assumptions, detect confirmation bias, and separate evidence from symbolism via server-side Gemini API calls.'}
+                    ? 'Phân tích độc lập, đối chiếu mâu thuẫn, phát hiện thiên kiến xác nhận (Critical Thinking Agent) và tách biệt nguồn dữ liệu. Chạy ngay với ODF Expert Engine nội bộ (0 API Key) hoặc AI Gateway đa nhà cung cấp.'
+                    : 'Independent domain specialists debate assumptions, detect confirmation bias, and separate evidence from symbolism. Runs instantly via zero-key ODF Expert Engine or optional multi-provider AI Gateway.'}
                 </p>
               </div>
               </Reveal>
