@@ -22,6 +22,8 @@ import { EpistemicText, Panel, SectionHeader } from '../ui/Primitives';
 import { UserAvatar } from '../ui/GoogleBrand';
 import { AnimatedNumber } from '../ui/SmartEffects';
 import { MeridianHeaderLine, SacredMandala } from '../ui/SacredEffects';
+import { DailyPulseWidget } from '../ui/DailyPulseWidget';
+import type { ShareCardVariant } from '../../lib/share/destinyCard';
 
 const CITY_PRESETS = [
   { label: 'TP. Hồ Chí Minh, Việt Nam', lat: 10.7769, lon: 106.7009, tz: 7, iana: 'Asia/Ho_Chi_Minh' },
@@ -44,6 +46,7 @@ export function DashboardScreen({
   predictions,
   bigFive,
   onNavigate,
+  onOpenShareCard,
 }: {
   lang: Language;
   user: UserAccount | null;
@@ -55,6 +58,7 @@ export function DashboardScreen({
   predictions: PredictionRecord[];
   bigFive: BigFiveScores | null;
   onNavigate: (s: ScreenId) => void;
+  onOpenShareCard: (variant: ShareCardVariant) => void;
 }) {
   const isVi = lang === 'vi';
   const stats = evaluatePredictions(predictions);
@@ -113,6 +117,16 @@ export function DashboardScreen({
           <MeridianHeaderLine lang={lang} className="mt-3" />
         </div>
       </div>
+
+      {/* Daily Cosmic Pulse & Habit Streak Centerpiece */}
+      <DailyPulseWidget
+        lang={lang}
+        birth={birth}
+        batTu={batTu}
+        natal={natal}
+        onOpenShareCard={onOpenShareCard}
+        onNavigate={onNavigate}
+      />
 
       {/* Core Metric Strip — Clean single-level cards with tabular numbers */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -291,11 +305,11 @@ export function DashboardScreen({
       {/* Quick Module Launchers */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {[
+          { id: 'relationships' as ScreenId, title: isVi ? 'Tương hợp Đôi (Synastry)' : 'Dual-Chart Synastry', sub: isVi ? 'Tình duyên · Đồng sáng lập · Đội' : 'Partner · Co-founder · Team' },
           { id: 'timing-radar' as ScreenId, title: isVi ? 'Nhịp 12 tháng · Xuất .ics' : '12-Month Timing Radar', sub: isVi ? 'Bát Tự · Transits · Thần số' : 'Eastern · Western · Numerology' },
           { id: 'calibration' as ScreenId, title: isVi ? 'Hộ chiếu Hiệu chuẩn' : 'Calibration Passport', sub: isVi ? 'Brier · Bias · Reliability Curve' : 'Empirical calibration score' },
           { id: 'synthesis' as ScreenId, title: isVi ? '12 Chuyên mục cuộc đời' : '12 Life Categories', sub: isVi ? 'Tổng hợp 5 lớp ODF' : 'ODF 5-layer synthesis' },
           { id: 'tu-vi' as ScreenId, title: isVi ? 'Lá số Tử Vi 12 cung' : 'Tu Vi 12 Palaces', sub: isVi ? 'Nam Phái · 14 chính tinh' : '14 primary stars' },
-          { id: 'kinh-dich' as ScreenId, title: isVi ? 'Gieo quẻ Kinh Dịch' : 'I Ching 64 Hexagrams', sub: isVi ? 'Quẻ chủ, quẻ biến, hào động' : 'Primary & transformed' },
           { id: 'ledger' as ScreenId, title: isVi ? 'Sổ cái kiểm chứng' : 'Verification Ledger', sub: isVi ? `BSS: ${formatPct(stats.brierSkillScore)}` : `BSS: ${formatPct(stats.brierSkillScore)}` },
         ].map((item) => (
           <button

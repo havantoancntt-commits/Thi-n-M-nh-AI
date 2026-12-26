@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, Command, CornerDownLeft, Globe, Search, Sparkles, X } from 'lucide-react';
+import { ArrowUp, Command, CornerDownLeft, Globe, Search, X } from 'lucide-react';
+import { AstrolabeCrestIcon } from './BrandMarks';
 import { NAV_LABELS } from '../../lib/i18n';
 import type { Language, ScreenId } from '../../lib/types';
 
@@ -514,7 +515,7 @@ export function CommandPalette({
         onNavigate(m.id);
         onClose();
       },
-      icon: <Sparkles className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />,
+      icon: <AstrolabeCrestIcon className="h-3.5 w-3.5 text-[#D4AF37]" />,
     }));
 
     if (

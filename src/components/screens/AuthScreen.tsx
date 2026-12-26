@@ -10,9 +10,9 @@ import {
   Lock,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   UserCheck,
 } from 'lucide-react';
+import { CouncilConclaveIcon } from '../ui/BrandMarks';
 import type { Language, UserAccount } from '../../lib/types';
 import {
   detectInAppBrowser,
@@ -254,7 +254,7 @@ export function AuthScreen({
                     : 'Supports both pop-up and full-screen redirect on PWA, Chrome & Safari.',
                 },
                 {
-                  icon: <Sparkles className="h-4 w-4 text-[#E5C76B]" aria-hidden="true" />,
+                  icon: <CouncilConclaveIcon className="h-4 w-4 text-[#E5C76B]" />,
                   title: isVi ? 'Mở khóa Hội đồng 7 AI Agent' : 'Unlock Live 7-Agent AI Council',
                   desc: isVi
                     ? 'Chạy phân tích chuyên sâu và lưu lịch sử kiểm chứng có sự đồng ý của bạn.'

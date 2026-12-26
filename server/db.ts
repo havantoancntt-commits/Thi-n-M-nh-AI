@@ -850,11 +850,12 @@ export function saveUserNotificationPrefs(
 ): NotificationPreferences {
   const state = loadState();
   const saved: NotificationPreferences = {
+    ...DEFAULT_NOTIFICATION_PREFERENCES,
     ...prefs,
     quietStartHour: Math.max(0, Math.min(23, Math.floor(prefs.quietStartHour))),
     quietEndHour: Math.max(0, Math.min(23, Math.floor(prefs.quietEndHour))),
     preferredHour: Math.max(0, Math.min(23, Math.floor(prefs.preferredHour))),
-    maxDailyAlerts: Math.max(1, Math.min(5, Math.floor(prefs.maxDailyAlerts))),
+    maxDailyAlerts: Math.max(1, Math.min(8, Math.floor(prefs.maxDailyAlerts))),
     updatedAt: new Date().toISOString(),
   };
   state.notificationPrefs[userId] = saved;
@@ -869,7 +870,10 @@ export function getUserNotifications(userId: string): NotificationItem[] {
     .slice(0, 60);
 }
 
-export function syncUserSmartNotifications(userId: string): {
+export function syncUserSmartNotifications(
+  userId: string,
+  options?: { localHour?: number; checkedInToday?: boolean; currentStreak?: number }
+): {
   created: NotificationItem[];
   notifications: NotificationItem[];
 } {
@@ -879,18 +883,25 @@ export function syncUserSmartNotifications(userId: string): {
   const natal = birth ? calculateNatalChart(birth) : null;
   const predictions = state.predictions.filter((p) => p.userId === userId);
   const hasBigFive = Boolean(state.bigFive[userId]);
-  const preferences = state.notificationPrefs[userId] ?? DEFAULT_NOTIFICATION_PREFERENCES;
+  const preferences: NotificationPreferences = {
+    ...DEFAULT_NOTIFICATION_PREFERENCES,
+    ...(state.notificationPrefs[userId] ?? {}),
+  };
   const existingDedupeKeys = new Set(
     state.notifications.filter((n) => n.userId === userId).map((n) => n.dedupeKey)
   );
 
   const candidates = buildPersonalizedNotifications({
     userId,
+    localHour: options?.localHour,
     birth,
     batTu,
     natal,
     predictions,
     hasBigFive,
+    includeDailyBriefing: true,
+    checkedInToday: options?.checkedInToday,
+    currentStreak: options?.currentStreak,
     preferences,
     existingDedupeKeys,
   });

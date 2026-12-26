@@ -1,18 +1,60 @@
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
+import { initGlobalInstallPromptCapture } from './hooks/usePWAInstall';
+import {
+  DEFAULT_UPDATE_CHECK_INTERVAL_MS,
+  VISIBILITY_UPDATE_CHECK_INTERVAL_MS,
+  isUpdateCheckDue,
+} from './lib/pwa/pwaCore';
+import {
+  attachSWHandlers,
+  notifyNeedRefresh,
+  notifyOfflineReady,
+} from './lib/pwa/swBridge';
 import './index.css';
 
+// Capture native beforeinstallprompt immediately before React mounts so it is never missed
+initGlobalInstallPromptCapture();
+
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  registerSW({
+  let lastCheckedAt = Date.now();
+  const updateSW = registerSW({
     immediate: true,
+    onNeedRefresh() {
+      notifyNeedRefresh();
+    },
+    onOfflineReady() {
+      notifyOfflineReady();
+    },
     onRegisteredSW(_swUrl, registration) {
-      if (registration) {
-        // Periodically check for updated builds on Vercel so users stay on the latest release
-        window.setInterval(() => {
-          registration.update().catch(() => {});
-        }, 60 * 60 * 1000);
-      }
+      attachSWHandlers({ registration: registration ?? null, updateSW });
+      if (!registration) return;
+
+      const safeCheck = (minIntervalMs: number) => {
+        const now = Date.now();
+        if (!isUpdateCheckDue({ lastCheckedAtMs: lastCheckedAt, nowMs: now, minIntervalMs })) {
+          return;
+        }
+        lastCheckedAt = now;
+        registration.update().catch(() => {});
+      };
+
+      // Smart automatic background update checks:
+      // 1. Periodic check every 20 minutes while app stays open
+      window.setInterval(() => safeCheck(DEFAULT_UPDATE_CHECK_INTERVAL_MS), DEFAULT_UPDATE_CHECK_INTERVAL_MS);
+
+      // 2. When user unlocks phone or switches back to the app after >= 5 minutes
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          safeCheck(VISIBILITY_UPDATE_CHECK_INTERVAL_MS);
+        }
+      });
+
+      // 3. When connectivity returns after being offline
+      window.addEventListener('online', () => {
+        safeCheck(VISIBILITY_UPDATE_CHECK_INTERVAL_MS);
+      });
     },
   });
 }

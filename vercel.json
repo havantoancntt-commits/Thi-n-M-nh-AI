@@ -12,7 +12,15 @@
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index" },
     {
-      "source": "/((?!api/|assets/|src/assets/|sw\\.js|push-sw\\.js|manifest\\.webmanifest|registerSW\\.js|icon\\.svg|apple-touch-icon\\.png|pwa-.*\\.png|workbox-.*\\.js).*)",
+      "source": "/__/auth/(.*)",
+      "destination": "https://gen-lang-client-0254016121.firebaseapp.com/__/auth/$1"
+    },
+    {
+      "source": "/__/firebase/(.*)",
+      "destination": "https://gen-lang-client-0254016121.firebaseapp.com/__/firebase/$1"
+    },
+    {
+      "source": "/((?!api/|__/|assets/|src/assets/|sw\\.js|push-sw\\.js|manifest\\.webmanifest|registerSW\\.js|icon\\.svg|apple-touch-icon\\.png|pwa-.*\\.png|workbox-.*\\.js).*)",
       "destination": "/index.html"
     }
   ],

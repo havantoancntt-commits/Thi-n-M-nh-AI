@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Download, WifiOff } from 'lucide-react';
+import { Download, Wifi, WifiOff } from 'lucide-react';
 import { EPISTEMIC_META } from '../../lib/i18n';
 import type { EpistemicClass, Language } from '../../lib/types';
-import { useOnlineStatus, usePWAInstall } from '../../hooks/usePWAInstall';
+import { useConnectionStatus, usePWAInstall } from '../../hooks/usePWAInstall';
+import { PWAInstallGuideModal } from './PWAExperience';
 
 export function EpistemicText({
   kind,
@@ -134,69 +135,74 @@ export function CosmicImage({
 }
 
 export function PWAInstallButton({ lang = 'vi' }: { lang?: Language }) {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [showIOS, setShowIOS] = useState(false);
+  const { isInstallable, isInstalled, platformInfo, install } = usePWAInstall();
+  const [showGuide, setShowGuide] = useState(false);
 
   if (isInstalled) return null;
 
-  if (isInstallable) {
-    return (
+  const isVi = lang === 'vi';
+  const label = isInstallable
+    ? isVi ? 'Cài ứng dụng PWA' : 'Install App'
+    : platformInfo.isIOS
+    ? isVi ? 'Cài trên iPhone' : 'Install on iOS'
+    : isVi ? 'Cài ứng dụng' : 'Install App';
+
+  return (
+    <>
       <button
         type="button"
-        onClick={install}
-        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-4 py-2 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/20 whitespace-nowrap shrink-0 cursor-pointer"
+        onClick={() => {
+          if (isInstallable) {
+            void install();
+          } else {
+            setShowGuide(true);
+          }
+        }}
+        className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-medium transition whitespace-nowrap shrink-0 cursor-pointer ${
+          isInstallable
+            ? 'border-[#D4AF37]/45 bg-[#D4AF37]/12 text-[#F8E8B0] hover:bg-[#D4AF37]/22'
+            : 'border-[#F5F2EA]/18 bg-white/[0.03] text-[#F5F2EA] hover:border-[#D4AF37]/40 hover:text-[#F8E8B0]'
+        }`}
       >
-        <Download className="h-4 w-4" aria-hidden="true" />
-        <span>{lang === 'vi' ? 'Cài ứng dụng PWA' : 'Install App'}</span>
+        <Download className="h-4 w-4 text-[#E5C76B]" aria-hidden="true" />
+        <span>{label}</span>
       </button>
-    );
-  }
-
-  if (isIOS) {
-    return (
-      <>
-        <button
-          type="button"
-          onClick={() => setShowIOS(true)}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#F5F2EA]/15 px-4 py-2 text-xs font-medium text-[#F5F2EA] transition hover:border-[#D4AF37]/40 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Download className="h-4 w-4" aria-hidden="true" />
-          <span>{lang === 'vi' ? 'Cài trên iPhone' : 'Install on iOS'}</span>
-        </button>
-        {showIOS && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-sm rounded-2xl border border-[#D4AF37]/25 bg-[#0A1020] p-6">
-              <h3 className="font-display text-2xl font-semibold text-[#F5F2EA]">
-                {lang === 'vi' ? 'Cài đặt trên iPhone / iPad' : 'Install on iPhone / iPad'}
-              </h3>
-              <p className="mt-3 text-sm leading-relaxed text-slate-300">
-                {lang === 'vi'
-                  ? '1. Nhấn nút Chia sẻ ở thanh công cụ Safari.\n2. Chọn "Thêm vào Màn hình chính".'
-                  : '1. Tap the Share button in Safari.\n2. Scroll and select "Add to Home Screen".'}
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowIOS(false)}
-                className="mt-5 min-h-[44px] w-full rounded-xl bg-[#D4AF37] px-4 py-2 text-sm font-semibold text-[#060913] cursor-pointer"
-              >
-                {lang === 'vi' ? 'Đóng' : 'Close'}
-              </button>
-            </div>
-          </div>
-        )}
-      </>
-    );
-  }
-
-  return null;
+      {showGuide && (
+        <PWAInstallGuideModal
+          lang={lang}
+          platform={platformInfo.platform}
+          onClose={() => setShowGuide(false)}
+        />
+      )}
+    </>
+  );
 }
 
 export function OfflineBanner({ lang = 'vi' }: { lang?: Language }) {
-  const online = useOnlineStatus();
-  if (online) return null;
+  const { isOnline, justReconnected } = useConnectionStatus();
+  if (isOnline && !justReconnected) return null;
+
+  if (justReconnected) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed bottom-20 left-4 right-4 z-50 flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-[#071A15]/95 px-4 py-3 text-xs font-medium text-emerald-100 backdrop-blur-md lg:bottom-6 lg:left-auto lg:right-6 lg:w-auto"
+      >
+        <Wifi className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
+        <span>
+          {lang === 'vi'
+            ? 'Đã kết nối lại mạng — sẵn sàng đồng bộ.'
+            : 'Back online — ready to sync.'}
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div
       role="status"
+      aria-live="polite"
       className="fixed bottom-20 left-4 right-4 z-50 flex items-center gap-2 rounded-xl border border-amber-400/40 bg-[#1B1609]/95 px-4 py-3 text-xs font-medium text-amber-200 backdrop-blur-md lg:bottom-6 lg:left-auto lg:right-6 lg:w-auto"
     >
       <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />

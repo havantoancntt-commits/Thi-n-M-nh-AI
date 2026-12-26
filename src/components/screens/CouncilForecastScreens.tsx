@@ -17,7 +17,8 @@ import type {
 import { CATEGORY_LABELS_VI, evaluatePredictions, stratifyMetrics } from '../../lib/forecast/metrics';
 import { formatDateShort, formatNum, formatPct } from '../../lib/i18n';
 import { CalibrationChartSVG } from '../charts/CosmicCharts';
-import { EpistemicText, PWAInstallButton, Panel, SectionHeader } from '../ui/Primitives';
+import { EpistemicText, Panel, SectionHeader } from '../ui/Primitives';
+import { PWASettingsCard } from '../ui/PWAExperience';
 import { SupportPanel } from '../ui/SupportDonate';
 import { runLocalExpertCouncil } from '../../lib/council/localExpertEngine';
 import type { BatTuChart } from '../../lib/calculations/battu';
@@ -1026,8 +1027,8 @@ export function SettingsScreen({
               </dd>
             </div>
           </dl>
-          <div className="flex flex-wrap gap-2 pt-2">
-            <PWAInstallButton lang={lang} />
+          <div className="space-y-3 pt-2">
+            <PWASettingsCard lang={lang} />
             <a
               href="/api/schema/supabase"
               download="supabase_schema.sql"

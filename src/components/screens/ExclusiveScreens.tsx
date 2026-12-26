@@ -9,10 +9,10 @@ import {
   Lock,
   Scale,
   ShieldCheck,
-  Sparkles,
   Target,
   TrendingUp,
 } from 'lucide-react';
+import { AstrolabeCrestIcon } from '../ui/BrandMarks';
 import type { BatTuChart } from '../../lib/calculations/battu';
 import type { NatalChart } from '../../lib/calculations/astrology';
 import {
@@ -847,7 +847,7 @@ export function CalibrationPassportScreen({
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-amber-400/20 bg-amber-400/[0.05] p-3.5 text-xs">
               <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-200">
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <AstrolabeCrestIcon className="h-3.5 w-3.5" />
                 {isVi ? 'Dễ tự tin quá mức nhất' : 'Most Overconfident'}
               </p>
               <p className="mt-1.5 font-semibold text-[#F5F2EA]">

@@ -78,20 +78,20 @@ export const TEXT = {
     intl: 'Omni Destiny Intelligence',
     slogan: 'Thấu hiểu bản thân · Nhìn nhận quy luật · Chủ động kiến tạo tương lai.',
     guestBadge: 'Phiên tạm chưa lưu máy chủ',
-    liveBadge: 'Kết nối API trực tiếp',
-    noApiTitle: 'Chưa cấu hình khóa Gemini API trên máy chủ',
+    liveBadge: 'Kết nối AI Gateway trực tiếp',
+    noApiTitle: 'Đang chạy ODF Expert Engine nội bộ (0 API Key)',
     noApiBody:
-      'Mọi phép tính Tử Vi, Bát Tự, Kinh Dịch, Chiêm tinh, Thần số học và kiểm chứng xác suất vẫn chạy chính xác bằng thuật toán xác định. Để kích hoạt suy luận trực tiếp của Hội đồng 7 AI Agent, hãy cấu hình biến môi trường GEMINI_API_KEY trong phần Settings > Secrets của máy chủ.',
+      'Toàn bộ 20+ module thiên văn, Bát Tự, Tử Vi, Kinh Dịch, Synastry, Nhịp ngày và Hội đồng 7 AI Agent đang vận hành độc lập 100% không cần khóa API. Có thể tùy chọn gắn AI Gateway đa nhà cung cấp khi muốn mở rộng suy luận LLM.',
   },
   en: {
     brand: 'Thiên Mệnh AI',
     intl: 'Omni Destiny Intelligence',
     slogan: 'Understand yourself · Observe patterns · Shape your future proactively.',
     guestBadge: 'Temporary local session',
-    liveBadge: 'Live API Connected',
-    noApiTitle: 'Gemini API key is not configured on the server',
+    liveBadge: 'Live AI Gateway Connected',
+    noApiTitle: 'Running Zero-Key Local ODF Expert Engine',
     noApiBody:
-      'All deterministic calculations (Tu Vi, Four Pillars, I Ching, Western Astrology, Numerology, and statistical verification) run locally with verified formulas. To enable live 7-Agent AI Council analysis, configure GEMINI_API_KEY in server Settings > Secrets.',
+      'All 20+ deterministic engines (Tu Vi, Four Pillars, I Ching, Western Astrology, Synastry, Daily Pulse, and the 7-Agent Council) run seamlessly without any API key. Optional multi-provider AI Gateway keys can be connected anytime.',
   },
 } as const;
 

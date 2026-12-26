@@ -9,6 +9,12 @@ import type { BatTuChart } from '../calculations/battu';
 import type { NatalChart } from '../calculations/astrology';
 import { TIMING_MODE_META, computeTimingRadar12Months } from '../calculations/timingRadar';
 import { computeCalibrationPassport } from '../forecast/calibration';
+import {
+  DAILY_MODE_META,
+  computeDailyPulse,
+  computeNextSolarTermTransition,
+  getGoldenWindowStatuses,
+} from '../calculations/dailyPulse';
 import type {
   BirthProfile,
   NotificationItem,
@@ -19,6 +25,9 @@ import type {
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   pushEnabled: false,
+  dailyBriefing: true,
+  goldenWindow: true,
+  streakSaver: true,
   predictionDue: true,
   solarTerm: true,
   calibrationCheck: true,
@@ -27,8 +36,8 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   quietHoursEnabled: true,
   quietStartHour: 22,
   quietEndHour: 7,
-  preferredHour: 8,
-  maxDailyAlerts: 3,
+  preferredHour: 7,
+  maxDailyAlerts: 4,
   updatedAt: new Date(0).toISOString(),
 };
 
@@ -63,14 +72,22 @@ function dayDiffUtc(fromIso: Date, dueDateStr: string): number | null {
   return Math.round((dueUtc - startUtc) / 86_400_000);
 }
 
+function localDateKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export interface SmartNotificationInput {
   userId: string;
   now?: Date;
+  localHour?: number;
   birth: BirthProfile | null;
   batTu: BatTuChart | null;
   natal: NatalChart | null;
   predictions: PredictionRecord[];
   hasBigFive: boolean;
+  includeDailyBriefing?: boolean;
+  checkedInToday?: boolean;
+  currentStreak?: number;
   preferences?: Partial<NotificationPreferences>;
   existingDedupeKeys?: Set<string>;
 }
@@ -89,10 +106,14 @@ export function buildPersonalizedNotifications(
   };
   const existing = input.existingDedupeKeys ?? new Set<string>();
   const nowIso = now.toISOString();
+  const dayKey = localDateKey(now);
   const ymKey = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
   const candidates: Omit<NotificationItem, 'id'>[] = [];
+  const hourNow = typeof input.localHour === 'number' ? input.localHour : now.getHours();
 
-  const pushCandidate = (item: Omit<NotificationItem, 'id' | 'userId' | 'createdAt' | 'readAt' | 'dismissedAt' | 'senderRole'>) => {
+  const pushCandidate = (
+    item: Omit<NotificationItem, 'id' | 'userId' | 'createdAt' | 'readAt' | 'dismissedAt' | 'senderRole'>
+  ) => {
     if (existing.has(item.dedupeKey)) return;
     candidates.push({
       ...item,
@@ -103,6 +124,21 @@ export function buildPersonalizedNotifications(
       senderRole: 'system',
     });
   };
+
+  // Compute daily pulse once if needed for briefing / golden windows
+  const shouldBuildDaily =
+    Boolean(input.birth) ||
+    Boolean(input.includeDailyBriefing) ||
+    (prefs.goldenWindow && typeof input.localHour === 'number');
+
+  const pulse = shouldBuildDaily
+    ? computeDailyPulse({
+        date: now,
+        birth: input.birth,
+        batTu: input.batTu,
+        natal: input.natal,
+      })
+    : null;
 
   // 1. Prediction due / overdue reminders (highest practical value)
   if (prefs.predictionDue) {
@@ -121,6 +157,8 @@ export function buildPersonalizedNotifications(
           bodyVi: `"${shortEvent}" đã quá hạn ${Math.abs(daysLeft)} ngày. Hãy xác minh kết quả thật trong Sổ cái để giữ điểm Brier chính xác.`,
           bodyEn: `"${shortEvent}" is ${Math.abs(daysLeft)} day(s) past due. Verify the real outcome in the Ledger.`,
           targetScreen: 'ledger',
+          actionLabelVi: 'Xác minh ngay',
+          actionLabelEn: 'Verify now',
           dedupeKey: `pred-overdue:${p.predictionId}:${ymKey}`,
         });
       } else if (daysLeft === 0) {
@@ -132,6 +170,8 @@ export function buildPersonalizedNotifications(
           bodyVi: `Hôm nay là mốc kiểm chứng cho "${shortEvent}" (${Math.round(p.predictionProbability * 100)}%).`,
           bodyEn: `Today is the verification date for "${shortEvent}" (${Math.round(p.predictionProbability * 100)}%).`,
           targetScreen: 'ledger',
+          actionLabelVi: 'Mở Sổ cái',
+          actionLabelEn: 'Open Ledger',
           dedupeKey: `pred-due-today:${p.predictionId}`,
         });
       } else if (daysLeft <= 7) {
@@ -143,38 +183,138 @@ export function buildPersonalizedNotifications(
           bodyVi: `Chuẩn bị dữ kiện đối chiếu cho "${shortEvent}" (hạn ${p.targetDueDate.slice(0, 10)}).`,
           bodyEn: `Prepare objective evidence for "${shortEvent}" (due ${p.targetDueDate.slice(0, 10)}).`,
           targetScreen: 'ledger',
+          actionLabelVi: 'Xem dự báo',
+          actionLabelEn: 'View forecast',
           dedupeKey: `pred-due-7d:${p.predictionId}`,
         });
       }
     }
   }
 
-  // 2. Solar-term monthly rhythm shift (SYMBOLIC — calm planning framing)
-  if (prefs.solarTerm && input.birth && input.batTu && input.natal) {
-    const radar = computeTimingRadar12Months({
-      birth: input.birth,
-      batTu: input.batTu,
-      natal: input.natal,
-      startYear: now.getUTCFullYear(),
-      startMonth: now.getUTCMonth() + 1,
+  // 2. Daily Executive Briefing (Morning intelligence digest)
+  if (prefs.dailyBriefing && pulse) {
+    const modeMeta = DAILY_MODE_META[pulse.mode];
+    const dayTag =
+      pulse.personalDay !== null
+        ? `Ngày cá nhân #${pulse.personalDay}`
+        : `Ngày số ${pulse.universalDay}`;
+    pushCandidate({
+      category: 'daily_briefing',
+      priority: input.birth ? 'high' : 'normal',
+      titleVi: `Bản tin sáng: ${modeMeta.vi} (${pulse.compositeScore}/100)`,
+      titleEn: `Daily Briefing: ${modeMeta.en} (${pulse.compositeScore}/100)`,
+      bodyVi: `${pulse.dayPillarCanChi} (${pulse.lunarDateLabel}) · ${pulse.transitSunSign.symbol} ${pulse.transitSunSign.nameVi} · ${dayTag}. Giờ vàng: ${pulse.goldenWindows[0].timeRange} & ${pulse.goldenWindows[1].timeRange}. ${pulse.microActionVi}`,
+      bodyEn: `${pulse.dayPillarEn} · ${pulse.transitSunSign.symbol} ${pulse.transitSunSign.nameEn}. Golden windows: ${pulse.goldenWindows[0].timeRange} & ${pulse.goldenWindows[1].timeRange}. ${pulse.microActionEn}`,
+      targetScreen: 'dashboard',
+      actionLabelVi: 'Xem Bản tin',
+      actionLabelEn: 'Open Briefing',
+      dedupeKey: `daily-brief:${dayKey}`,
     });
-    const cur = radar.months[0];
-    if (cur) {
-      const modeMeta = TIMING_MODE_META[cur.mode];
+  }
+
+  // 3. Live Golden Window alert (active right now or starting within 2 hours)
+  if (prefs.goldenWindow && pulse && (typeof input.localHour === 'number' || Boolean(input.includeDailyBriefing))) {
+    const refDate = new Date(now);
+    if (typeof input.localHour === 'number') {
+      refDate.setHours(input.localHour, now.getMinutes(), 0, 0);
+    }
+    const statuses = getGoldenWindowStatuses(pulse, refDate);
+    const hit = statuses.find(
+      (s) => s.state === 'active' || (s.state === 'upcoming' && s.minutesDelta <= 120)
+    );
+    if (hit) {
+      const w = hit.window;
+      const isActive = hit.state === 'active';
       pushCandidate({
-        category: 'solar_term',
-        priority: 'normal',
-        titleVi: `Nhịp tháng ${cur.month}/${cur.year}: ${modeMeta.vi}`,
-        titleEn: `Monthly rhythm (${cur.labelEn}): ${modeMeta.en}`,
-        bodyVi: `Lưu nguyệt ${cur.monthPillarCanChi} · Tiết ${cur.solarTermVi} · ${cur.transitSymbol} ${cur.transitSignVi} · Tháng cá nhân #${cur.personalMonth} (${cur.compositeScore}/100, lớp biểu tượng).`,
-        bodyEn: `${cur.monthPillarCanChi} · ${cur.transitSymbol} ${cur.transitSignEn} · Personal Month #${cur.personalMonth} (${cur.compositeScore}/100, symbolic layer).`,
-        targetScreen: 'timing-radar',
-        dedupeKey: `solar-rhythm:${cur.year}-${String(cur.month).padStart(2, '0')}`,
+        category: 'golden_window',
+        priority: isActive ? 'high' : 'normal',
+        titleVi: isActive
+          ? `Đang vào Giờ Hoàng Đạo: ${w.branchVi} (${w.timeRange})`
+          : `Giờ Hoàng Đạo sắp mở: ${w.branchVi} (${w.timeRange})`,
+        titleEn: isActive
+          ? `Golden Window Active: ${w.branchEn} (${w.timeRange})`
+          : `Upcoming Golden Window: ${w.branchEn} (${w.timeRange})`,
+        bodyVi: isActive
+          ? `Còn ${hit.minutesDelta} phút hiệu quả. Ưu tiên ngay: ${w.focusVi}.`
+          : `Còn ${hit.minutesDelta} phút nữa bắt đầu. Chuẩn bị sẵn việc quan trọng nhất cho: ${w.focusVi}.`,
+        bodyEn: isActive
+          ? `${hit.minutesDelta} min left. Best for: ${w.focusEn}.`
+          : `Starts in ${hit.minutesDelta} min. Prepare your top task for: ${w.focusEn}.`,
+        targetScreen: 'dashboard',
+        actionLabelVi: 'Mở Nhịp ngày',
+        actionLabelEn: 'Open Pulse',
+        dedupeKey: `golden-win:${dayKey}:${w.branchIdx}`,
       });
     }
   }
 
-  // 3. Calibration Passport insight check-in
+  // 4. Solar-term exact 3-day countdown + monthly rhythm shift (SYMBOLIC)
+  if (prefs.solarTerm && (input.birth || input.includeDailyBriefing)) {
+    const nextTerm = computeNextSolarTermTransition(now, input.birth?.timezoneOffsetHours ?? 7);
+    if (nextTerm && nextTerm.daysAway <= 3) {
+      pushCandidate({
+        category: 'solar_term',
+        priority: nextTerm.daysAway === 1 ? 'high' : 'normal',
+        titleVi: `Chuyển tiết khí sau ${nextTerm.daysAway} ngày: ${nextTerm.termName}`,
+        titleEn: `Solar term shift in ${nextTerm.daysAway}d: ${nextTerm.termName}`,
+        bodyVi: `Thiên văn chuyển sang tiết ${nextTerm.termName} vào ${nextTerm.dateIso}. Thời điểm lý tưởng để rà soát mục tiêu tháng mới (lớp biểu tượng).`,
+        bodyEn: `Astronomical shift to ${nextTerm.termName} on ${nextTerm.dateIso}. Good moment to refresh monthly priorities (symbolic layer).`,
+        targetScreen: 'timing-radar',
+        actionLabelVi: 'Xem Nhịp 12 tháng',
+        actionLabelEn: 'View Timing Radar',
+        dedupeKey: `solar-shift:${nextTerm.dateIso}`,
+      });
+    }
+
+    if (input.birth && input.batTu && input.natal) {
+      const radar = computeTimingRadar12Months({
+        birth: input.birth,
+        batTu: input.batTu,
+        natal: input.natal,
+        startYear: now.getUTCFullYear(),
+        startMonth: now.getUTCMonth() + 1,
+      });
+      const cur = radar.months[0];
+      if (cur) {
+        const modeMeta = TIMING_MODE_META[cur.mode];
+        pushCandidate({
+          category: 'solar_term',
+          priority: 'normal',
+          titleVi: `Nhịp tháng ${cur.month}/${cur.year}: ${modeMeta.vi}`,
+          titleEn: `Monthly rhythm (${cur.labelEn}): ${modeMeta.en}`,
+          bodyVi: `Lưu nguyệt ${cur.monthPillarCanChi} · Tiết ${cur.solarTermVi} · ${cur.transitSymbol} ${cur.transitSignVi} · Tháng cá nhân #${cur.personalMonth} (${cur.compositeScore}/100, lớp biểu tượng).`,
+          bodyEn: `${cur.monthPillarCanChi} · ${cur.transitSymbol} ${cur.transitSignEn} · Personal Month #${cur.personalMonth} (${cur.compositeScore}/100, symbolic layer).`,
+          targetScreen: 'timing-radar',
+          actionLabelVi: 'Mở Radar 12T',
+          actionLabelEn: 'Open Radar',
+          dedupeKey: `solar-rhythm:${cur.year}-${String(cur.month).padStart(2, '0')}`,
+        });
+      }
+    }
+  }
+
+  // 5. Daily Check-in Streak Saver (evening reminder when streak is active)
+  if (
+    prefs.streakSaver &&
+    input.checkedInToday === false &&
+    (input.currentStreak ?? 0) >= 1 &&
+    hourNow >= 17
+  ) {
+    pushCandidate({
+      category: 'streak_saver',
+      priority: 'normal',
+      titleVi: `Giữ chuỗi ${input.currentStreak} ngày Check-in hôm nay`,
+      titleEn: `Protect your ${input.currentStreak}-day Check-in streak`,
+      bodyVi: 'Chỉ mất 5 giây ghi nhận mức năng lượng hôm nay trước khi kết thúc ngày để bảo toàn nhịp rèn luyện.',
+      bodyEn: 'Take 5 seconds to log today’s energy level before the day ends to keep your streak alive.',
+      targetScreen: 'dashboard',
+      actionLabelVi: 'Check-in ngay',
+      actionLabelEn: 'Check in now',
+      dedupeKey: `streak-saver:${dayKey}`,
+    });
+  }
+
+  // 6. Calibration Passport insight check-in
   if (prefs.calibrationCheck && input.predictions.length > 0) {
     const passport = computeCalibrationPassport(input.predictions);
     if (passport.summary.verifiedCount >= 2 && passport.biasStatus === 'overconfident') {
@@ -187,6 +327,8 @@ export function buildPersonalizedNotifications(
         bodyVi: `Xác suất bạn gán đang cao hơn thực tế khoảng ${gap} điểm %. Mở Hộ chiếu Hiệu chuẩn để xem lĩnh vực cần điều chỉnh.`,
         bodyEn: `Your average forecast exceeds observed outcomes by ~${gap} pts. Review your Calibration Passport.`,
         targetScreen: 'calibration',
+        actionLabelVi: 'Mở Hiệu chuẩn',
+        actionLabelEn: 'Open Calibration',
         dedupeKey: `cal-overconf:${ymKey}:${passport.summary.verifiedCount}`,
       });
     } else if (passport.summary.verifiedCount >= 2 && passport.biasStatus === 'underconfident') {
@@ -199,12 +341,14 @@ export function buildPersonalizedNotifications(
         bodyVi: `Tỷ lệ thành công thực tế đang cao hơn dự báo khoảng ${gap} điểm %. Mở Hộ chiếu Hiệu chuẩn để tinh chỉnh.`,
         bodyEn: `Actual hit rate exceeds your forecasts by ~${gap} pts. Open Calibration Passport to refine.`,
         targetScreen: 'calibration',
+        actionLabelVi: 'Mở Hiệu chuẩn',
+        actionLabelEn: 'Open Calibration',
         dedupeKey: `cal-underconf:${ymKey}:${passport.summary.verifiedCount}`,
       });
     }
   }
 
-  // 4. Gentle profile completion nudge (low priority, once per month)
+  // 7. Gentle profile completion nudge (low priority, once per month)
   if (prefs.profileNudge) {
     if (!input.birth) {
       pushCandidate({
@@ -215,6 +359,8 @@ export function buildPersonalizedNotifications(
         bodyVi: 'Nhập ngày giờ và nơi sinh thật để hệ thống tính chính xác Bát Tự, Tử Vi, Chiêm tinh và nhắc tiết khí cá nhân.',
         bodyEn: 'Enter real birth details to compute accurate charts and monthly solar-term reminders.',
         targetScreen: 'birth-input',
+        actionLabelVi: 'Nhập ngay',
+        actionLabelEn: 'Add birth data',
         dedupeKey: `nudge-birth:${ymKey}`,
       });
     } else if (!input.hasBigFive) {
@@ -226,13 +372,15 @@ export function buildPersonalizedNotifications(
         bodyVi: 'Thêm hồ sơ tâm lý giúp tăng chiều sâu đối chiếu giữa tính cách thực tế và các hệ thống biểu tượng.',
         bodyEn: 'Adding Big Five traits deepens cross-system reflection accuracy.',
         targetScreen: 'psychology',
+        actionLabelVi: 'Làm khảo sát',
+        actionLabelEn: 'Take assessment',
         dedupeKey: `nudge-bigfive:${ymKey}`,
       });
     }
   }
 
   // Sort by priority (high first) and cap by user maxDailyAlerts
-  const cap = Math.max(1, Math.min(5, Math.floor(prefs.maxDailyAlerts || 3)));
+  const cap = Math.max(1, Math.min(8, Math.floor(prefs.maxDailyAlerts || 4)));
   return candidates
     .sort((a, b) => PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority])
     .slice(0, cap);

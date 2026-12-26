@@ -1,15 +1,34 @@
-import React, { useState } from 'react';
-import { Save } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  RotateCcw,
+  Save,
+  Settings,
+  ShieldCheck,
+} from 'lucide-react';
 import type { NatalChart } from '../../lib/calculations/astrology';
+import {
+  BIG_FIVE_ITEMS,
+  BIG_FIVE_TRAIT_META,
+  getTraitInsight,
+  getUnansweredIndices,
+  isFlatUniformBigFive,
+  scoreBigFiveAnswers,
+} from '../../lib/calculations/bigFive';
 import type {
   BehaviorProfile,
   BigFiveScores,
   BirthProfile,
   Language,
   ScreenId,
+  UserAccount,
+  UserConsent,
 } from '../../lib/types';
 import { NatalWheelSVG } from '../charts/CosmicCharts';
 import { Panel, SectionHeader } from '../ui/Primitives';
+import { SynastryStudioPanel } from '../ui/SynastryStudioPanel';
 
 export function AstrologyScreen({ lang, chart }: { lang: Language; chart: NatalChart }) {
   const isVi = lang === 'vi';
@@ -111,40 +130,67 @@ function natalOrChart(c: NatalChart): NatalChart {
   return c;
 }
 
-const BIG_FIVE_ITEMS: { key: keyof Omit<BigFiveScores, 'completedAt' | 'itemCount'>; textVi: string; textEn: string; reverse?: boolean }[] = [
-  { key: 'openness', textVi: 'Tôi thích khám phá ý tưởng mới và đặt câu hỏi "vì sao".', textEn: 'I enjoy exploring novel ideas and perspectives.' },
-  { key: 'openness', textVi: 'Tôi thường bị thu hút bởi nghệ thuật, triết học hoặc mô hình trừu tượng.', textEn: 'I appreciate art, philosophy, or abstract models.' },
-  { key: 'openness', textVi: 'Tôi sẵn sàng thử nghiệm cách làm việc khác với thói quen cũ.', textEn: 'I am willing to experiment beyond familiar routines.' },
-  { key: 'conscientiousness', textVi: 'Tôi lập kế hoạch trước và giữ đúng cam kết thời hạn.', textEn: 'I plan ahead and reliably meet deadlines.' },
-  { key: 'conscientiousness', textVi: 'Tôi chú ý đến chi tiết khi hoàn thiện công việc quan trọng.', textEn: 'I pay attention to detail on important tasks.' },
-  { key: 'conscientiousness', textVi: 'Tôi duy trì thói quen làm việc ngay cả khi không còn hứng thú.', textEn: 'I maintain discipline even when motivation fades.' },
-  { key: 'extraversion', textVi: 'Tôi cảm thấy có năng lượng khi trao đổi trong nhóm đông người.', textEn: 'I feel energized in group conversations.' },
-  { key: 'extraversion', textVi: 'Tôi thường chủ động bắt chuyện với người mới.', textEn: 'I comfortably initiate conversations with new people.' },
-  { key: 'extraversion', textVi: 'Tôi thích chia sẻ suy nghĩ ra bên ngoài để làm rõ vấn đề.', textEn: 'I like thinking out loud with others.' },
-  { key: 'agreeableness', textVi: 'Tôi cố gắng hiểu góc nhìn của người khác trước khi phản biện.', textEn: 'I seek to understand others before debating.' },
-  { key: 'agreeableness', textVi: 'Tôi ưu tiên hợp tác công bằng hơn là cạnh tranh gay gắt.', textEn: 'I value fair cooperation over harsh competition.' },
-  { key: 'agreeableness', textVi: 'Người xung quanh thường tin cậy sự lắng nghe của tôi.', textEn: 'People often rely on my empathy and listening.' },
-  { key: 'neuroticism', textVi: 'Tôi dễ lo lắng kéo dài khi có việc ngoài dự kiến.', textEn: 'I worry for long periods when plans shift.' },
-  { key: 'neuroticism', textVi: 'Tâm trạng của tôi thay đổi nhanh trước lời phê bình.', textEn: 'My mood reacts sharply to criticism.' },
-  { key: 'neuroticism', textVi: 'Tôi khó buông bỏ căng thẳng cuối ngày.', textEn: 'I find it difficult to unwind after stress.' },
-];
+const BF_DRAFT_KEY = 'tm_bigfive_draft_v1';
+
+function readBigFiveDraft(): (number | null)[] {
+  try {
+    const raw = window.localStorage.getItem(BF_DRAFT_KEY);
+    if (!raw) return BIG_FIVE_ITEMS.map(() => null);
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length !== BIG_FIVE_ITEMS.length) {
+      return BIG_FIVE_ITEMS.map(() => null);
+    }
+    return parsed.map((v) =>
+      typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5 ? v : null
+    );
+  } catch {
+    return BIG_FIVE_ITEMS.map(() => null);
+  }
+}
+
+function saveBigFiveDraft(answers: (number | null)[]): void {
+  try {
+    window.localStorage.setItem(BF_DRAFT_KEY, JSON.stringify(answers));
+  } catch {
+    // ignore quota errors
+  }
+}
 
 export function PsychologyScreen({
   lang,
+  user,
   bigFive,
   behavior,
   onSaveBigFive,
   onSaveBehavior,
+  onConsentUpdate,
+  onNavigate,
 }: {
   lang: Language;
+  user?: UserAccount | null;
   bigFive: BigFiveScores | null;
   behavior: BehaviorProfile | null;
   onSaveBigFive: (s: BigFiveScores) => Promise<void>;
   onSaveBehavior: (b: BehaviorProfile) => Promise<void>;
+  onConsentUpdate?: (consent: Omit<UserConsent, 'updatedAt'>) => Promise<void>;
+  onNavigate?: (s: ScreenId) => void;
 }) {
   const isVi = lang === 'vi';
-  const [answers, setAnswers] = useState<number[]>(() => BIG_FIVE_ITEMS.map(() => 3));
+  const resultRef = useRef<HTMLDivElement | null>(null);
+  const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  const [answers, setAnswers] = useState<(number | null)[]>(() =>
+    typeof window !== 'undefined' ? readBigFiveDraft() : BIG_FIVE_ITEMS.map(() => null)
+  );
+  const [missingSet, setMissingSet] = useState<Set<number>>(new Set());
   const [savingBF, setSavingBF] = useState(false);
+  const [bfFeedback, setBfFeedback] = useState<{
+    tone: 'success' | 'error' | 'warning';
+    message: string;
+    needsConsent?: boolean;
+  } | null>(null);
+  const [consentingAndSaving, setConsentingAndSaving] = useState(false);
+
   const [behForm, setBehForm] = useState<BehaviorProfile>(
     behavior ?? {
       decisionStyle: 'balanced',
@@ -157,52 +203,169 @@ export function PsychologyScreen({
     }
   );
   const [skillsText, setSkillsText] = useState(behForm.primarySkills.join(', '));
-  const [notice, setNotice] = useState('');
+  const [savingBeh, setSavingBeh] = useState(false);
+  const [behFeedback, setBehFeedback] = useState<{
+    tone: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    saveBigFiveDraft(answers);
+  }, [answers]);
+
+  useEffect(() => {
+    if (behavior) {
+      setBehForm(behavior);
+      setSkillsText(behavior.primarySkills.join(', '));
+    }
+  }, [behavior]);
+
+  const answeredCount = useMemo(
+    () => answers.filter((v) => typeof v === 'number' && v >= 1 && v <= 5).length,
+    [answers]
+  );
+  const progressPct = Math.round((answeredCount / BIG_FIVE_ITEMS.length) * 100);
+  const needsAssessmentConsent = Boolean(user && !user.consent.storeAssessmentData);
+
+  const executeSaveBigFive = async () => {
+    const missing = getUnansweredIndices(answers);
+    if (missing.length > 0) {
+      setMissingSet(new Set(missing));
+      setBfFeedback({
+        tone: 'error',
+        message: isVi
+          ? `Bạn còn ${missing.length} câu chưa trả lời (đã đánh dấu viền đỏ). Vui lòng chọn mức 1–5 cho tất cả 15 câu.`
+          : `${missing.length} items remaining (highlighted). Please answer all 15 statements.`,
+      });
+      const firstEl = itemRefs.current[missing[0]];
+      if (firstEl) {
+        firstEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      return;
+    }
+
+    setMissingSet(new Set());
+    const { scores, isStraightLined } = scoreBigFiveAnswers(answers);
+    await onSaveBigFive(scores);
+    try {
+      window.localStorage.removeItem(BF_DRAFT_KEY);
+    } catch {
+      // ignore storage errors
+    }
+
+    setBfFeedback({
+      tone: isStraightLined ? 'warning' : 'success',
+      message: isStraightLined
+        ? isVi
+          ? 'Đã lưu kết quả. Lưu ý: bạn chọn cùng một mức điểm cho cả 15 câu nên biểu đồ phẳng — hãy trả lời sát thực tế hơn để insight chính xác.'
+          : 'Saved. Note: identical answers across all 15 items yield flat scores — vary responses for sharper insights.'
+        : isVi
+        ? 'Đã tính & lưu hồ sơ Big Five thành công. Kết quả đã được đồng bộ vào Hội đồng 7 AI & Bản mệnh 12 mục.'
+        : 'Big Five profile scored & saved. Synced with your 7-Agent Council & Synthesis.',
+    });
+    window.setTimeout(() => {
+      resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+  };
 
   const handleSubmitBF = async () => {
     setSavingBF(true);
-    setNotice('');
+    setBfFeedback(null);
     try {
-      const sums: Record<string, number[]> = { openness: [], conscientiousness: [], extraversion: [], agreeableness: [], neuroticism: [] };
-      BIG_FIVE_ITEMS.forEach((it, idx) => {
-        const score0to100 = ((answers[idx] - 1) / 4) * 100;
-        sums[it.key].push(score0to100);
+      await executeSaveBigFive();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      const isConsentErr = /CONSENT_REQUIRED|Nghị định 13|consent|đồng ý xử lý/i.test(msg);
+      setBfFeedback({
+        tone: 'error',
+        needsConsent: isConsentErr,
+        message:
+          msg ||
+          (isVi
+            ? 'Không thể lưu điểm Big Five. Vui lòng kiểm tra kết nối mạng và thử lại.'
+            : 'Could not save Big Five scores. Please check your connection and try again.'),
       });
-      const avg = (arr: number[]) => Math.round(arr.reduce((a, b) => a + b, 0) / arr.length);
-      await onSaveBigFive({
-        openness: avg(sums.openness),
-        conscientiousness: avg(sums.conscientiousness),
-        extraversion: avg(sums.extraversion),
-        agreeableness: avg(sums.agreeableness),
-        neuroticism: avg(sums.neuroticism),
-        completedAt: new Date().toISOString(),
-        itemCount: BIG_FIVE_ITEMS.length,
-      });
-      setNotice(isVi ? 'Đã cập nhật điểm sàng lọc Big Five.' : 'Updated Big Five screening profile.');
     } finally {
       setSavingBF(false);
     }
   };
 
-  const handleSubmitBehavior = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await onSaveBehavior({
-      ...behForm,
-      primarySkills: skillsText.split(',').map((s) => s.trim()).filter(Boolean),
-      updatedAt: new Date().toISOString(),
-    });
-    setNotice(isVi ? 'Đã lưu hồ sơ hành vi & năng lực.' : 'Saved behavior & capability profile.');
+  const handleEnableConsentAndSave = async () => {
+    if (!user || !onConsentUpdate) return;
+    setConsentingAndSaving(true);
+    setBfFeedback(null);
+    try {
+      await onConsentUpdate({
+        storeBirthData: user.consent.storeBirthData,
+        storeAssessmentData: true,
+        personalIntelligenceMemory: user.consent.personalIntelligenceMemory,
+        aiCouncilProcessing: user.consent.aiCouncilProcessing,
+      });
+      await executeSaveBigFive();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setBfFeedback({
+        tone: 'error',
+        needsConsent: true,
+        message:
+          msg ||
+          (isVi
+            ? 'Chưa thể cập nhật đồng ý dữ liệu. Vui lòng thử trong Cài đặt & Riêng tư.'
+            : 'Could not update consent. Please try inside Settings & Privacy.'),
+      });
+    } finally {
+      setConsentingAndSaving(false);
+    }
   };
 
-  const traitRows = bigFive
-    ? [
-        { label: isVi ? 'Cởi mở trải nghiệm (O)' : 'Openness (O)', value: bigFive.openness },
-        { label: isVi ? 'Tận tâm & Kỷ luật (C)' : 'Conscientiousness (C)', value: bigFive.conscientiousness },
-        { label: isVi ? 'Hướng ngoại (E)' : 'Extraversion (E)', value: bigFive.extraversion },
-        { label: isVi ? 'Dễ chịu & Hợp tác (A)' : 'Agreeableness (A)', value: bigFive.agreeableness },
-        { label: isVi ? 'Nhạy cảm cảm xúc (N)' : 'Neuroticism (N)', value: bigFive.neuroticism },
-      ]
-    : [];
+  const handleResetBF = () => {
+    setAnswers(BIG_FIVE_ITEMS.map(() => null));
+    setMissingSet(new Set());
+    setBfFeedback(null);
+    try {
+      window.localStorage.removeItem(BF_DRAFT_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleSubmitBehavior = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingBeh(true);
+    setBehFeedback(null);
+    try {
+      const clampedDiscipline = Math.max(1, Math.min(10, Math.round(behForm.disciplineScore || 5)));
+      const clampedResilience = Math.max(1, Math.min(10, Math.round(behForm.resilienceScore || 5)));
+      await onSaveBehavior({
+        ...behForm,
+        disciplineScore: clampedDiscipline,
+        resilienceScore: clampedResilience,
+        primarySkills: skillsText
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        updatedAt: new Date().toISOString(),
+      });
+      setBehFeedback({
+        tone: 'success',
+        message: isVi ? 'Đã lưu hồ sơ hành vi & năng lực thành công.' : 'Saved behavior & capability profile.',
+      });
+    } catch (err) {
+      setBehFeedback({
+        tone: 'error',
+        message:
+          err instanceof Error && err.message
+            ? err.message
+            : isVi
+            ? 'Không thể lưu hồ sơ hành vi. Vui lòng kiểm tra quyền riêng tư hoặc kết nối mạng.'
+            : 'Could not save behavior profile.',
+      });
+    } finally {
+      setSavingBeh(false);
+    }
+  };
+
+  const flatWarning = bigFive ? isFlatUniformBigFive(bigFive) : false;
 
   return (
     <div className="space-y-6">
@@ -218,76 +381,253 @@ export function PsychologyScreen({
         lang={lang}
       />
 
-      {notice && (
-        <p className="rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-4 py-2.5 text-xs text-emerald-200">
-          {notice}
-        </p>
-      )}
-
       {bigFive && (
-        <Panel className="space-y-3">
-          <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
-            {isVi ? 'Hồ sơ Big Five hiện tại' : 'Current Big Five Profile'}
-          </h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            {traitRows.map((tr) => (
-              <div key={tr.label} className="space-y-1.5">
-                <div className="flex justify-between text-xs">
-                  <span className="text-slate-300">{tr.label}</span>
-                  <span className="font-mono tabular-nums text-[#E5C76B]">{tr.value}</span>
-                </div>
-                <div className="h-2 rounded-full bg-slate-800">
-                  <div className="h-2 rounded-full bg-[#9B8CC2]" style={{ width: `${tr.value}%` }} />
-                </div>
+        <div ref={resultRef}>
+          <Panel className="space-y-4 border-[#D4AF37]/30 bg-gradient-to-br from-[#0E162B] via-[#0A1020] to-[#060913]">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
+                  {isVi ? 'Hồ sơ Big Five hiện tại' : 'Current Big Five Profile'}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  {isVi ? `Cập nhật lúc ${new Date(bigFive.completedAt).toLocaleString('vi-VN')} · ${bigFive.itemCount} câu hỏi` : `Updated ${new Date(bigFive.completedAt).toLocaleString('en-US')} · ${bigFive.itemCount} items`}
+                </p>
               </div>
-            ))}
-          </div>
-        </Panel>
+              {flatWarning && (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-medium text-amber-200">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {isVi ? 'Điểm đang phẳng — nên làm lại sát thực tế' : 'Flat scores — consider retaking honestly'}
+                </span>
+              )}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              {BIG_FIVE_TRAIT_META.map((meta) => {
+                const value = bigFive[meta.key];
+                const insight = getTraitInsight(meta.key, value);
+                return (
+                  <div
+                    key={meta.key}
+                    className="space-y-2 rounded-2xl border border-[#F5F2EA]/8 bg-[#060913]/70 p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-slate-200">
+                        {isVi ? `${meta.labelVi} (${meta.code})` : `${meta.labelEn} (${meta.code})`}
+                      </span>
+                      <span className="font-mono text-sm font-semibold tabular-nums text-[#E5C76B]">
+                        {value}
+                      </span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-slate-800/90">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{ width: `${value}%`, backgroundColor: meta.barColor }}
+                      />
+                    </div>
+                    <p className="text-[11px] font-medium text-slate-300">
+                      {isVi ? insight.levelVi : insight.levelEn}
+                    </p>
+                    <p className="text-[11px] leading-relaxed text-slate-400">
+                      {isVi ? insight.noteVi : insight.noteEn}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </Panel>
+        </div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-12">
         <Panel className="lg:col-span-7 space-y-4">
-          <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
-            {isVi ? 'Khảo sát sàng lọc 15 câu (1 = Không đúng · 5 = Rất đúng)' : '15-Item Big Five Screening'}
-          </h2>
-          <div className="max-h-[420px] space-y-3 overflow-y-auto pr-2">
-            {BIG_FIVE_ITEMS.map((item, idx) => (
-              <div key={idx} className="border-b border-[#F5F2EA]/5 pb-3">
-                <p className="text-xs text-slate-200">
-                  {idx + 1}. {isVi ? item.textVi : item.textEn}
-                </p>
-                <div className="mt-2 flex gap-2">
-                  {[1, 2, 3, 4, 5].map((score) => (
-                    <button
-                      key={score}
-                      type="button"
-                      onClick={() => {
-                        const copy = [...answers];
-                        copy[idx] = score;
-                        setAnswers(copy);
-                      }}
-                      className={`min-h-[36px] flex-1 rounded-lg border text-xs font-mono transition cursor-pointer ${
-                        answers[idx] === score
-                          ? 'border-[#D4AF37] bg-[#D4AF37] text-[#060913] font-semibold'
-                          : 'border-[#F5F2EA]/10 bg-[#060913] text-slate-300 hover:border-[#D4AF37]/40'
-                      }`}
-                    >
-                      {score}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
+                {isVi ? 'Khảo sát sàng lọc 15 câu' : '15-Item Big Five Screening'}
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-400">
+                {isVi
+                  ? '1 = Hoàn toàn không đúng · 3 = Trung lập · 5 = Rất đúng với tôi'
+                  : '1 = Strongly Disagree · 3 = Neutral · 5 = Strongly Agree'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span
+                data-testid="bigfive-progress"
+                className="font-mono text-xs font-semibold tabular-nums text-[#E5C76B]"
+              >
+                {answeredCount}/{BIG_FIVE_ITEMS.length}
+              </span>
+              {answeredCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleResetBF}
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#F5F2EA]/12 px-2.5 text-[11px] text-slate-300 transition hover:bg-[#F5F2EA]/5 cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                  <span>{isVi ? 'Làm lại' : 'Reset'}</span>
+                </button>
+              )}
+            </div>
           </div>
-          <button
-            type="button"
-            disabled={savingBF}
-            onClick={handleSubmitBF}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#D4AF37] px-5 text-xs font-semibold text-[#060913] cursor-pointer"
-          >
-            <Save className="h-4 w-4" aria-hidden="true" />
-            <span>{isVi ? 'Tính & Lưu điểm Big Five' : 'Score & Save Big Five'}</span>
-          </button>
+
+          {/* Progress Bar */}
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#F5F2EA]/10">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#D4AF37] to-[#F8E8B0] transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+
+          {/* Questions */}
+          <div className="max-h-[460px] space-y-3 overflow-y-auto pr-2">
+            {BIG_FIVE_ITEMS.map((item, idx) => {
+              const isMissing = missingSet.has(idx);
+              return (
+                <div
+                  key={item.id}
+                  ref={(el) => {
+                    itemRefs.current[idx] = el;
+                  }}
+                  className={`rounded-xl border p-3 transition ${
+                    isMissing
+                      ? 'border-rose-400/60 bg-rose-950/20'
+                      : 'border-[#F5F2EA]/6 bg-[#060913]/45'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs leading-relaxed text-slate-200">
+                      <span className="font-mono text-[#E5C76B]">{idx + 1}.</span>{' '}
+                      {isVi ? item.textVi : item.textEn}
+                    </p>
+                    {isMissing && (
+                      <span className="shrink-0 text-[10px] font-medium text-rose-300">
+                        {isVi ? 'Chưa chọn' : 'Required'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2.5 flex gap-2">
+                    {[1, 2, 3, 4, 5].map((score) => {
+                      const active = answers[idx] === score;
+                      return (
+                        <button
+                          key={score}
+                          type="button"
+                          aria-pressed={active}
+                          aria-label={`${isVi ? 'Câu' : 'Item'} ${idx + 1} - ${score}/5`}
+                          onClick={() => {
+                            const copy = [...answers];
+                            copy[idx] = score;
+                            setAnswers(copy);
+                            if (missingSet.has(idx)) {
+                              const nextMiss = new Set(missingSet);
+                              nextMiss.delete(idx);
+                              setMissingSet(nextMiss);
+                            }
+                          }}
+                          className={`min-h-[40px] flex-1 rounded-lg border text-xs font-mono transition cursor-pointer ${
+                            active
+                              ? 'border-[#E5C76B] bg-[#D4AF37] text-[#060913] font-semibold'
+                              : 'border-[#F5F2EA]/12 bg-[#060913] text-slate-300 hover:border-[#D4AF37]/45 hover:text-[#F8E8B0]'
+                          }`}
+                        >
+                          {score}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Consent reminder when signed in with storeAssessmentData disabled */}
+          {needsAssessmentConsent && (
+            <div className="flex flex-col gap-2.5 rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/[0.07] p-3.5 text-xs text-slate-200 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#E5C76B]" aria-hidden="true" />
+                <p className="leading-relaxed">
+                  {isVi
+                    ? 'Tài khoản của bạn chưa bật quyền lưu khảo sát tâm lý (Nghị định 13/2023/NĐ-CP).'
+                    : 'Assessment storage consent is currently off (privacy opt-in required).'}
+                </p>
+              </div>
+              {onConsentUpdate && (
+                <button
+                  type="button"
+                  disabled={consentingAndSaving}
+                  onClick={handleEnableConsentAndSave}
+                  className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#D4AF37] px-3.5 text-[11px] font-semibold text-[#060913] whitespace-nowrap cursor-pointer disabled:opacity-60"
+                >
+                  {consentingAndSaving ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>{isVi ? 'Bật đồng ý & Lưu' : 'Allow & Save'}</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Primary Save Action + Inline Feedback right next to the button */}
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={savingBF || consentingAndSaving}
+                onClick={handleSubmitBF}
+                className="btn-sheen inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] px-5 text-xs font-semibold text-[#060913] transition hover:brightness-105 disabled:opacity-60 cursor-pointer"
+              >
+                {savingBF ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Save className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>
+                  {savingBF
+                    ? isVi
+                      ? 'Đang tính & lưu…'
+                      : 'Scoring & saving…'
+                    : isVi
+                    ? `Tính & Lưu điểm Big Five (${answeredCount}/${BIG_FIVE_ITEMS.length})`
+                    : `Score & Save Big Five (${answeredCount}/${BIG_FIVE_ITEMS.length})`}
+                </span>
+              </button>
+
+              {onNavigate && bfFeedback?.needsConsent && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('settings')}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#D4AF37]/35 px-4 text-xs font-medium text-[#E5C76B] hover:bg-[#D4AF37]/10 cursor-pointer"
+                >
+                  <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isVi ? 'Mở Cài đặt & Riêng tư' : 'Open Settings'}</span>
+                </button>
+              )}
+            </div>
+
+            {bfFeedback && (
+              <div
+                role={bfFeedback.tone === 'error' ? 'alert' : 'status'}
+                data-testid="bigfive-feedback"
+                className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
+                  bfFeedback.tone === 'success'
+                    ? 'border-emerald-500/35 bg-emerald-950/35 text-emerald-200'
+                    : bfFeedback.tone === 'warning'
+                    ? 'border-amber-400/40 bg-amber-950/30 text-amber-200'
+                    : 'border-rose-400/40 bg-rose-950/35 text-rose-200'
+                }`}
+              >
+                {bfFeedback.tone === 'success' ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                ) : (
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                )}
+                <span>{bfFeedback.message}</span>
+              </div>
+            )}
+          </div>
         </Panel>
 
         <Panel className="lg:col-span-5">
@@ -296,11 +636,15 @@ export function PsychologyScreen({
               {isVi ? 'Hành vi & Năng lực' : 'Behavior & Capability'}
             </h2>
             <div>
-              <label htmlFor="bh-dec" className="mb-1 block text-xs text-slate-300">{isVi ? 'Phong cách ra quyết định' : 'Decision style'}</label>
+              <label htmlFor="bh-dec" className="mb-1 block text-xs text-slate-300">
+                {isVi ? 'Phong cách ra quyết định' : 'Decision style'}
+              </label>
               <select
                 id="bh-dec"
                 value={behForm.decisionStyle}
-                onChange={(e) => setBehForm({ ...behForm, decisionStyle: e.target.value as BehaviorProfile['decisionStyle'] })}
+                onChange={(e) =>
+                  setBehForm({ ...behForm, decisionStyle: e.target.value as BehaviorProfile['decisionStyle'] })
+                }
                 className="min-h-[42px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3 text-sm text-[#F5F2EA]"
               >
                 <option value="analytical">Phân tích dữ liệu</option>
@@ -310,11 +654,15 @@ export function PsychologyScreen({
               </select>
             </div>
             <div>
-              <label htmlFor="bh-fin" className="mb-1 block text-xs text-slate-300">{isVi ? 'Thói quen tài chính' : 'Financial habit'}</label>
+              <label htmlFor="bh-fin" className="mb-1 block text-xs text-slate-300">
+                {isVi ? 'Thói quen tài chính' : 'Financial habit'}
+              </label>
               <select
                 id="bh-fin"
                 value={behForm.financialHabit}
-                onChange={(e) => setBehForm({ ...behForm, financialHabit: e.target.value as BehaviorProfile['financialHabit'] })}
+                onChange={(e) =>
+                  setBehForm({ ...behForm, financialHabit: e.target.value as BehaviorProfile['financialHabit'] })
+                }
                 className="min-h-[42px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3 text-sm text-[#F5F2EA]"
               >
                 <option value="conservative">Ưu tiên an toàn</option>
@@ -325,21 +673,71 @@ export function PsychologyScreen({
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label htmlFor="bh-disc" className="mb-1 block text-xs text-slate-300">Kỷ luật (1–10)</label>
-                <input id="bh-disc" type="number" min={1} max={10} value={behForm.disciplineScore} onChange={(e) => setBehForm({ ...behForm, disciplineScore: Number(e.target.value) })} className="min-h-[42px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3 font-mono text-sm text-[#F5F2EA]" />
+                <label htmlFor="bh-disc" className="mb-1 block text-xs text-slate-300">
+                  {isVi ? 'Kỷ luật (1–10)' : 'Discipline (1–10)'}
+                </label>
+                <input
+                  id="bh-disc"
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={behForm.disciplineScore}
+                  onChange={(e) => setBehForm({ ...behForm, disciplineScore: Number(e.target.value) })}
+                  className="min-h-[42px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3 font-mono text-sm text-[#F5F2EA]"
+                />
               </div>
               <div>
-                <label htmlFor="bh-res" className="mb-1 block text-xs text-slate-300">Phục hồi (1–10)</label>
-                <input id="bh-res" type="number" min={1} max={10} value={behForm.resilienceScore} onChange={(e) => setBehForm({ ...behForm, resilienceScore: Number(e.target.value) })} className="min-h-[42px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3 font-mono text-sm text-[#F5F2EA]" />
+                <label htmlFor="bh-res" className="mb-1 block text-xs text-slate-300">
+                  {isVi ? 'Phục hồi (1–10)' : 'Resilience (1–10)'}
+                </label>
+                <input
+                  id="bh-res"
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={behForm.resilienceScore}
+                  onChange={(e) => setBehForm({ ...behForm, resilienceScore: Number(e.target.value) })}
+                  className="min-h-[42px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3 font-mono text-sm text-[#F5F2EA]"
+                />
               </div>
             </div>
             <div>
-              <label htmlFor="bh-skills" className="mb-1 block text-xs text-slate-300">{isVi ? 'Kỹ năng nổi bật (phân cách bằng dấu phẩy)' : 'Key skills'}</label>
-              <input id="bh-skills" type="text" value={skillsText} onChange={(e) => setSkillsText(e.target.value)} className="min-h-[42px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3 text-sm text-[#F5F2EA]" />
+              <label htmlFor="bh-skills" className="mb-1 block text-xs text-slate-300">
+                {isVi ? 'Kỹ năng nổi bật (phân cách bằng dấu phẩy)' : 'Key skills'}
+              </label>
+              <input
+                id="bh-skills"
+                type="text"
+                value={skillsText}
+                onChange={(e) => setSkillsText(e.target.value)}
+                className="min-h-[42px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3 text-sm text-[#F5F2EA]"
+              />
             </div>
-            <button type="submit" className="min-h-[44px] w-full rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 text-xs font-semibold text-[#E5C76B] cursor-pointer">
-              {isVi ? 'Lưu hồ sơ hành vi' : 'Save Behavior Profile'}
+            <button
+              type="submit"
+              disabled={savingBeh}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 text-xs font-semibold text-[#E5C76B] transition hover:bg-[#D4AF37]/20 disabled:opacity-60 cursor-pointer"
+            >
+              {savingBeh && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+              <span>{savingBeh ? (isVi ? 'Đang lưu…' : 'Saving…') : isVi ? 'Lưu hồ sơ hành vi' : 'Save Behavior Profile'}</span>
             </button>
+            {behFeedback && (
+              <div
+                role={behFeedback.tone === 'error' ? 'alert' : 'status'}
+                className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+                  behFeedback.tone === 'success'
+                    ? 'border-emerald-500/35 bg-emerald-950/35 text-emerald-200'
+                    : 'border-rose-400/40 bg-rose-950/35 text-rose-200'
+                }`}
+              >
+                {behFeedback.tone === 'success' ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                ) : (
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                )}
+                <span>{behFeedback.message}</span>
+              </div>
+            )}
           </form>
         </Panel>
       </div>
@@ -403,10 +801,12 @@ export function CareerWealthScreen({
 
 export function RelationshipsScreen({
   lang,
+  birth,
   behavior,
   natal,
 }: {
   lang: Language;
+  birth: BirthProfile;
   behavior: BehaviorProfile | null;
   natal: NatalChart;
 }) {
@@ -415,16 +815,18 @@ export function RelationshipsScreen({
   return (
     <div className="space-y-6">
       <SectionHeader
-        eyebrow="Module 12 · Social Relationship Intelligence"
-        title={isVi ? 'Tình duyên & Quan hệ xã hội' : 'Relationships & Boundaries'}
+        eyebrow="Module 12 · Social & Synastry Intelligence"
+        title={isVi ? 'Tình duyên, Đồng sáng lập & Tương hợp' : 'Relationships & Dual-Chart Synastry'}
         subtitle={
           isVi
-            ? 'Không gán nhãn người khác là "tiểu nhân" hay dự đoán phản bội từ ngày sinh. Tập trung vào giao tiếp và ranh giới lành mạnh.'
-            : 'Focuses on healthy communication and observable boundaries rather than zodiac stereotypes.'
+            ? 'Không gán nhãn người khác hay dự đoán phản bội từ ngày sinh. Tập trung vào đối chiếu biểu tượng minh bạch, giao tiếp và ranh giới lành mạnh.'
+            : 'Focuses on transparent cross-system synergy, healthy communication, and observable boundaries.'
         }
         epistemic="SYMBOLIC"
         lang={lang}
       />
+
+      <SynastryStudioPanel lang={lang} birthA={birth} />
 
       <div className="grid gap-6 md:grid-cols-2">
         <Panel className="space-y-3">

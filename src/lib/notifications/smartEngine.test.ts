@@ -108,3 +108,71 @@ test('isValidPushEndpointUrl blocks SSRF targets and allows standard HTTPS push 
   assert.equal(isValidPushEndpointUrl('https://192.168.1.10/push'), false);
   assert.equal(isValidPushEndpointUrl('https://example.com:8080/push'), false);
 });
+
+import { computeDailyPulse } from '../calculations/dailyPulse';
+import {
+  computeNextScheduledAlertText,
+  formatExecutiveBriefingText,
+  generateDailyBriefingICS,
+} from './dailyBriefing';
+
+test('buildPersonalizedNotifications generates daily_briefing, golden_window, and evening streak_saver cleanly', () => {
+  const now = new Date(2026, 11, 26, 19, 0, 0);
+  const items = buildPersonalizedNotifications({
+    userId: 'u-exec',
+    now,
+    localHour: 19,
+    birth: null,
+    batTu: null,
+    natal: null,
+    predictions: [],
+    hasBigFive: true,
+    includeDailyBriefing: true,
+    checkedInToday: false,
+    currentStreak: 5,
+    preferences: { maxDailyAlerts: 6 },
+  });
+
+  const cats = new Set(items.map((n) => n.category));
+  assert.ok(cats.has('daily_briefing'), 'should emit daily_briefing');
+  assert.ok(cats.has('streak_saver'), 'should emit evening streak_saver when streak >= 1 and unchecked');
+
+  // Verify morning hour suppresses streak_saver
+  const morningItems = buildPersonalizedNotifications({
+    userId: 'u-exec',
+    now: new Date(2026, 11, 26, 9, 0, 0),
+    localHour: 9,
+    birth: null,
+    batTu: null,
+    natal: null,
+    predictions: [],
+    hasBigFive: true,
+    includeDailyBriefing: true,
+    checkedInToday: false,
+    currentStreak: 5,
+    preferences: { maxDailyAlerts: 6 },
+  });
+  assert.equal(
+    morningItems.some((n) => n.category === 'streak_saver'),
+    false,
+    'streak_saver must not fire before 17:00'
+  );
+});
+
+test('generateDailyBriefingICS outputs valid RFC 5545 calendar with 3 events and VALARM reminders', () => {
+  const pulse = computeDailyPulse({ date: new Date(2026, 11, 26) });
+  const ics = generateDailyBriefingICS(pulse, 'vi', 'Prof.TOAN', 7);
+  assert.match(ics, /BEGIN:VCALENDAR/);
+  assert.match(ics, /END:VCALENDAR/);
+  assert.equal((ics.match(/BEGIN:VEVENT/g) ?? []).length, 3);
+  assert.equal((ics.match(/BEGIN:VALARM/g) ?? []).length, 3);
+  assert.match(formatExecutiveBriefingText(pulse, 'vi', null, 'Prof.TOAN'), /ƯU TIÊN HÔM NAY/);
+
+  const quietMsg = computeNextScheduledAlertText(
+    new Date(2026, 11, 26, 23, 0, 0),
+    DEFAULT_NOTIFICATION_PREFERENCES,
+    'vi'
+  );
+  assert.match(quietMsg, /yên lặng/);
+});
+

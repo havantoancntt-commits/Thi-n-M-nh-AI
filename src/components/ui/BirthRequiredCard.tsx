@@ -1,5 +1,6 @@
 import React from 'react';
-import { Calendar, Sparkles } from 'lucide-react';
+import { Calendar } from 'lucide-react';
+import { AstrolabeCrestIcon } from './BrandMarks';
 import type { Language, ScreenId } from '../../lib/types';
 
 export function BirthRequiredCard({
@@ -21,7 +22,7 @@ export function BirthRequiredCard({
       </div>
       <div className="space-y-2">
         <p className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.16em] text-[#E5C76B]">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          <AstrolabeCrestIcon className="h-3.5 w-3.5" />
           <span>{isVi ? 'Không dùng dữ liệu giả' : 'Zero Fake Data'}</span>
         </p>
         <h2 className="font-display text-3xl font-semibold text-[#F5F2EA]">

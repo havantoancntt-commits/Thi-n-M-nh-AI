@@ -278,9 +278,12 @@ export interface KnowledgeEdge {
 }
 
 export type NotificationCategory =
+  | 'daily_briefing'
+  | 'golden_window'
   | 'prediction_due'
   | 'solar_term'
   | 'calibration_check'
+  | 'streak_saver'
   | 'profile_nudge'
   | 'admin_message';
 
@@ -302,10 +305,15 @@ export interface NotificationItem {
   dismissedAt?: string | null;
   deliveredViaPush?: boolean;
   senderRole?: 'system' | 'admin';
+  actionLabelVi?: string;
+  actionLabelEn?: string;
 }
 
 export interface NotificationPreferences {
   pushEnabled: boolean;
+  dailyBriefing: boolean;
+  goldenWindow: boolean;
+  streakSaver: boolean;
   predictionDue: boolean;
   solarTerm: boolean;
   calibrationCheck: boolean;
@@ -315,7 +323,7 @@ export interface NotificationPreferences {
   quietStartHour: number; // 0..23
   quietEndHour: number; // 0..23
   preferredHour: number; // 0..23
-  maxDailyAlerts: number; // 1..5
+  maxDailyAlerts: number; // 1..8
   updatedAt: string;
 }
 

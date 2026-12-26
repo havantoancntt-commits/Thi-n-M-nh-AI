@@ -7,8 +7,8 @@ import {
   Lock,
   Scale,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
+import { AstrolabeCrestIcon } from '../ui/BrandMarks';
 import { CosmicImage, PWAInstallButton } from '../ui/Primitives';
 import {
   AnimatedNumber,
@@ -24,12 +24,14 @@ import {
   SacredMandala,
 } from '../ui/SacredEffects';
 import { GoogleGIcon } from '../ui/GoogleBrand';
+import { InstantDestinyPreview, type InstantBirthDraft } from '../ui/InstantDestinyPreview';
 import type { Language } from '../../lib/types';
 
 export function LandingScreen({
   lang,
   onToggleLang,
   onStartFree,
+  onStartWithBirth,
   onOpenAuth,
   onOpenSupport,
   onOpenLegal,
@@ -37,6 +39,7 @@ export function LandingScreen({
   lang: Language;
   onToggleLang: () => void;
   onStartFree: () => void;
+  onStartWithBirth: (draft: InstantBirthDraft) => void;
   onOpenAuth: () => void;
   onOpenSupport: () => void;
   onOpenLegal: (tab?: 'terms' | 'privacy' | 'donation') => void;
@@ -66,14 +69,14 @@ export function LandingScreen({
             className="hidden items-center gap-7 md:flex"
             aria-label="Điều hướng chính"
           >
-            <a href="#founder" className="header-nav-link whitespace-nowrap shrink-0">
-              {isVi ? 'Giáo Sư – Prof.TOAN' : 'Prof.TOAN'}
+            <a href="#instant-preview" className="header-nav-link whitespace-nowrap shrink-0">
+              {isVi ? 'Xem nhanh' : 'Live Preview'}
             </a>
             <a href="#odf" className="header-nav-link whitespace-nowrap shrink-0">
               {isVi ? 'Phương pháp ODF' : 'ODF Method'}
             </a>
             <a href="#modules" className="header-nav-link whitespace-nowrap shrink-0">
-              {isVi ? '15 Module' : '15 Modules'}
+              {isVi ? '20+ Module' : 'Modules'}
             </a>
             <a href="#verification" className="header-nav-link whitespace-nowrap shrink-0">
               {isVi ? 'Kiểm chứng' : 'Verification'}
@@ -119,9 +122,11 @@ export function LandingScreen({
 
           <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-24 lg:px-8 lg:py-32">
             <div className="max-w-2xl">
-              <p className="animate-fade-up inline-flex items-center gap-2 text-xs font-medium tracking-[0.14em] uppercase text-[#E5C76B]">
-                <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>
+              <p className="animate-fade-up inline-flex items-start gap-2.5 text-xs font-medium tracking-[0.14em] uppercase text-[#E5C76B] sm:items-center">
+                <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#D4AF37]/40 bg-[#D4AF37]/10 text-[#F8E8B0] sm:mt-0">
+                  <AstrolabeCrestIcon className="h-3.5 w-3.5" />
+                </span>
+                <span className="leading-relaxed sm:leading-normal">
                   {isVi
                     ? 'Tác phẩm của Giáo Sư - Prof.TOAN · Omni Destiny Fusion'
                     : 'Created by Prof.TOAN · Omni Destiny Fusion'}
@@ -212,6 +217,9 @@ export function LandingScreen({
             </div>
           </div>
         </section>
+
+        {/* Zero-Friction Live Interactive Preview (5-second global hook) */}
+        <InstantDestinyPreview lang={lang} onOpenFullWorkspace={onStartWithBirth} />
 
         {/* Founder Vision Section — Giáo Sư - Prof.TOAN */}
         <section

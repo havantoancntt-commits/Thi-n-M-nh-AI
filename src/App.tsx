@@ -13,8 +13,10 @@ import type {
   UserConsent,
 } from './lib/types';
 import { OfflineBanner } from './components/ui/Primitives';
+import { PWAUpdateToast } from './components/ui/PWAExperience';
 import type { LegalTab } from './components/ui/LegalModal';
 import { LandingScreen } from './components/screens/LandingScreen';
+import type { InstantBirthDraft } from './components/ui/InstantDestinyPreview';
 
 // Lazy-load heavy routes/modals so the initial landing bundle stays tiny & instant on mobile
 const AuthScreen = lazy(() =>
@@ -91,8 +93,23 @@ function ScreenFallback({ lang, message }: { lang: Language; message?: string })
   );
 }
 
+function detectInitialLang(): Language {
+  try {
+    const saved = window.localStorage.getItem('tm_lang');
+    if (saved === 'vi' || saved === 'en') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof navigator !== 'undefined' && navigator.language) {
+    return navigator.language.toLowerCase().startsWith('vi') ? 'vi' : 'en';
+  }
+  return 'vi';
+}
+
 export default function App() {
-  const [lang, setLang] = useState<Language>('vi');
+  const [lang, setLang] = useState<Language>(() =>
+    typeof window !== 'undefined' ? detectInitialLang() : 'vi'
+  );
   const [screen, setScreen] = useState<ScreenId>('landing');
   const [user, setUser] = useState<UserAccount | null>(null);
   const [token, setToken] = useState<string | null>(null); // held strictly in JS memory
@@ -237,6 +254,18 @@ export default function App() {
     [handleAuthenticated]
   );
 
+  // Persist language choice and keep <html lang> accurate for global accessibility & SEO
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('tm_lang', lang);
+    } catch {
+      // ignore storage errors
+    }
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang;
+    }
+  }, [lang]);
+
   // Persist current workspace screen ID (non-sensitive enum only) so reload restores the exact view
   useEffect(() => {
     if (user && WORKSPACE_SCREENS.has(screen)) {
@@ -308,6 +337,20 @@ export default function App() {
     setGuestMode(true);
     setToken(null);
     setUser(null);
+    setScreen('dashboard');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const startGuestWithBirth = (draft: InstantBirthDraft) => {
+    setGuestMode(true);
+    setToken(null);
+    setUser(null);
+    setBirth({
+      ...draft,
+      id: `local-${Date.now()}`,
+      userId: 'local-guest',
+      updatedAt: new Date().toISOString(),
+    });
     setScreen('dashboard');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -641,6 +684,7 @@ export default function App() {
         </div>
       )}
       <OfflineBanner lang={lang} />
+      <PWAUpdateToast lang={lang} />
     </>
   );
 
@@ -665,6 +709,7 @@ export default function App() {
           lang={lang}
           onToggleLang={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
           onStartFree={startGuestWorkspace}
+          onStartWithBirth={startGuestWithBirth}
           onOpenAuth={openAuthScreen}
           onOpenSupport={() => setSupportOpen(true)}
           onOpenLegal={openLegal}

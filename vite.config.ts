@@ -11,7 +11,7 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         injectRegister: false,
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'push-sw.js'],
         manifest: {
@@ -26,9 +26,13 @@ export default defineConfig(() => {
           theme_color: '#060913',
           background_color: '#060913',
           display: 'standalone',
-          orientation: 'portrait',
-          start_url: '/',
+          display_override: ['window-controls-overlay', 'standalone', 'minimal-ui'],
+          orientation: 'any',
+          start_url: '/?source=pwa',
           scope: '/',
+          launch_handler: {
+            client_mode: ['navigate-existing', 'auto'],
+          },
           icons: [
             {
               src: '/pwa-192x192.png',
@@ -51,24 +55,31 @@ export default defineConfig(() => {
           ],
           shortcuts: [
             {
-              name: 'Nhịp 12 tháng',
-              short_name: 'Nhịp năm',
-              description: 'Mở Radar nhịp thời gian 12 tháng và lịch tiết khí.',
-              url: '/?screen=timing-radar',
+              name: 'Bản tin & Nhịp ngày',
+              short_name: 'Nhịp ngày',
+              description: 'Xem năng lượng 24h, Giờ Hoàng Đạo và Check-in hôm nay.',
+              url: '/?screen=dashboard&source=shortcut',
               icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
             {
-              name: 'Hộ chiếu Hiệu chuẩn',
-              short_name: 'Hiệu chuẩn',
-              description: 'Kiểm tra độ chính xác xác suất Brier Score cá nhân.',
-              url: '/?screen=calibration',
+              name: 'Hội đồng 7 chuyên gia',
+              short_name: 'Hội đồng',
+              description: 'Phân tích phản biện đa hệ thống cùng Hội đồng.',
+              url: '/?screen=council&source=shortcut',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Nhịp 12 tháng',
+              short_name: 'Nhịp năm',
+              description: 'Mở Radar nhịp thời gian 12 tháng và lịch tiết khí.',
+              url: '/?screen=timing-radar&source=shortcut',
               icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
             {
               name: 'Sổ cái kiểm chứng',
               short_name: 'Sổ cái',
-              description: 'Theo dõi các dự báo đã khóa SHA-256.',
-              url: '/?screen=ledger',
+              description: 'Theo dõi các dự báo đã khóa SHA-256 và Brier Score.',
+              url: '/?screen=ledger&source=shortcut',
               icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
           ],
@@ -77,12 +88,16 @@ export default defineConfig(() => {
           importScripts: ['/push-sw.js'],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           globIgnores: ['**/assets/aistudio/**'],
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           cleanupOutdatedCaches: true,
           clientsClaim: true,
-          skipWaiting: true,
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
           runtimeCaching: [
+            {
+              urlPattern: /^\/(?:api|__)\/.*/i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -98,6 +113,18 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'gstatic-fonts-cache',
                 expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: ({ request }) =>
+                request.destination === 'image' ||
+                request.destination === 'style' ||
+                request.destination === 'script',
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'tm-static-assets',
+                expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 14 },
                 cacheableResponse: { statuses: [0, 200] },
               },
             },

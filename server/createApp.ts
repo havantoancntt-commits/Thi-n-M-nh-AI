@@ -273,6 +273,9 @@ const visitTelemetrySchema = z.object({
 
 const notificationPrefsSchema = z.object({
   pushEnabled: z.boolean(),
+  dailyBriefing: z.boolean().default(true),
+  goldenWindow: z.boolean().default(true),
+  streakSaver: z.boolean().default(true),
   predictionDue: z.boolean(),
   solarTerm: z.boolean(),
   calibrationCheck: z.boolean(),
@@ -282,7 +285,7 @@ const notificationPrefsSchema = z.object({
   quietStartHour: z.number().int().min(0).max(23),
   quietEndHour: z.number().int().min(0).max(23),
   preferredHour: z.number().int().min(0).max(23),
-  maxDailyAlerts: z.number().int().min(1).max(5),
+  maxDailyAlerts: z.number().int().min(1).max(8),
 });
 
 const pushSubscriptionSchema = z.object({
@@ -781,12 +784,25 @@ export function createApiApp() {
   });
 
   app.post('/api/notifications/sync', requireAuth, rateLimit(20, 60_000), async (req: AuthedRequest, res) => {
-    const { created, notifications } = syncUserSmartNotifications(req.authUser!.id);
+    const clientHourRaw = Number(req.body?.localHour);
+    const localHour = Number.isFinite(clientHourRaw)
+      ? Math.max(0, Math.min(23, Math.floor(clientHourRaw)))
+      : new Date().getHours();
+    const checkedInToday =
+      typeof req.body?.checkedInToday === 'boolean' ? req.body.checkedInToday : undefined;
+    const currentStreakRaw = Number(req.body?.currentStreak);
+    const currentStreak = Number.isFinite(currentStreakRaw)
+      ? Math.max(0, Math.min(999, Math.floor(currentStreakRaw)))
+      : undefined;
+
+    const { created, notifications } = syncUserSmartNotifications(req.authUser!.id, {
+      localHour,
+      checkedInToday,
+      currentStreak,
+    });
     const prefs = getUserNotificationPrefs(req.authUser!.id);
     const subs = getUserPushSubscriptions(req.authUser!.id);
 
-    const clientHourRaw = Number(req.body?.localHour);
-    const localHour = Number.isFinite(clientHourRaw) ? clientHourRaw : new Date().getHours();
     const canPushNow = prefs.pushEnabled && subs.length > 0 && !isWithinQuietHours(localHour, prefs);
 
     let pushAttempted = 0;

@@ -23,12 +23,12 @@ import {
   Search,
   Settings,
   Shield,
-  Sparkles,
   Sun,
   TrendingUp,
   UserRound,
   X,
 } from 'lucide-react';
+import { CouncilConclaveIcon } from './ui/BrandMarks';
 import type {
   AppConfigStatus,
   BehaviorProfile,
@@ -71,11 +71,23 @@ import {
 } from './screens/OverviewScreens';
 
 import { NotificationCenterDrawer } from './ui/NotificationCenter';
+import { DailyBriefingBanner } from './ui/DailyBriefingBanner';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   buildPersonalizedNotifications,
 } from '../lib/notifications/smartEngine';
 import { trackVisitEvent } from '../lib/notifications/pushClient';
+import {
+  computeDailyPulse,
+  computeDailyStreak,
+  type DailyCheckInEntry,
+} from '../lib/calculations/dailyPulse';
+import { evaluatePredictions } from '../lib/forecast/metrics';
+import type { ShareCardVariant } from '../lib/share/destinyCard';
+
+const DestinyCardModal = lazy(() =>
+  import('./ui/DestinyCardModal').then((m) => ({ default: m.DestinyCardModal }))
+);
 
 const TuViScreen = lazy(() => import('./screens/EasternScreens').then((m) => ({ default: m.TuViScreen })));
 const BatTuScreen = lazy(() => import('./screens/EasternScreens').then((m) => ({ default: m.BatTuScreen })));
@@ -130,7 +142,7 @@ const NAV_ICONS: Partial<Record<ScreenId, React.ReactNode>> = {
   psychology: <Brain className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   'career-wealth': <Briefcase className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   relationships: <HeartHandshake className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
-  council: <Sparkles className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  council: <CouncilConclaveIcon className="h-[15px] w-[15px] shrink-0" />,
   'timing-radar': <CalendarRange className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   forecast: <TrendingUp className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   ledger: <Scale className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
@@ -216,6 +228,10 @@ export default function WorkspaceShell({
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [syncingNotifs, setSyncingNotifs] = useState(false);
+  const [shareCard, setShareCard] = useState<{ open: boolean; variant: ShareCardVariant }>({
+    open: false,
+    variant: 'signature',
+  });
 
   const isSystemAdminUser = Boolean(
     user && user.role === 'admin' && user.email.toLowerCase() === 'prof.toan@gmail.com'
@@ -260,6 +276,11 @@ export default function WorkspaceShell({
   const natal = useMemo(() => (birth ? calculateNatalChart(birth) : null), [birth]);
   const numerology = useMemo(() => (birth ? calculateNumerology(birth) : null), [birth]);
   const batTrach = useMemo(() => (birth ? calculateBatTrach(birth) : null), [birth]);
+  const dailyPulse = useMemo(
+    () => computeDailyPulse({ date: new Date(), birth, batTu, natal }),
+    [birth, batTu, natal]
+  );
+  const evalStats = useMemo(() => evaluatePredictions(predictions), [predictions]);
   const categories = useMemo(
     () =>
       birth && batTu && tuVi && natal && numerology
@@ -281,11 +302,28 @@ export default function WorkspaceShell({
   const syncNotifications = React.useCallback(async () => {
     setSyncingNotifs(true);
     try {
+      let checkedInToday = false;
+      let currentStreak = 0;
+      try {
+        const raw = window.localStorage.getItem('tm_daily_checkins_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw) as DailyCheckInEntry[];
+          if (Array.isArray(parsed)) {
+            const st = computeDailyStreak(parsed, new Date());
+            checkedInToday = st.checkedInToday;
+            currentStreak = st.currentStreak;
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+      const localHour = new Date().getHours();
+
       if (token && user) {
         const res = await fetch('/api/notifications/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ localHour: new Date().getHours() }),
+          body: JSON.stringify({ localHour, checkedInToday, currentStreak }),
         });
         if (res.ok) {
           const data = await res.json();
@@ -296,11 +334,15 @@ export default function WorkspaceShell({
       } else {
         const localItems = buildPersonalizedNotifications({
           userId: 'local-guest',
+          localHour,
           birth,
           batTu,
           natal,
           predictions,
           hasBigFive: Boolean(bigFive),
+          includeDailyBriefing: true,
+          checkedInToday,
+          currentStreak,
           preferences: notifPrefs,
         }).map((item, idx) => ({ ...item, id: `local-${idx}-${item.dedupeKey}` }));
         setNotifications(localItems);
@@ -394,6 +436,7 @@ export default function WorkspaceShell({
             predictions={predictions}
             bigFive={bigFive}
             onNavigate={navigate}
+            onOpenShareCard={(variant) => setShareCard({ open: true, variant })}
           />
         );
       case 'profile':
@@ -462,10 +505,13 @@ export default function WorkspaceShell({
         return (
           <PsychologyScreen
             lang={lang}
+            user={user}
             bigFive={bigFive}
             behavior={behavior}
             onSaveBigFive={onSaveBigFive}
             onSaveBehavior={onSaveBehavior}
+            onConsentUpdate={onConsentUpdate}
+            onNavigate={navigate}
           />
         );
       case 'career-wealth':
@@ -475,10 +521,10 @@ export default function WorkspaceShell({
           <BirthRequiredCard lang={lang} titleVi="Nhập thông tin sinh để tham khảo hướng sự nghiệp" titleEn="Enter birth data for career & finance reflection" onNavigate={navigate} />
         );
       case 'relationships':
-        return natal ? (
-          <RelationshipsScreen lang={lang} behavior={behavior} natal={natal} />
+        return birth && natal ? (
+          <RelationshipsScreen lang={lang} birth={birth} behavior={behavior} natal={natal} />
         ) : (
-          <BirthRequiredCard lang={lang} titleVi="Nhập thông tin sinh để tham khảo tương hợp quan hệ" titleEn="Enter birth data for relationship reflection" onNavigate={navigate} />
+          <BirthRequiredCard lang={lang} titleVi="Nhập thông tin sinh để mở Phòng thí nghiệm Tương hợp (Synastry)" titleEn="Enter birth data to unlock Dual-Chart Synastry" onNavigate={navigate} />
         );
       case 'council':
         return (
@@ -560,7 +606,7 @@ export default function WorkspaceShell({
   const bottomTabs: { id: ScreenId; label: string; icon: React.ReactNode }[] = [
     { id: 'dashboard', label: lang === 'vi' ? 'Tổng quan' : 'Home', icon: <LayoutDashboard className="h-5 w-5" /> },
     { id: 'synthesis', label: lang === 'vi' ? 'Bản mệnh' : 'Synthesis', icon: <Compass className="h-5 w-5" /> },
-    { id: 'council', label: lang === 'vi' ? 'Hội đồng' : 'Council', icon: <Sparkles className="h-5 w-5" /> },
+    { id: 'council', label: lang === 'vi' ? 'Hội đồng' : 'Council', icon: <CouncilConclaveIcon className="h-5 w-5" /> },
     { id: 'ledger', label: lang === 'vi' ? 'Sổ cái' : 'Ledger', icon: <Scale className="h-5 w-5" /> },
     { id: 'settings', label: lang === 'vi' ? 'Cài đặt' : 'Settings', icon: <Settings className="h-5 w-5" /> },
   ];
@@ -571,20 +617,20 @@ export default function WorkspaceShell({
       <ScrollProgressRail />
       {/* Desktop Sidebar */}
       <aside className="no-print hidden w-64 shrink-0 border-r border-[#D4AF37]/15 bg-[#0A1020] lg:flex lg:flex-col">
-        <div className="flex h-16 items-center justify-between border-b border-[#D4AF37]/15 px-5">
+        <div className="flex h-16 items-center justify-between gap-2 border-b border-[#D4AF37]/15 px-4">
           <button
             type="button"
             onClick={() => navigate('dashboard')}
-            className="text-left cursor-pointer"
+            className="min-w-0 flex-1 text-left cursor-pointer"
           >
-            <div className="font-display text-2xl font-semibold leading-none text-[#F5F2EA] whitespace-nowrap">
+            <div className="truncate font-display text-[21px] font-semibold leading-none text-[#F5F2EA]">
               Thiên Mệnh AI
             </div>
             <div className="mt-1 font-mono text-[9px] tracking-[0.18em] text-[#D4AF37]/80">
               BY PROF.TOAN
             </div>
           </button>
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => setNotifOpen(true)}
@@ -761,6 +807,15 @@ export default function WorkspaceShell({
             className="animate-horizon-sweep pointer-events-none mx-auto mb-3 h-px max-w-xl bg-gradient-to-r from-transparent via-[#E5C76B]/65 to-transparent"
           />
           <div key={screen} className="animate-screen-in">
+            <DailyBriefingBanner
+              lang={lang}
+              pulse={dailyPulse}
+              notifications={notifications}
+              preferences={notifPrefs}
+              ownerName={birth?.fullName || user?.fullName}
+              onOpenNotifications={() => setNotifOpen(true)}
+              onNavigate={navigate}
+            />
             <Suspense fallback={<ModuleFallback />}>
               {renderMain()}
             </Suspense>
@@ -922,6 +977,8 @@ export default function WorkspaceShell({
         lang={lang}
         user={user}
         token={token}
+        pulse={dailyPulse}
+        ownerName={birth?.fullName || user?.fullName}
         notifications={notifications}
         preferences={notifPrefs}
         pushSubscribed={pushSubscribed}
@@ -935,7 +992,26 @@ export default function WorkspaceShell({
         onPushStatusChange={setPushSubscribed}
         onNavigate={navigate}
         onOpenAuth={onOpenAuth}
+        onOpenShareCard={(variant) => setShareCard({ open: true, variant })}
       />
+      {shareCard.open && (
+        <Suspense fallback={null}>
+          <DestinyCardModal
+            open={shareCard.open}
+            initialVariant={shareCard.variant}
+            lang={lang}
+            birth={birth}
+            batTu={batTu}
+            tuVi={tuVi}
+            natal={natal}
+            numerology={numerology}
+            dailyPulse={dailyPulse}
+            verifiedCount={evalStats.verifiedCount}
+            brierScore={evalStats.brierScore}
+            onClose={() => setShareCard((s) => ({ ...s, open: false }))}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
