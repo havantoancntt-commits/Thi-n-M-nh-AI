@@ -12,7 +12,14 @@ import {
   notifyNeedRefresh,
   notifyOfflineReady,
 } from './lib/pwa/swBridge';
+import {
+  applyDisplayPrefsToDocument,
+  loadDisplayPrefs,
+} from './lib/accessibility/displayPrefs';
 import './index.css';
+
+// Apply saved accessibility preferences (text scale, high contrast, motion) before first paint
+applyDisplayPrefsToDocument(loadDisplayPrefs());
 
 // Capture native beforeinstallprompt immediately before React mounts so it is never missed
 initGlobalInstallPromptCapture();

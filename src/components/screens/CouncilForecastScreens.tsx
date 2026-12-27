@@ -19,6 +19,7 @@ import { formatDateShort, formatNum, formatPct } from '../../lib/i18n';
 import { CalibrationChartSVG } from '../charts/CosmicCharts';
 import { EpistemicText, Panel, SectionHeader } from '../ui/Primitives';
 import { PWASettingsCard } from '../ui/PWAExperience';
+import { DisplayPreferencesPanel } from '../ui/AccessibilityControl';
 import { SupportPanel } from '../ui/SupportDonate';
 import { runLocalExpertCouncil } from '../../lib/council/localExpertEngine';
 import type { BatTuChart } from '../../lib/calculations/battu';
@@ -971,9 +972,11 @@ export function SettingsScreen({
       <SectionHeader
         eyebrow={isVi ? 'Quản trị hệ thống & Quyền riêng tư' : 'Settings & Privacy'}
         title={isVi ? 'Cài đặt, Ngôn ngữ & Dữ liệu cá nhân' : 'Settings, Language & Privacy'}
-        subtitle={isVi ? 'Toàn quyền kiểm soát lưu trữ dữ liệu, xuất JSON, tải PostgreSQL Schema và cài đặt PWA.' : 'Full control over consent, exports, schema migration, and PWA installation.'}
+        subtitle={isVi ? 'Toàn quyền kiểm soát cỡ chữ dễ đọc, lưu trữ dữ liệu, xuất JSON và cài đặt PWA.' : 'Full control over reading comfort, consent, exports, and PWA installation.'}
         lang={lang}
       />
+
+      <DisplayPreferencesPanel lang={lang} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel className="space-y-4">

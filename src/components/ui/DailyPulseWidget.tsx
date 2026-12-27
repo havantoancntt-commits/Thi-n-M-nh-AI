@@ -32,6 +32,8 @@ import {
   generateDailyBriefingICS,
 } from '../../lib/notifications/dailyBriefing';
 import type { ShareCardVariant } from '../../lib/share/destinyCard';
+import { ReadAloudButton } from './ReadAloudButton';
+import { buildDailyPulseSpeechText } from '../../lib/accessibility/displayPrefs';
 
 const CHECKIN_STORAGE_KEY = 'tm_daily_checkins_v1';
 
@@ -177,22 +179,30 @@ export function DailyPulseWidget({
             )}
           </div>
 
-          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <h2 className="font-display text-3xl font-semibold leading-tight text-[#F5F2EA] sm:text-4xl">
-              {isVi ? modeMeta.vi : modeMeta.en}
-            </h2>
-            <span className={`font-mono text-2xl font-semibold tabular-nums ${modeMeta.textClass}`}>
-              {pulse.compositeScore}/100
-            </span>
-            <span className="text-xs text-slate-400">
-              {pulse.personalDay !== null
-                ? isVi
-                  ? `Ngày cá nhân #${pulse.personalDay}`
-                  : `Personal Day #${pulse.personalDay}`
-                : isVi
-                ? `Ngày phổ quát #${pulse.universalDay}`
-                : `Universal Day #${pulse.universalDay}`}
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <h2 className="font-display text-3xl font-semibold leading-tight text-[#F5F2EA] sm:text-4xl">
+                {isVi ? modeMeta.vi : modeMeta.en}
+              </h2>
+              <span className={`font-mono text-2xl font-semibold tabular-nums ${modeMeta.textClass}`}>
+                {pulse.compositeScore}/100
+              </span>
+              <span className="text-xs text-slate-300">
+                {pulse.personalDay !== null
+                  ? isVi
+                    ? `Ngày cá nhân #${pulse.personalDay}`
+                    : `Personal Day #${pulse.personalDay}`
+                  : isVi
+                  ? `Ngày phổ quát #${pulse.universalDay}`
+                  : `Universal Day #${pulse.universalDay}`}
+              </span>
+            </div>
+            <ReadAloudButton
+              text={buildDailyPulseSpeechText(pulse, lang, birth?.fullName)}
+              lang={lang}
+              labelVi="Nghe đọc bản tin"
+              labelEn="Listen to briefing"
+            />
           </div>
 
           {/* Transparent Cross-System Weight Breakdown */}
@@ -471,7 +481,7 @@ export function DailyPulseWidget({
                 >
                   {isVi ? b.branchVi : b.branchEn.slice(0, 3)}
                 </span>
-                <span className="font-mono text-[9px] tabular-nums text-slate-500">
+                <span className="font-mono text-[10px] tabular-nums text-slate-300">
                   {String(b.startHour).padStart(2, '0')}h
                 </span>
               </button>
@@ -554,7 +564,7 @@ export function DailyPulseWidget({
                     style={{ width: `${d.compositeScore}%`, backgroundColor: m.accentColor }}
                   />
                 </div>
-                <p className="mt-1.5 font-mono text-[9.5px] tabular-nums text-slate-500">
+                <p className="mt-1.5 font-mono text-[10px] tabular-nums text-slate-300">
                   {d.primaryWindowRange}
                 </p>
               </div>

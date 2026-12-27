@@ -484,6 +484,116 @@
   ],
   "visitEvents": [
     {
+      "id": "9d6c6a15-d7b1-4d66-9e36-47feb3455081",
+      "sessionHash": "f9e45d4c55f7e8c0",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-27T14:47:23.114Z"
+    },
+    {
+      "id": "05990acd-a055-4630-8345-3f3e5ffd5dbd",
+      "sessionHash": "f9e45d4c55f7e8c0",
+      "userId": null,
+      "screen": "settings",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-27T14:47:13.469Z"
+    },
+    {
+      "id": "df2c099f-42b1-456d-8e17-986479930fe3",
+      "sessionHash": "f9e45d4c55f7e8c0",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-27T14:47:08.303Z"
+    },
+    {
+      "id": "6e586ee1-a76c-4e8f-ad80-18e130a3f400",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:46:56.135Z"
+    },
+    {
+      "id": "8aa8862c-d366-49fc-87b4-a565431e0e39",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:46:51.009Z"
+    },
+    {
+      "id": "683e362c-f013-4ce5-b1fc-c6eb2d5c8fa7",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:46:47.972Z"
+    },
+    {
+      "id": "bbda3146-7e38-4106-bd43-48a78597faa1",
+      "sessionHash": "f9e45d4c55f7e8c0",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-27T14:46:31.347Z"
+    },
+    {
+      "id": "ff8d92bd-3941-4b50-9636-e9993816d2d7",
+      "sessionHash": "f9e45d4c55f7e8c0",
+      "userId": null,
+      "screen": "landing",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-27T14:46:16.272Z"
+    },
+    {
+      "id": "2fbecee1-08cc-48e3-8e2d-9ecd0df7cc89",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:46:12.572Z"
+    },
+    {
+      "id": "6d40e318-81d0-4d2a-b514-4a1405e1d29a",
+      "sessionHash": "f9e45d4c55f7e8c0",
+      "userId": null,
+      "screen": "landing",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": "localhost",
+      "timestamp": "2026-12-27T14:45:51.842Z"
+    },
+    {
+      "id": "504cb5b7-d312-48c2-a763-e6707e00eb14",
+      "sessionHash": "f9e45d4c55f7e8c0",
+      "userId": null,
+      "screen": "landing",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-27T14:43:31.881Z"
+    },
+    {
       "id": "a1d040d2-9520-4688-8de0-be17e2f20e7c",
       "sessionHash": "deff65e3e4c27419",
       "userId": null,
@@ -1902,9 +2012,9 @@
   ],
   "notificationPrefs": {},
   "pushSubscriptions": [],
-  "totalVisitsLifetime": 138,
+  "totalVisitsLifetime": 149,
   "dailyVisitCounts": {
-    "2026-12-27": 48,
+    "2026-12-27": 59,
     "2026-12-26": 90
   },
   "peakOnlineByDate": {
@@ -1917,15 +2027,15 @@
       "device": "mobile",
       "lang": "vi",
       "authenticated": false,
-      "lastSeenMs": 1798382133056
+      "lastSeenMs": 1798382841137
     },
     {
-      "sessionHash": "deff65e3e4c27419",
+      "sessionHash": "f9e45d4c55f7e8c0",
       "screen": "dashboard",
-      "device": "desktop",
+      "device": "mobile",
       "lang": "vi",
       "authenticated": false,
-      "lastSeenMs": 1798382134644
+      "lastSeenMs": 1798382843114
     }
   ]
 }

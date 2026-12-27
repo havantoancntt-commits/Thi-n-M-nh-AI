@@ -72,6 +72,7 @@ import {
 
 import { NotificationCenterDrawer } from './ui/NotificationCenter';
 import { DailyBriefingBanner } from './ui/DailyBriefingBanner';
+import { AccessibilityQuickButton } from './ui/AccessibilityControl';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   buildPersonalizedNotifications,
@@ -754,15 +755,18 @@ export default function WorkspaceShell({
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-[#F5F2EA]/5 pt-2">
-            <SacredAudioToggle lang={lang} compact />
-            <button
-              type="button"
-              onClick={onToggleLang}
-              className="shrink-0 font-medium text-[#E5C76B] hover:underline cursor-pointer"
-            >
-              {lang === 'vi' ? 'EN' : 'VI'}
-            </button>
+          <div className="flex flex-col gap-2 border-t border-[#F5F2EA]/5 pt-2">
+            <AccessibilityQuickButton lang={lang} variant="sidebar" popoverAlign="left" popoverSide="top" />
+            <div className="flex items-center justify-between gap-2">
+              <SacredAudioToggle lang={lang} compact />
+              <button
+                type="button"
+                onClick={onToggleLang}
+                className="shrink-0 font-medium text-[#E5C76B] hover:underline cursor-pointer"
+              >
+                {lang === 'vi' ? 'EN' : 'VI'}
+              </button>
+            </div>
           </div>
         </div>
       </aside>
@@ -782,7 +786,8 @@ export default function WorkspaceShell({
           <span className="truncate font-display text-[22px] font-semibold tracking-[0.015em] text-[#F5F2EA]">
             {NAV_LABELS[screen][lang]}
           </span>
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
+            <AccessibilityQuickButton lang={lang} variant="header" popoverAlign="right" />
             <button
               type="button"
               onClick={() => setNotifOpen(true)}
@@ -839,7 +844,7 @@ export default function WorkspaceShell({
       {/* Mobile Bottom Thumb-Zone Tab Bar */}
       <nav
         aria-label={lang === 'vi' ? 'Thanh điều hướng dưới' : 'Bottom navigation'}
-        className="no-print fixed bottom-0 left-0 right-0 z-40 grid h-[64px] grid-cols-5 items-center border-t border-[#D4AF37]/20 bg-[#0A1020]/95 backdrop-blur-sm pb-safe lg:hidden"
+        className="no-print fixed bottom-0 left-0 right-0 z-40 grid min-h-[64px] grid-cols-5 items-center border-t border-[#D4AF37]/20 bg-[#0A1020]/95 py-1 backdrop-blur-sm pb-safe lg:hidden"
       >
         {bottomTabs.map((tab) => {
           const active = screen === tab.id;
@@ -900,6 +905,7 @@ export default function WorkspaceShell({
                   <span>{lang === 'vi' ? 'Tìm nhanh module…' : 'Jump to module…'}</span>
                 </button>
                 <SacredAudioToggle lang={lang} compact />
+                <AccessibilityQuickButton lang={lang} variant="drawer" />
               </div>
               {sidebarGroupsVisible.map((grp) => (
                 <div key={grp.titleEn}>

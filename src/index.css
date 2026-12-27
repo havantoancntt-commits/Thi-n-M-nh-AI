@@ -603,3 +603,74 @@
     page-break-before: always;
   }
 }
+
+/* =====================================================================
+ * Universal Readability & Senior Comfort Mode
+ * Driven by <html data-text-scale data-high-contrast data-reduce-motion>
+ * ===================================================================== */
+html[data-text-scale="large"] {
+  font-size: 18px;
+}
+
+html[data-text-scale="xlarge"] {
+  font-size: 20px;
+}
+
+html[data-text-scale="large"] body,
+html[data-text-scale="xlarge"] body {
+  line-height: 1.6;
+  letter-spacing: 0.005em;
+}
+
+html[data-text-scale="large"] .nav-tab-item,
+html[data-text-scale="xlarge"] .nav-tab-item {
+  min-height: 46px;
+}
+
+html[data-text-scale="large"] .bottom-tab-label,
+html[data-text-scale="xlarge"] .bottom-tab-label {
+  font-size: 0.68rem;
+  letter-spacing: 0;
+}
+
+html[data-high-contrast="true"] .text-slate-500,
+html[data-high-contrast="true"] .text-slate-400 {
+  color: #cbd5e1 !important;
+}
+
+html[data-high-contrast="true"] .text-slate-300 {
+  color: #f1f5f9 !important;
+}
+
+html[data-high-contrast="true"] .panel-luxury,
+html[data-high-contrast="true"] .cosmic-rule {
+  border-color: rgba(229, 199, 107, 0.42) !important;
+}
+
+html[data-high-contrast="true"] .nav-group-label {
+  color: #f8e8b0 !important;
+}
+
+html[data-high-contrast="true"] button:focus-visible,
+html[data-high-contrast="true"] a:focus-visible,
+html[data-high-contrast="true"] input:focus-visible,
+html[data-high-contrast="true"] select:focus-visible,
+html[data-high-contrast="true"] textarea:focus-visible {
+  outline: 3px solid #f8e8b0 !important;
+  outline-offset: 2px;
+}
+
+html[data-reduce-motion="true"] *,
+html[data-reduce-motion="true"] *::before,
+html[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-reduce-motion="true"] .reveal {
+  opacity: 1 !important;
+  transform: none !important;
+}
+

@@ -26,6 +26,7 @@ import {
 import { GoogleGIcon } from '../ui/GoogleBrand';
 import { InstantDestinyPreview, type InstantBirthDraft } from '../ui/InstantDestinyPreview';
 import { LiveStatsBar } from '../ui/LiveStatsBar';
+import { AccessibilityQuickButton } from '../ui/AccessibilityControl';
 import type { Language } from '../../lib/types';
 
 export function LandingScreen({
@@ -87,14 +88,17 @@ export function LandingScreen({
             </a>
           </nav>
 
-          <button
-            type="button"
-            onClick={onOpenAuth}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#E5E7EB]/90 bg-white px-3.5 py-2 text-xs font-semibold text-[#1F1F1F] transition duration-200 hover:bg-[#F8FAFC] hover:shadow-[0_0_20px_rgba(212,175,55,0.28)] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <GoogleGIcon className="h-4 w-4" />
-            <span>{isVi ? 'Đăng nhập Gmail' : 'Google Sign In'}</span>
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <AccessibilityQuickButton lang={lang} variant="header" popoverAlign="right" />
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#E5E7EB]/90 bg-white px-3.5 py-2 text-xs font-semibold text-[#1F1F1F] transition duration-200 hover:bg-[#F8FAFC] hover:shadow-[0_0_20px_rgba(212,175,55,0.28)] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <GoogleGIcon className="h-4 w-4" />
+              <span>{isVi ? 'Đăng nhập Gmail' : 'Google Sign In'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
