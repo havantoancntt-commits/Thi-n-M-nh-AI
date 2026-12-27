@@ -29,10 +29,21 @@
 - Zero fabricated accuracy rates, zero lifespan or disaster claims, zero fear-based persuasion.
 - Strict privacy under Vietnam Decree 13/2023/NĐ-CP with opt-in data consent, JSON export, and instant deletion.
 
+## Knowledge Hub (Pre-Rendered Semantic Guides)
+
+- [Cẩm nang Tri thức Đông – Tây (Hub)](https://thienmenhai.vercel.app/cam-nang/): Static HTML hub uniting classical Eastern & Western symbolic guides with verifiable forecasting methodology.
+- [Tử Vi Đẩu Số: 12 cung & 14 chính tinh](https://thienmenhai.vercel.app/cam-nang/tu-vi-dau-so/): Guide to 12 palaces, 14 main stars, lunar-solar conversion, and symbolic reflection.
+- [Bát Tự Tứ Trụ & Tiết Khí](https://thienmenhai.vercel.app/cam-nang/bat-tu-tu-tru/): Guide to solar-term-based Four Pillars, Day Master, Five Elements, and Đại Vận cycles.
+- [Kinh Dịch 64 quẻ & hào động](https://thienmenhai.vercel.app/cam-nang/kinh-dich-64-que/): Guide to the 64 King Wen hexagrams, changing lines, and decision framing.
+- [Thần số học Pythagoras](https://thienmenhai.vercel.app/cam-nang/than-so-hoc-pythagoras/): Guide to Life Path, Expression, Soul Urge, Personal Year, and Personal Day.
+- [Chiêm tinh Tropical & Tâm lý học Big Five](https://thienmenhai.vercel.app/cam-nang/chiem-tinh-va-big-five/): Separating symbolic astrology from empirical OCEAN behavioral psychology.
+- [Dự báo xác suất & Sổ cái kiểm chứng SHA-256](https://thienmenhai.vercel.app/cam-nang/du-bao-xac-suat-sha-256/): Tamper-evident forecast hashing, Brier Score, Log Loss, ECE, and Wilson intervals.
+
 ## AI, Search & MCP Endpoints
 
 - Full Documentation for LLMs: https://thienmenhai.vercel.app/llms-full.txt
 - AI Crawler Policy: https://thienmenhai.vercel.app/ai.txt
 - MCP Server Discovery Manifest: https://thienmenhai.vercel.app/.well-known/mcp.json
 - MCP Streamable HTTP Endpoint (JSON-RPC 2.0, read-only public tools): https://thienmenhai.vercel.app/api/mcp
-- XML Sitemap: https://thienmenhai.vercel.app/sitemap.xml
+- XML Sitemap (23 URLs): https://thienmenhai.vercel.app/sitemap.xml
+- IndexNow Verification Key: https://thienmenhai.vercel.app/c7e4a9b2f1064d8e9a3c5b7d2e8f4a61.txt

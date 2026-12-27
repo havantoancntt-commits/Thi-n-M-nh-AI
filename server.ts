@@ -19,6 +19,8 @@ const app = createApiApp();
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
+    // Serve pre-rendered static Knowledge Hub guides before Vite's SPA fallback catches directory URLs.
+    app.use('/cam-nang', express.static(path.resolve(process.cwd(), 'public/cam-nang'), { index: 'index.html' }));
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

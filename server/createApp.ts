@@ -56,6 +56,11 @@ import {
   MCP_TOOLS,
   handleMcpRequest,
 } from './mcpServer';
+import {
+  CORE_INDEXNOW_URLS,
+  resolveIndexNowConfig,
+  submitIndexNow,
+} from './indexNow';
 import type { ScreenId, UserAccount } from '../src/lib/types';
 
 // Sliding-window in-memory rate limiter (bounded cleanup to avoid unbounded growth)
@@ -343,6 +348,10 @@ const adminBroadcastSchema = z.object({
   bodyEn: z.string().max(500).optional(),
   targetScreen: z.string().default('dashboard'),
   priority: z.enum(['high', 'normal', 'low']).default('normal'),
+});
+
+const indexNowSubmitSchema = z.object({
+  urls: z.array(z.string().url().max(512)).max(100).optional(),
 });
 
 export function createApiApp() {
@@ -1065,6 +1074,30 @@ export function createApiApp() {
       pushTargets: pushTargets.length,
       pushDelivered,
     });
+  });
+
+  // ---------- SEO IndexNow (Strictly System Admin) ----------
+  app.get('/api/seo/indexnow-status', requireAuth, requireAdmin, (_req, res) => {
+    const cfg = resolveIndexNowConfig();
+    res.json({
+      configured: true,
+      host: cfg.host,
+      keyLocation: cfg.keyLocation,
+      urlCount: CORE_INDEXNOW_URLS.length,
+    });
+  });
+
+  app.post('/api/seo/indexnow', requireAuth, requireAdmin, rateLimit(6, 60_000), async (req, res) => {
+    const parsed = indexNowSubmitSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'VALIDATION_ERROR',
+        message: 'Danh sách URL gửi tới IndexNow chưa hợp lệ.',
+      });
+      return;
+    }
+    const result = await submitIndexNow(parsed.data.urls);
+    res.status(result.ok ? 200 : 502).json(result);
   });
 
   // ---------- Public Read-Only MCP Server (Model Context Protocol JSON-RPC 2.0) ----------

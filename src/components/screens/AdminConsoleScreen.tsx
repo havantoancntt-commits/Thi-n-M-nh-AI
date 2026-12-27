@@ -4,6 +4,7 @@ import {
   BellRing,
   CheckCircle2,
   Download,
+  Globe,
   Lock,
   RefreshCw,
   Search,
@@ -53,6 +54,7 @@ export function AdminConsoleScreen({
   const [targetScreen, setTargetScreen] = useState<ScreenId>('dashboard');
   const [priority, setPriority] = useState<NotificationPriority>('normal');
   const [sending, setSending] = useState(false);
+  const [submittingIndexNow, setSubmittingIndexNow] = useState(false);
 
   const isAuthorizedAdmin = Boolean(
     user && user.role === 'admin' && user.email.toLowerCase() === 'prof.toan@gmail.com' && token
@@ -129,6 +131,47 @@ export function AdminConsoleScreen({
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  };
+
+  const handleSubmitIndexNow = async () => {
+    if (!token || submittingIndexNow) return;
+    setSubmittingIndexNow(true);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/seo/indexnow', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setErrorMsg(
+          data.message ||
+            (isVi
+              ? 'Không thể gửi thông báo lập chỉ mục IndexNow.'
+              : 'Failed to submit IndexNow ping.')
+        );
+        return;
+      }
+      setFeedback(
+        data.message ||
+          (isVi
+            ? `Đã gửi thành công ${data.submittedCount ?? 0} URL tới IndexNow.`
+            : `Submitted ${data.submittedCount ?? 0} URLs to IndexNow.`)
+      );
+    } catch {
+      setErrorMsg(
+        isVi
+          ? 'Lỗi kết nối khi gửi thông báo IndexNow.'
+          : 'Network error while submitting IndexNow.'
+      );
+    } finally {
+      setSubmittingIndexNow(false);
+    }
   };
 
   const handleSendBroadcast = async (e: React.FormEvent) => {
@@ -223,6 +266,15 @@ export function AdminConsoleScreen({
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
               <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSubmitIndexNow}
+              disabled={submittingIndexNow}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#D4AF37]/30 px-3.5 text-xs font-medium text-[#E5C76B] hover:bg-[#D4AF37]/10 disabled:opacity-60 cursor-pointer"
+            >
+              <Globe className={`h-3.5 w-3.5 ${submittingIndexNow ? 'animate-pulse' : ''}`} aria-hidden="true" />
+              <span>{submittingIndexNow ? (isVi ? 'Đang gửi…' : 'Submitting…') : (isVi ? 'Gửi IndexNow' : 'Ping IndexNow')}</span>
             </button>
             <button
               type="button"

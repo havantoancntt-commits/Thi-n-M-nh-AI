@@ -484,6 +484,16 @@
   ],
   "visitEvents": [
     {
+      "id": "a3cb2d8d-01ff-4bf4-98ff-59a9475598e0",
+      "sessionHash": "af02d1640aafac5d",
+      "userId": null,
+      "screen": "landing",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-27T13:57:37.149Z"
+    },
+    {
       "id": "79ba7686-f286-40d0-b7cd-ea8211998cc8",
       "sessionHash": "992f624660d4fca7",
       "userId": null,

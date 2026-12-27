@@ -81,6 +81,9 @@ export function LandingScreen({
             <a href="#verification" className="header-nav-link whitespace-nowrap shrink-0">
               {isVi ? 'Kiểm chứng' : 'Verification'}
             </a>
+            <a href="/cam-nang/" className="header-nav-link whitespace-nowrap shrink-0 text-[#E5C76B]/90 hover:text-[#F8E8B0]">
+              {isVi ? 'Cẩm nang' : 'Guides'}
+            </a>
           </nav>
 
           <button
@@ -479,6 +482,12 @@ export function LandingScreen({
           <span className="font-semibold text-[#E5C76B]">Giáo Sư – Prof.TOAN</span>
         </p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-slate-300">
+          <a
+            href="/cam-nang/"
+            className="font-medium text-[#E5C76B] hover:text-[#F8E8B0] underline decoration-[#D4AF37]/40 underline-offset-4"
+          >
+            {isVi ? 'Cẩm nang Tri thức Đông – Tây' : 'Knowledge Hub'}
+          </a>
           <button
             type="button"
             onClick={() => onOpenLegal('terms')}

@@ -99,6 +99,8 @@ export default defineConfig(() => {
             /^\/robots\.txt$/,
             /^\/sitemap\.xml$/,
             /^\/google[a-f0-9]+\.html$/,
+            /^\/[a-f0-9]{32}\.txt$/,
+            /^\/cam-nang(\/|$)/,
             /^\/llms(-full)?\.txt$/,
             /^\/ai\.txt$/,
           ],
