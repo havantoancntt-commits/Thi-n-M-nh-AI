@@ -881,10 +881,19 @@ export function createApiApp() {
       ? Math.max(0, Math.min(999, Math.floor(currentStreakRaw)))
       : undefined;
 
+    const rawMirrorStatus = req.body?.decisionMirrorStatus;
+    const decisionMirrorStatus: 'none' | 'locked_pending_review' | 'reviewed' | undefined =
+      rawMirrorStatus === 'none' ||
+      rawMirrorStatus === 'locked_pending_review' ||
+      rawMirrorStatus === 'reviewed'
+        ? rawMirrorStatus
+        : undefined;
+
     const { created, notifications } = syncUserSmartNotifications(req.authUser!.id, {
       localHour,
       checkedInToday,
       currentStreak,
+      decisionMirrorStatus,
     });
     const prefs = getUserNotificationPrefs(req.authUser!.id);
     const subs = getUserPushSubscriptions(req.authUser!.id);

@@ -88,6 +88,7 @@ export interface SmartNotificationInput {
   includeDailyBriefing?: boolean;
   checkedInToday?: boolean;
   currentStreak?: number;
+  decisionMirrorStatus?: 'none' | 'locked_pending_review' | 'reviewed';
   preferences?: Partial<NotificationPreferences>;
   existingDedupeKeys?: Set<string>;
 }
@@ -311,6 +312,27 @@ export function buildPersonalizedNotifications(
       actionLabelVi: 'Check-in ngay',
       actionLabelEn: 'Check in now',
       dedupeKey: `streak-saver:${dayKey}`,
+    });
+  }
+
+  // 5b. 21:00 Decision Mirror Evening Review reminder (calm, respects quiet hours)
+  if (
+    prefs.streakSaver &&
+    input.decisionMirrorStatus === 'locked_pending_review' &&
+    hourNow >= 20 &&
+    !isWithinQuietHours(hourNow, prefs)
+  ) {
+    pushCandidate({
+      category: 'streak_saver',
+      priority: 'normal',
+      titleVi: 'Đã đến giờ đóng Khế ước 24h hôm nay',
+      titleEn: 'Close your 24h Decision Mirror',
+      bodyVi: 'Chỉ mất 20 giây chấm kết quả thật, mức năng lượng và độ tập trung để Gương Hiệu chuẩn học từ chính bạn.',
+      bodyEn: 'Take 20 seconds to log today’s real outcome, energy, and focus to keep your Decision Mirror accurate.',
+      targetScreen: 'dashboard',
+      actionLabelVi: 'Chấm tối ngay',
+      actionLabelEn: 'Review now',
+      dedupeKey: `mirror-evening:${dayKey}`,
     });
   }
 

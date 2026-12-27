@@ -176,3 +176,46 @@ test('generateDailyBriefingICS outputs valid RFC 5545 calendar with 3 events and
   assert.match(quietMsg, /yên lặng/);
 });
 
+test('Decision Mirror evening reminder fires at 21:00 when locked pending review and honors quiet hours', () => {
+  const base = {
+    userId: 'u-mirror',
+    birth: null,
+    batTu: null,
+    natal: null,
+    predictions: [],
+    hasBigFive: false,
+    preferences: { maxDailyAlerts: 6 },
+  };
+
+  const at21 = buildPersonalizedNotifications({
+    ...base,
+    now: new Date(2026, 11, 27, 21, 0, 0),
+    localHour: 21,
+    decisionMirrorStatus: 'locked_pending_review',
+  });
+  assert.ok(at21.some((n) => n.dedupeKey === 'mirror-evening:2026-12-27'));
+
+  const at15 = buildPersonalizedNotifications({
+    ...base,
+    now: new Date(2026, 11, 27, 15, 0, 0),
+    localHour: 15,
+    decisionMirrorStatus: 'locked_pending_review',
+  });
+  assert.equal(at15.some((n) => n.dedupeKey.startsWith('mirror-evening:')), false);
+
+  const at22 = buildPersonalizedNotifications({
+    ...base,
+    now: new Date(2026, 11, 27, 22, 0, 0),
+    localHour: 22,
+    decisionMirrorStatus: 'locked_pending_review',
+  });
+  assert.equal(at22.some((n) => n.dedupeKey.startsWith('mirror-evening:')), false);
+
+  const reviewed = buildPersonalizedNotifications({
+    ...base,
+    now: new Date(2026, 11, 27, 21, 0, 0),
+    localHour: 21,
+    decisionMirrorStatus: 'reviewed',
+  });
+  assert.equal(reviewed.some((n) => n.dedupeKey.startsWith('mirror-evening:')), false);
+});

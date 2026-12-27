@@ -484,6 +484,396 @@
   ],
   "visitEvents": [
     {
+      "id": "a1d040d2-9520-4688-8de0-be17e2f20e7c",
+      "sessionHash": "deff65e3e4c27419",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-27T14:35:34.644Z"
+    },
+    {
+      "id": "6408f844-89d1-4f7b-88ef-d332226cab5e",
+      "sessionHash": "deff65e3e4c27419",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "localhost",
+      "timestamp": "2026-12-27T14:35:20.502Z"
+    },
+    {
+      "id": "65ca296d-a2e8-43b6-b905-10a44f46cdbe",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:35:07.883Z"
+    },
+    {
+      "id": "780db6d5-bcbc-447d-8c4b-34fa4b9d618e",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:34:56.019Z"
+    },
+    {
+      "id": "42a15d81-1147-466f-a125-ce8f0a6f3ae9",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:34:52.103Z"
+    },
+    {
+      "id": "9af197f2-d006-4a81-bdc3-913ff543c9d0",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:34:46.833Z"
+    },
+    {
+      "id": "5c5b6aaa-a600-4bda-82da-f78a7bbc5bfc",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:34:43.225Z"
+    },
+    {
+      "id": "a4349048-5a63-4d2b-9c34-84ab3d638a5b",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:34:33.184Z"
+    },
+    {
+      "id": "ae30ebca-8bf4-4d7a-847c-ce9668867491",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:34:18.417Z"
+    },
+    {
+      "id": "7c465445-39e1-4b8a-af56-d4b943a5e09d",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:34:12.170Z"
+    },
+    {
+      "id": "464e93dc-a540-40fa-833e-4a1a3dff3bb6",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:34:10.240Z"
+    },
+    {
+      "id": "252965f4-5cba-4939-bdde-b13c315f40bd",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:34:08.318Z"
+    },
+    {
+      "id": "ce25bc0e-feb9-4bde-8aae-d88b947d68d7",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:33:51.964Z"
+    },
+    {
+      "id": "9ad351b5-0fb2-43ea-8e21-a9c9121ef1a5",
+      "sessionHash": "deff65e3e4c27419",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-27T14:33:40.723Z"
+    },
+    {
+      "id": "09c11e09-14cb-4ea1-af9b-fc5d579bf7ae",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:33:32.809Z"
+    },
+    {
+      "id": "52847355-bc63-4ce2-899f-71f4ebe7d2da",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:33:28.243Z"
+    },
+    {
+      "id": "38c3f0d7-55ed-44ec-9d2e-8be03d671ee5",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:33:22.095Z"
+    },
+    {
+      "id": "eb4a1927-fe82-4015-9da7-645e04a359ee",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:33:20.133Z"
+    },
+    {
+      "id": "7adaa7db-cc52-46b4-9290-37c2b3c6b10c",
+      "sessionHash": "deff65e3e4c27419",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-27T14:32:47.385Z"
+    },
+    {
+      "id": "7983868e-6c10-4f5a-a540-1320f67c7f7b",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:31:46.779Z"
+    },
+    {
+      "id": "6f4a97c9-63ab-4db5-81a6-cbcc25ee22f1",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "profile",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:31:37.083Z"
+    },
+    {
+      "id": "9b042d1b-7993-4b64-9bd5-f1fdfd5f7b01",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:31:26.748Z"
+    },
+    {
+      "id": "1d1cfcd7-2b9c-4b43-a432-90105d4f12f9",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:31:25.283Z"
+    },
+    {
+      "id": "4269ec1e-9943-48b2-8061-145b3f518d11",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:31:23.575Z"
+    },
+    {
+      "id": "d1d1c7f5-3256-45c7-8276-033ceffcc562",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:31:21.569Z"
+    },
+    {
+      "id": "75473a2c-d787-45b0-bd50-b2abdcec3c5d",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:30:51.368Z"
+    },
+    {
+      "id": "b7a23f8b-c448-430a-a838-150d609c4bc4",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:30:39.226Z"
+    },
+    {
+      "id": "288858a7-8698-48ab-8906-2165e1fc361f",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:29:46.364Z"
+    },
+    {
+      "id": "1d46ade1-073c-4c19-b189-62db319b0f3c",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:29:42.223Z"
+    },
+    {
+      "id": "054fc664-7d5f-4b00-a8af-66b44f96be32",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:29:23.454Z"
+    },
+    {
+      "id": "87ce602d-72dc-4bee-8fd4-cdabc67d12c1",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "birth-input",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:29:16.133Z"
+    },
+    {
+      "id": "59f3e0e8-2edb-48cb-8123-da9fff7cc17b",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:28:58.851Z"
+    },
+    {
+      "id": "a83eed1d-acde-4a7c-a398-d8f6b7fae966",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:28:53.538Z"
+    },
+    {
+      "id": "1f5fee99-302d-4c01-833b-99f80bcdbfaa",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:28:51.408Z"
+    },
+    {
+      "id": "345e98b4-70ef-4593-af17-f12dcfdaae58",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:28:46.425Z"
+    },
+    {
+      "id": "8ef7231d-48a8-4a76-8047-a0828cd8d1a0",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:27:58.487Z"
+    },
+    {
+      "id": "3d29aa7e-4cf8-4a8e-bffb-5cb8e55f7578",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:27:51.551Z"
+    },
+    {
+      "id": "516996a4-351f-4492-8460-c29159b94da8",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:27:46.110Z"
+    },
+    {
+      "id": "f86a904b-d5bf-4860-8c58-eec7a21f4310",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:27:41.883Z"
+    },
+    {
       "id": "ad0842bd-b898-4654-acdf-b816b7cab366",
       "sessionHash": "999641ac1274aac6",
       "userId": null,
@@ -1512,9 +1902,9 @@
   ],
   "notificationPrefs": {},
   "pushSubscriptions": [],
-  "totalVisitsLifetime": 99,
+  "totalVisitsLifetime": 138,
   "dailyVisitCounts": {
-    "2026-12-27": 9,
+    "2026-12-27": 48,
     "2026-12-26": 90
   },
   "peakOnlineByDate": {
@@ -1523,11 +1913,19 @@
   "activePresence": [
     {
       "sessionHash": "999641ac1274aac6",
-      "screen": "landing",
+      "screen": "dashboard",
       "device": "mobile",
       "lang": "vi",
       "authenticated": false,
-      "lastSeenMs": 1798381137069
+      "lastSeenMs": 1798382133056
+    },
+    {
+      "sessionHash": "deff65e3e4c27419",
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "vi",
+      "authenticated": false,
+      "lastSeenMs": 1798382134644
     }
   ]
 }

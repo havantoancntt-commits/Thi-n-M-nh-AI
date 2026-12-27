@@ -1033,7 +1033,12 @@ export function getUserNotifications(userId: string): NotificationItem[] {
 
 export function syncUserSmartNotifications(
   userId: string,
-  options?: { localHour?: number; checkedInToday?: boolean; currentStreak?: number }
+  options?: {
+    localHour?: number;
+    checkedInToday?: boolean;
+    currentStreak?: number;
+    decisionMirrorStatus?: 'none' | 'locked_pending_review' | 'reviewed';
+  }
 ): {
   created: NotificationItem[];
   notifications: NotificationItem[];
@@ -1063,6 +1068,7 @@ export function syncUserSmartNotifications(
     includeDailyBriefing: true,
     checkedInToday: options?.checkedInToday,
     currentStreak: options?.currentStreak,
+    decisionMirrorStatus: options?.decisionMirrorStatus,
     preferences,
     existingDedupeKeys,
   });

@@ -83,6 +83,12 @@ import {
   computeDailyStreak,
   type DailyCheckInEntry,
 } from '../lib/calculations/dailyPulse';
+import {
+  computeMirrorStorageKey,
+  getDecisionMirrorStatusForDate,
+  loadMirrorEntries,
+  toLocalDateIso,
+} from '../lib/calculations/decisionMirror';
 import { evaluatePredictions } from '../lib/forecast/metrics';
 import type { ShareCardVariant } from '../lib/share/destinyCard';
 
@@ -320,12 +326,16 @@ export default function WorkspaceShell({
         // ignore storage errors
       }
       const localHour = new Date().getHours();
+      const decisionMirrorStatus = getDecisionMirrorStatusForDate(
+        loadMirrorEntries(computeMirrorStorageKey(user?.id ?? null)),
+        toLocalDateIso(new Date())
+      );
 
       if (token && user) {
         const res = await fetch('/api/notifications/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ localHour, checkedInToday, currentStreak }),
+          body: JSON.stringify({ localHour, checkedInToday, currentStreak, decisionMirrorStatus }),
         });
         if (res.ok) {
           const data = await res.json();
@@ -345,6 +355,7 @@ export default function WorkspaceShell({
           includeDailyBriefing: true,
           checkedInToday,
           currentStreak,
+          decisionMirrorStatus,
           preferences: notifPrefs,
         }).map((item, idx) => ({ ...item, id: `local-${idx}-${item.dedupeKey}` }));
         setNotifications(localItems);

@@ -23,6 +23,7 @@ import { UserAvatar } from '../ui/GoogleBrand';
 import { AnimatedNumber } from '../ui/SmartEffects';
 import { MeridianHeaderLine, SacredMandala } from '../ui/SacredEffects';
 import { DailyPulseWidget } from '../ui/DailyPulseWidget';
+import { DecisionMirrorWidget } from '../ui/DecisionMirrorWidget';
 import type { ShareCardVariant } from '../../lib/share/destinyCard';
 
 const CITY_PRESETS = [
@@ -126,6 +127,15 @@ export function DashboardScreen({
         natal={natal}
         onOpenShareCard={onOpenShareCard}
         onNavigate={onNavigate}
+      />
+
+      {/* Proprietary 24h Decision Mirror & Personal Calibration Loop */}
+      <DecisionMirrorWidget
+        lang={lang}
+        user={user}
+        birth={birth}
+        batTu={batTu}
+        natal={natal}
       />
 
       {/* Core Metric Strip — Clean single-level cards with tabular numbers */}
