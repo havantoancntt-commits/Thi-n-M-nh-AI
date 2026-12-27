@@ -194,3 +194,71 @@ export function trackVisitEvent(params: {
     }),
   }).catch(() => {});
 }
+
+export async function sendPresenceHeartbeat(params: {
+  screen: ScreenId;
+  lang: Language;
+  token?: string | null;
+}): Promise<import('../types').PublicLiveStats | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (params.token) {
+      headers.Authorization = `Bearer ${params.token}`;
+    }
+    const res = await fetch('/api/telemetry/heartbeat', {
+      method: 'POST',
+      headers,
+      keepalive: true,
+      body: JSON.stringify({
+        sessionId: getAnonSessionId(),
+        screen: params.screen,
+        device: detectDevice(),
+        lang: params.lang,
+      }),
+    });
+    if (!res.ok || res.status === 204) return null;
+    const data = (await res.json()) as import('../types').PublicLiveStats;
+    if (typeof data?.onlineNow !== 'number' || typeof data?.totalVisits !== 'number') {
+      return null;
+    }
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export function sendPresenceLeave(): void {
+  if (typeof window === 'undefined') return;
+  const payload = JSON.stringify({ sessionId: getAnonSessionId() });
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      const blob = new Blob([payload], { type: 'text/plain;charset=UTF-8' });
+      const queued = navigator.sendBeacon('/api/telemetry/leave', blob);
+      if (queued) return;
+    }
+  } catch {
+    // fallback to keepalive fetch
+  }
+  fetch('/api/telemetry/leave', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    keepalive: true,
+    body: payload,
+  }).catch(() => {});
+}
+
+export async function fetchPublicLiveStats(): Promise<import('../types').PublicLiveStats | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const res = await fetch('/api/stats/live', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = (await res.json()) as import('../types').PublicLiveStats;
+    if (typeof data?.onlineNow !== 'number' || typeof data?.totalVisits !== 'number') {
+      return null;
+    }
+    return data;
+  } catch {
+    return null;
+  }
+}

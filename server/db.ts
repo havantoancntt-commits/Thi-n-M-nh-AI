@@ -15,6 +15,13 @@ import {
   buildPersonalizedNotifications,
   isValidPushEndpointUrl,
 } from '../src/lib/notifications/smartEngine';
+import {
+  PresenceTracker,
+  getVietnamDateKey,
+  hashSessionId,
+  type ActivePresenceEntry,
+  type DeviceKind,
+} from './presenceTracker';
 import type {
   AdminOverviewStats,
   AdminUserRow,
@@ -29,6 +36,7 @@ import type {
   NotificationPriority,
   PredictionOutcomeRecord,
   PredictionRecord,
+  PublicLiveStats,
   PushSubscriptionPayload,
   ScreenId,
   UserAccount,
@@ -94,10 +102,17 @@ interface DatabaseState {
   councilSessions: CouncilSession[];
   auditLogs: AuditLogEntry[];
   visitEvents: StoredVisitEvent[];
+  totalVisitsLifetime?: number;
+  dailyVisitCounts?: Record<string, number>;
+  peakOnlineByDate?: Record<string, number>;
+  activePresence?: ActivePresenceEntry[];
   notifications: NotificationItem[];
   notificationPrefs: Record<string, NotificationPreferences>;
   pushSubscriptions: StoredPushSubscription[];
 }
+
+const presenceTracker = new PresenceTracker();
+let lastPresenceFlushMs = 0;
 
 export const IS_SERVERLESS = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
@@ -264,6 +279,23 @@ function loadState(): DatabaseState {
         u.role = isAllowedAdmin ? 'admin' : 'user';
         if (!u.status) u.status = 'active';
       }
+      // Initialize honest lifetime counter from real recorded events if migrating older store
+      if (typeof loaded.totalVisitsLifetime !== 'number') {
+        loaded.totalVisitsLifetime = loaded.visitEvents.length;
+      }
+      if (!loaded.dailyVisitCounts || typeof loaded.dailyVisitCounts !== 'object') {
+        const counts: Record<string, number> = {};
+        for (const v of loaded.visitEvents) {
+          const ts = Date.parse(v.timestamp);
+          const day = Number.isNaN(ts) ? v.timestamp.slice(0, 10) : getVietnamDateKey(ts);
+          counts[day] = (counts[day] ?? 0) + 1;
+        }
+        loaded.dailyVisitCounts = counts;
+      }
+      if (!loaded.peakOnlineByDate || typeof loaded.peakOnlineByDate !== 'object') {
+        loaded.peakOnlineByDate = {};
+      }
+      presenceTracker.hydrateEntries(loaded.activePresence, Date.now());
       stateCache = loaded;
       return stateCache;
     }
@@ -799,37 +831,166 @@ export function recordVisitEvent(params: {
   sessionId: string;
   userId?: string | null;
   screen: string;
-  device: 'mobile' | 'desktop' | 'tablet';
+  device: DeviceKind;
   lang: Language;
   referrerHost?: string | null;
-}): void {
+}): { counted: boolean; stats: PublicLiveStats } {
   const state = loadState();
-  const now = new Date().toISOString();
-  const sessionHash = crypto
-    .createHash('sha256')
-    .update(params.sessionId.slice(0, 128))
-    .digest('hex')
-    .slice(0, 16);
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  const sessionHash = hashSessionId(params.sessionId);
 
-  state.visitEvents.unshift({
-    id: crypto.randomUUID(),
+  // Always refresh real-time presence
+  const onlineNow = presenceTracker.touch({
     sessionHash,
-    userId: params.userId ?? null,
-    screen: params.screen.slice(0, 40),
+    screen: params.screen,
     device: params.device,
     lang: params.lang,
-    referrerHost: params.referrerHost ? params.referrerHost.slice(0, 120) : null,
-    timestamp: now,
+    authenticated: Boolean(params.userId),
+    nowMs,
   });
-  if (state.visitEvents.length > 5000) {
-    state.visitEvents = state.visitEvents.slice(0, 5000);
+
+  const dateKey = getVietnamDateKey(nowMs);
+  state.peakOnlineByDate = state.peakOnlineByDate ?? {};
+  if (onlineNow > (state.peakOnlineByDate[dateKey] ?? 0)) {
+    state.peakOnlineByDate[dateKey] = onlineNow;
   }
 
-  if (params.userId) {
-    const u = state.users.find((usr) => usr.id === params.userId);
-    if (u) u.lastActiveAt = now;
+  // Deduplicate rapid duplicate mounts (e.g. React StrictMode double effect)
+  const shouldCount = presenceTracker.shouldCountVisit({
+    sessionHash,
+    screen: params.screen,
+    nowMs,
+  });
+
+  if (shouldCount) {
+    state.visitEvents.unshift({
+      id: crypto.randomUUID(),
+      sessionHash,
+      userId: params.userId ?? null,
+      screen: params.screen.slice(0, 40),
+      device: params.device,
+      lang: params.lang,
+      referrerHost: params.referrerHost ? params.referrerHost.slice(0, 120) : null,
+      timestamp: now,
+    });
+    if (state.visitEvents.length > 5000) {
+      state.visitEvents = state.visitEvents.slice(0, 5000);
+    }
+
+    state.totalVisitsLifetime = Math.max(
+      state.visitEvents.length,
+      (state.totalVisitsLifetime ?? 0) + 1
+    );
+    state.dailyVisitCounts = state.dailyVisitCounts ?? {};
+    state.dailyVisitCounts[dateKey] = (state.dailyVisitCounts[dateKey] ?? 0) + 1;
+
+    // Keep last 400 days in daily summary map
+    const keys = Object.keys(state.dailyVisitCounts).sort();
+    if (keys.length > 400) {
+      for (const oldKey of keys.slice(0, keys.length - 400)) {
+        delete state.dailyVisitCounts[oldKey];
+      }
+    }
+
+    if (params.userId) {
+      const u = state.users.find((usr) => usr.id === params.userId);
+      if (u) u.lastActiveAt = now;
+    }
+
+    state.activePresence = presenceTracker.exportEntries(nowMs);
+    lastPresenceFlushMs = nowMs;
+    saveState(state);
+  } else if (nowMs - lastPresenceFlushMs > 30_000) {
+    state.activePresence = presenceTracker.exportEntries(nowMs);
+    lastPresenceFlushMs = nowMs;
+    saveState(state);
   }
+
+  return { counted: shouldCount, stats: computePublicLiveStats(state, nowMs) };
+}
+
+export function touchPresence(params: {
+  sessionId: string;
+  screen: string;
+  device: DeviceKind;
+  lang: Language;
+  userId?: string | null;
+}): PublicLiveStats {
+  const state = loadState();
+  const nowMs = Date.now();
+  const sessionHash = hashSessionId(params.sessionId);
+  const onlineNow = presenceTracker.touch({
+    sessionHash,
+    screen: params.screen,
+    device: params.device,
+    lang: params.lang,
+    authenticated: Boolean(params.userId),
+    nowMs,
+  });
+
+  const dateKey = getVietnamDateKey(nowMs);
+  state.peakOnlineByDate = state.peakOnlineByDate ?? {};
+  const reachedNewPeak = onlineNow > (state.peakOnlineByDate[dateKey] ?? 0);
+  if (reachedNewPeak) {
+    state.peakOnlineByDate[dateKey] = onlineNow;
+  }
+
+  // Persist presence sparingly (on new daily peak or every 30s) to minimize disk writes
+  if (reachedNewPeak || nowMs - lastPresenceFlushMs > 30_000) {
+    state.activePresence = presenceTracker.exportEntries(nowMs);
+    lastPresenceFlushMs = nowMs;
+    saveState(state);
+  }
+
+  return computePublicLiveStats(state, nowMs);
+}
+
+export function leavePresence(sessionId: string): PublicLiveStats {
+  const state = loadState();
+  const nowMs = Date.now();
+  const sessionHash = hashSessionId(sessionId);
+  presenceTracker.leave(sessionHash, nowMs);
+  state.activePresence = presenceTracker.exportEntries(nowMs);
+  lastPresenceFlushMs = nowMs;
   saveState(state);
+  return computePublicLiveStats(state, nowMs);
+}
+
+function computePublicLiveStats(state: DatabaseState, nowMs: number = Date.now()): PublicLiveStats {
+  const dateKey = getVietnamDateKey(nowMs);
+  const { onlineNow } = presenceTracker.getOnlineBreakdown(nowMs);
+  const peakOnlineToday = Math.max(onlineNow, state.peakOnlineByDate?.[dateKey] ?? 0);
+
+  const uniqueToday = new Set<string>();
+  let fallbackTodayCount = 0;
+  for (const v of state.visitEvents) {
+    const ts = Date.parse(v.timestamp);
+    const day = Number.isNaN(ts) ? v.timestamp.slice(0, 10) : getVietnamDateKey(ts);
+    if (day === dateKey) {
+      uniqueToday.add(v.sessionHash);
+      fallbackTodayCount += 1;
+    }
+  }
+
+  const todayVisits = Math.max(fallbackTodayCount, state.dailyVisitCounts?.[dateKey] ?? 0);
+  const totalVisits = Math.max(state.visitEvents.length, state.totalVisitsLifetime ?? 0);
+
+  return {
+    onlineNow,
+    peakOnlineToday,
+    todayVisits,
+    uniqueSessionsToday: uniqueToday.size,
+    totalVisits,
+    dateKey,
+    storageScope: IS_SERVERLESS ? 'SERVERLESS_EPHEMERAL' : 'PERSISTENT_STORE',
+    updatedAt: new Date(nowMs).toISOString(),
+  };
+}
+
+export function getPublicLiveStats(): PublicLiveStats {
+  const state = loadState();
+  return computePublicLiveStats(state, Date.now());
 }
 
 /* =========================================================================
@@ -1055,7 +1216,7 @@ export function getAdminOverview(
   const state = loadState();
   const now = Date.now();
   const dayMs = 86_400_000;
-  const todayStr = new Date(now).toISOString().slice(0, 10);
+  const todayStr = getVietnamDateKey(now);
 
   const active24h = state.users.filter((u) => {
     const t = Date.parse(u.lastActiveAt || u.createdAt);
@@ -1071,20 +1232,25 @@ export function getAdminOverview(
     return !Number.isNaN(t) && now - t <= 7 * dayMs;
   });
 
-  // 14-day daily visits series
+  // 14-day daily visits series (Vietnam UTC+7 boundaries)
   const dailyMap = new Map<string, { visits: number; sessions: Set<string> }>();
   for (let i = 13; i >= 0; i--) {
-    const d = new Date(now - i * dayMs).toISOString().slice(0, 10);
+    const d = getVietnamDateKey(now - i * dayMs);
     dailyMap.set(d, { visits: 0, sessions: new Set<string>() });
   }
   const screenCounts = new Map<string, number>();
   const deviceSplit = { mobile: 0, desktop: 0, tablet: 0 };
   const languageSplit = { vi: 0, en: 0 };
-  let todayVisits = 0;
+  const uniqueTodaySessions = new Set<string>();
+  let todayVisitsFallback = 0;
 
   for (const v of state.visitEvents) {
-    const day = v.timestamp.slice(0, 10);
-    if (day === todayStr) todayVisits += 1;
+    const ts = Date.parse(v.timestamp);
+    const day = Number.isNaN(ts) ? v.timestamp.slice(0, 10) : getVietnamDateKey(ts);
+    if (day === todayStr) {
+      todayVisitsFallback += 1;
+      uniqueTodaySessions.add(v.sessionHash);
+    }
     const bucket = dailyMap.get(day);
     if (bucket) {
       bucket.visits += 1;
@@ -1097,7 +1263,7 @@ export function getAdminOverview(
 
   const dailyVisits14d = Array.from(dailyMap.entries()).map(([date, info]) => ({
     date,
-    visits: info.visits,
+    visits: Math.max(info.visits, state.dailyVisitCounts?.[date] ?? 0),
     uniqueSessions: info.sessions.size,
   }));
 
@@ -1107,6 +1273,10 @@ export function getAdminOverview(
     .slice(0, 8);
 
   const uniquePushUsers = new Set(state.pushSubscriptions.map((s) => s.userId)).size;
+  const presence = presenceTracker.getOnlineBreakdown(now);
+  const peakOnlineToday = Math.max(presence.onlineNow, state.peakOnlineByDate?.[todayStr] ?? 0);
+  const todayVisits = Math.max(todayVisitsFallback, state.dailyVisitCounts?.[todayStr] ?? 0);
+  const totalVisits = Math.max(state.visitEvents.length, state.totalVisitsLifetime ?? 0);
 
   return {
     generatedAt: new Date(now).toISOString(),
@@ -1117,7 +1287,7 @@ export function getAdminOverview(
       activeUsers24h: active24h,
       activeUsers7d: active7d,
       suspendedUsers: state.users.filter((u) => u.status === 'suspended').length,
-      totalVisits: state.visitEvents.length,
+      totalVisits,
       todayVisits,
       uniqueSessions7d: new Set(visits7d.map((v) => v.sessionHash)).size,
       predictionsTotal: state.predictions.length,
@@ -1126,6 +1296,15 @@ export function getAdminOverview(
       pushSubscribers: uniquePushUsers,
       notificationsSent: state.notifications.length,
       notificationsRead: state.notifications.filter((n) => Boolean(n.readAt)).length,
+    },
+    livePresence: {
+      onlineNow: presence.onlineNow,
+      onlineAuthenticated: presence.onlineAuthenticated,
+      onlineDevices: presence.onlineDevices,
+      onlineScreens: presence.onlineScreens,
+      peakOnlineToday,
+      uniqueSessionsToday: uniqueTodaySessions.size,
+      storageScope: IS_SERVERLESS ? 'SERVERLESS_EPHEMERAL' : 'PERSISTENT_STORE',
     },
     dailyVisits14d,
     topScreens,

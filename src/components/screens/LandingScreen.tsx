@@ -25,6 +25,7 @@ import {
 } from '../ui/SacredEffects';
 import { GoogleGIcon } from '../ui/GoogleBrand';
 import { InstantDestinyPreview, type InstantBirthDraft } from '../ui/InstantDestinyPreview';
+import { LiveStatsBar } from '../ui/LiveStatsBar';
 import type { Language } from '../../lib/types';
 
 export function LandingScreen({
@@ -473,7 +474,7 @@ export function LandingScreen({
         </section>
       </main>
 
-      <footer className="border-t border-[#D4AF37]/15 bg-[#050810] px-4 py-10 text-center">
+      <footer className="border-t border-[#D4AF37]/15 bg-[#050810] px-4 pt-10 pb-24 text-center sm:py-10">
         <p className="font-display text-xl font-semibold text-[#F5F2EA]">
           Thiên Mệnh AI <span className="text-[#D4AF37]">·</span> Omni Destiny Intelligence
         </p>
@@ -510,6 +511,9 @@ export function LandingScreen({
             <Heart className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{isVi ? 'Ủng hộ nghiên cứu' : 'Support Research'}</span>
           </button>
+        </div>
+        <div className="flex justify-center">
+          <LiveStatsBar lang={lang} screen="landing" />
         </div>
         <p className="mt-4 text-[11px] text-slate-500">
           © 2026 Thiên Mệnh AI · {isVi ? 'Nền tảng nghiên cứu văn hóa, tự chiêm nghiệm & dự báo xác suất có kiểm chứng — không mê tín dị đoan.' : 'Cultural reflection & verifiable probabilistic forecasting.'}

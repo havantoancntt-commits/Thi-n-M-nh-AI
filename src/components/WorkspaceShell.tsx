@@ -77,6 +77,7 @@ import {
   buildPersonalizedNotifications,
 } from '../lib/notifications/smartEngine';
 import { trackVisitEvent } from '../lib/notifications/pushClient';
+import { useLiveStats } from '../hooks/useLiveStats';
 import {
   computeDailyPulse,
   computeDailyStreak,
@@ -265,10 +266,11 @@ export default function WorkspaceShell({
     return () => navigator.serviceWorker.removeEventListener('message', onSwMsg);
   }, [setScreen]);
 
-  // Privacy-safe screen visit tracking
+  // Privacy-safe screen visit tracking & live presence heartbeat
   useEffect(() => {
     trackVisitEvent({ screen, lang, token });
   }, [screen, lang, token]);
+  useLiveStats({ screen, lang, token, pollStats: false });
 
   // Deterministic calculations strictly computed from real user birth data
   const batTu = useMemo(() => (birth ? calculateBatTu(birth) : null), [birth]);

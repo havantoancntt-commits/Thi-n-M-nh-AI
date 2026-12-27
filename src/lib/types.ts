@@ -361,6 +361,27 @@ export interface AdminDailyVisit {
   uniqueSessions: number;
 }
 
+export interface PublicLiveStats {
+  onlineNow: number;
+  peakOnlineToday: number;
+  todayVisits: number;
+  uniqueSessionsToday: number;
+  totalVisits: number;
+  dateKey: string;
+  storageScope: 'PERSISTENT_STORE' | 'SERVERLESS_EPHEMERAL';
+  updatedAt: string;
+}
+
+export interface AdminLivePresence {
+  onlineNow: number;
+  onlineAuthenticated: number;
+  onlineDevices: { mobile: number; desktop: number; tablet: number };
+  onlineScreens: { screen: string; count: number }[];
+  peakOnlineToday: number;
+  uniqueSessionsToday: number;
+  storageScope: 'PERSISTENT_STORE' | 'SERVERLESS_EPHEMERAL';
+}
+
 export interface AdminOverviewStats {
   generatedAt: string;
   adminEmail: string;
@@ -380,6 +401,7 @@ export interface AdminOverviewStats {
     notificationsSent: number;
     notificationsRead: number;
   };
+  livePresence?: AdminLivePresence;
   dailyVisits14d: AdminDailyVisit[];
   topScreens: { screen: string; count: number }[];
   deviceSplit: { mobile: number; desktop: number; tablet: number };

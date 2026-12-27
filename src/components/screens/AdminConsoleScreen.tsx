@@ -91,6 +91,17 @@ export function AdminConsoleScreen({
     loadData();
   }, [loadData]);
 
+  // Auto-refresh live presence & stats every 15s while Admin overview tab is visible
+  useEffect(() => {
+    if (!isAuthorizedAdmin || tab !== 'overview') return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadData();
+      }
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [isAuthorizedAdmin, tab, loadData]);
+
   const handleToggleUserStatus = async (row: AdminUserRow) => {
     if (!token) return;
     setFeedback(null);
@@ -338,11 +349,119 @@ export function AdminConsoleScreen({
       {/* TAB 1: ANALYTICS OVERVIEW */}
       {tab === 'overview' && overview && (
         <div className="space-y-6">
+          {overview.livePresence && (
+            <Panel className="space-y-4 border-[#D4AF37]/25 bg-gradient-to-br from-[#0A1020] via-[#080D1A] to-[#060913]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+                    {overview.livePresence.onlineNow > 0 && (
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400/75" />
+                    )}
+                    <span
+                      className={`relative inline-flex h-2.5 w-2.5 rounded-full ${
+                        overview.livePresence.onlineNow > 0 ? 'bg-emerald-400' : 'bg-slate-500'
+                      }`}
+                    />
+                  </span>
+                  <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
+                    {isVi ? 'Giám sát trực tuyến thời gian thực' : 'Real-Time Presence Monitor'}
+                  </h2>
+                </div>
+                <span className="font-mono text-[10.5px] text-slate-400">
+                  {overview.livePresence.storageScope === 'PERSISTENT_STORE'
+                    ? isVi
+                      ? 'Nguồn: Ổ đĩa máy chủ (bền vững) · Tự làm mới 15s'
+                      : 'Store: Persistent server disk · 15s refresh'
+                    : isVi
+                      ? 'Nguồn: Bộ nhớ tạm Serverless (/tmp) · Theo từng phiên máy chủ'
+                      : 'Store: Ephemeral Serverless (/tmp) · Instance-scoped'}
+                </span>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-emerald-400/20 bg-[#060913]/70 p-3.5">
+                  <p className="text-[10.5px] uppercase tracking-[0.1em] text-emerald-300/90">
+                    {isVi ? 'Đang online ngay lúc này' : 'Online Right Now'}
+                  </p>
+                  <p className="mt-1 font-mono text-3xl font-semibold tabular-nums text-[#F8E8B0]">
+                    {overview.livePresence.onlineNow}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    {isVi
+                      ? `${overview.livePresence.onlineAuthenticated} đã đăng nhập · ${Math.max(0, overview.livePresence.onlineNow - overview.livePresence.onlineAuthenticated)} khách`
+                      : `${overview.livePresence.onlineAuthenticated} signed in · ${Math.max(0, overview.livePresence.onlineNow - overview.livePresence.onlineAuthenticated)} guests`}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[#D4AF37]/20 bg-[#060913]/70 p-3.5">
+                  <p className="text-[10.5px] uppercase tracking-[0.1em] text-slate-400">
+                    {isVi ? 'Đỉnh online hôm nay' : 'Peak Online Today'}
+                  </p>
+                  <p className="mt-1 font-mono text-3xl font-semibold tabular-nums text-[#F5F2EA]">
+                    {overview.livePresence.peakOnlineToday}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    {isVi ? 'Ghi nhận thực tế (UTC+7)' : 'Observed real peak (UTC+7)'}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/70 p-3.5">
+                  <p className="text-[10.5px] uppercase tracking-[0.1em] text-slate-400">
+                    {isVi ? 'Phiên duy nhất hôm nay' : 'Unique Sessions Today'}
+                  </p>
+                  <p className="mt-1 font-mono text-3xl font-semibold tabular-nums text-sky-300">
+                    {overview.livePresence.uniqueSessionsToday}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    {isVi ? 'Mã băm SHA-256, không lưu IP' : 'SHA-256 hashed, zero IPs'}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/70 p-3.5">
+                  <p className="text-[10.5px] uppercase tracking-[0.1em] text-slate-400">
+                    {isVi ? 'Thiết bị đang online' : 'Active Devices Now'}
+                  </p>
+                  <div className="mt-2 grid grid-cols-3 gap-1.5 text-center font-mono text-xs">
+                    <div>
+                      <p className="text-[10px] text-slate-500">Mob</p>
+                      <p className="font-semibold text-[#F8E8B0]">{overview.livePresence.onlineDevices.mobile}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-slate-500">Desk</p>
+                      <p className="font-semibold text-sky-300">{overview.livePresence.onlineDevices.desktop}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-slate-500">Tab</p>
+                      <p className="font-semibold text-violet-300">{overview.livePresence.onlineDevices.tablet}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {overview.livePresence.onlineScreens.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-[#D4AF37]/15 pt-3 text-[11px]">
+                  <span className="text-slate-400">
+                    {isVi ? 'Đang xem trực tiếp:' : 'Active screens:'}
+                  </span>
+                  {overview.livePresence.onlineScreens.map((s) => (
+                    <span
+                      key={s.screen}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/20 bg-[#060913]/80 px-2.5 py-1 text-slate-200"
+                    >
+                      <span>{NAV_LABELS[s.screen as ScreenId]?.[lang] ?? s.screen}</span>
+                      <span className="font-mono font-semibold text-[#E5C76B]">{s.count}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </Panel>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             {[
               { label: isVi ? 'Tổng người dùng' : 'Total Users', value: overview.totals.users, sub: `${overview.totals.verifiedGoogleUsers} Google verified` },
               { label: isVi ? 'Hoạt động 24h' : 'Active 24h', value: overview.totals.activeUsers24h, sub: `${overview.totals.activeUsers7d} / 7 ngày` },
-              { label: isVi ? 'Lượt truy cập hôm nay' : 'Visits Today', value: overview.totals.todayVisits, sub: `Tổng: ${overview.totals.totalVisits}` },
+              { label: isVi ? 'Lượt truy cập hôm nay' : 'Visits Today', value: overview.totals.todayVisits, sub: isVi ? `Tổng tích lũy: ${overview.totals.totalVisits}` : `Total: ${overview.totals.totalVisits}` },
               { label: isVi ? 'Phiên duy nhất (7d)' : 'Unique Sessions', value: overview.totals.uniqueSessions7d, sub: isVi ? 'Ẩn danh không lưu IP' : 'Privacy-safe' },
               { label: isVi ? 'Dự báo Sổ cái' : 'Ledger Forecasts', value: overview.totals.predictionsTotal, sub: `${overview.totals.predictionsVerified} đã xác minh` },
               { label: isVi ? 'Thiết bị bật Push' : 'Push Opt-in', value: overview.totals.pushSubscribers, sub: `${overview.totals.notificationsRead}/${overview.totals.notificationsSent} đã đọc` },

@@ -19,6 +19,7 @@ import {
   exportUserData,
   getAdminAuditLogs,
   getAdminOverview,
+  getPublicLiveStats,
   getUserByToken,
   getUserNotificationPrefs,
   getUserNotifications,
@@ -26,6 +27,7 @@ import {
   getUserWorkspace,
   hasStableSessionSecret,
   isSystemAdmin,
+  leavePresence,
   listAdminUsers,
   loginOrCreateGoogleUser,
   loginUser,
@@ -41,11 +43,13 @@ import {
   saveUserNotificationPrefs,
   setAdminUserStatus,
   syncUserSmartNotifications,
+  touchPresence,
   updateUserConsent,
   upsertBirthProfile,
   upsertPushSubscription,
   verifyPredictionOutcome,
 } from './db';
+import { isKnownCrawlerUserAgent } from './presenceTracker';
 import { getVapidPublicInfo, sendWebPushMessage } from './pushService';
 import { isWithinQuietHours } from '../src/lib/notifications/smartEngine';
 import { getAiGatewayStatus, runSmartCouncilGateway } from './aiGateway';
@@ -283,6 +287,17 @@ const visitTelemetrySchema = z.object({
   referrerHost: z.string().max(120).optional().nullable(),
 });
 
+const presenceHeartbeatSchema = z.object({
+  sessionId: z.string().min(6).max(128),
+  screen: z.string().min(1).max(40),
+  device: z.enum(['mobile', 'desktop', 'tablet']).default('desktop'),
+  lang: z.enum(['vi', 'en']).default('vi'),
+});
+
+const presenceLeaveSchema = z.object({
+  sessionId: z.string().min(6).max(128),
+});
+
 const notificationPrefsSchema = z.object({
   pushEnabled: z.boolean(),
   dailyBriefing: z.boolean().default(true),
@@ -360,6 +375,7 @@ export function createApiApp() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '512kb' }));
+  app.use(express.text({ type: 'text/plain', limit: '4kb' }));
 
   // Security headers (never set X-Frame-Options because AI Studio preview runs inside an iframe)
   app.use((_req, res, next) => {
@@ -764,8 +780,12 @@ export function createApiApp() {
     res.json({ ok: true });
   });
 
-  // ---------- Privacy-Safe Visit Telemetry ----------
+  // ---------- Privacy-Safe Visit Telemetry & Real-Time Presence ----------
   app.post('/api/telemetry/visit', rateLimit(120, 60_000), (req, res) => {
+    if (isKnownCrawlerUserAgent(req.headers['user-agent'])) {
+      res.status(204).end();
+      return;
+    }
     const parsed = visitTelemetrySchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'VALIDATION_ERROR' });
@@ -775,7 +795,7 @@ export function createApiApp() {
     const safeScreen = ALLOWED_SCREENS.has(parsed.data.screen as ScreenId)
       ? parsed.data.screen
       : 'dashboard';
-    recordVisitEvent({
+    const { stats } = recordVisitEvent({
       sessionId: parsed.data.sessionId,
       userId: maybeUser?.id ?? null,
       screen: safeScreen,
@@ -783,7 +803,57 @@ export function createApiApp() {
       lang: parsed.data.lang,
       referrerHost: parsed.data.referrerHost ?? null,
     });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ stats });
+  });
+
+  app.post('/api/telemetry/heartbeat', rateLimit(120, 60_000), (req, res) => {
+    if (isKnownCrawlerUserAgent(req.headers['user-agent'])) {
+      res.status(204).end();
+      return;
+    }
+    const parsed = presenceHeartbeatSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'VALIDATION_ERROR' });
+      return;
+    }
+    const maybeUser = getUserByToken(extractBearer(req));
+    const safeScreen = ALLOWED_SCREENS.has(parsed.data.screen as ScreenId)
+      ? parsed.data.screen
+      : 'landing';
+    const stats = touchPresence({
+      sessionId: parsed.data.sessionId,
+      screen: safeScreen,
+      device: parsed.data.device,
+      lang: parsed.data.lang,
+      userId: maybeUser?.id ?? null,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(stats);
+  });
+
+  app.post('/api/telemetry/leave', rateLimit(120, 60_000), (req, res) => {
+    let rawBody: unknown = req.body;
+    if (typeof rawBody === 'string') {
+      try {
+        rawBody = JSON.parse(rawBody);
+      } catch {
+        res.status(204).end();
+        return;
+      }
+    }
+    const parsed = presenceLeaveSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      res.status(204).end();
+      return;
+    }
+    leavePresence(parsed.data.sessionId);
     res.status(204).end();
+  });
+
+  app.get('/api/stats/live', rateLimit(180, 60_000), (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=3, stale-while-revalidate=5');
+    res.json(getPublicLiveStats());
   });
 
   // ---------- Smart Notifications & Web Push ----------
