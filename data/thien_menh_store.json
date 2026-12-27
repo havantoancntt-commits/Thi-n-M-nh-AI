@@ -484,6 +484,16 @@
   ],
   "visitEvents": [
     {
+      "id": "ad0842bd-b898-4654-acdf-b816b7cab366",
+      "sessionHash": "999641ac1274aac6",
+      "userId": null,
+      "screen": "landing",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-27T14:17:16.538Z"
+    },
+    {
       "id": "f5d98c45-f79e-42f9-9d9a-ef909fe563a0",
       "sessionHash": "999641ac1274aac6",
       "userId": null,
@@ -1502,9 +1512,9 @@
   ],
   "notificationPrefs": {},
   "pushSubscriptions": [],
-  "totalVisitsLifetime": 98,
+  "totalVisitsLifetime": 99,
   "dailyVisitCounts": {
-    "2026-12-27": 8,
+    "2026-12-27": 9,
     "2026-12-26": 90
   },
   "peakOnlineByDate": {
@@ -1513,27 +1523,11 @@
   "activePresence": [
     {
       "sessionHash": "999641ac1274aac6",
-      "screen": "birth-input",
+      "screen": "landing",
       "device": "mobile",
       "lang": "vi",
       "authenticated": false,
-      "lastSeenMs": 1798380770904
-    },
-    {
-      "sessionHash": "2c2ca36bf78bd094",
-      "screen": "landing",
-      "device": "desktop",
-      "lang": "en",
-      "authenticated": false,
-      "lastSeenMs": 1798380689233
-    },
-    {
-      "sessionHash": "eea6a8c0121f85b6",
-      "screen": "landing",
-      "device": "desktop",
-      "lang": "vi",
-      "authenticated": false,
-      "lastSeenMs": 1798380751982
+      "lastSeenMs": 1798381137069
     }
   ]
 }

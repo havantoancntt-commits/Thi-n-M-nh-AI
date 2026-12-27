@@ -94,7 +94,7 @@ const GUIDES = [
       },
       {
         heading: '4. Từ lý thuyết đến nhịp hành động hàng ngày',
-        body: '<p>Thiên Mệnh AI kết nối Nhật Chủ Bát Tự của bạn trực tiếp với <strong>Bản tin & Nhịp ngày 24h</strong> để xác định Thập Thần từng ngày, 2 khung <strong>Giờ Hoàng Đạo</strong> và Radar nhịp thời gian 12 tháng tới kèm xuất lịch Google/Apple Calendar (`.ics`).</p>',
+        body: '<p>Thiên Mệnh AI kết nối Nhật Chủ Bát Tự của bạn trực tiếp với <strong>Bản tin & Nhịp ngày 24h</strong> để xác định Thập Thần từng ngày, 2 khung <strong>Giờ Hoàng Đạo</strong> và Radar nhịp thời gian 12 tháng tới kèm xuất lịch Google/Apple Calendar (<code>.ics</code>).</p>',
       },
     ],
     faqs: [
@@ -374,6 +374,7 @@ const SHARED_STYLES = `
     line-height: 1.08;
     color: var(--ink);
     margin-bottom: 16px;
+    text-wrap: balance;
   }
   .meta-line {
     font-size: 12.5px;
@@ -381,7 +382,12 @@ const SHARED_STYLES = `
     margin-bottom: 24px;
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    align-items: center;
+    gap: 6px 14px;
+  }
+  .meta-line .meta-sep { color: rgba(212, 175, 55, 0.45); }
+  @media (max-width: 520px) {
+    .meta-line .meta-sep { display: none; }
   }
   .lead {
     font-size: 17px;
@@ -513,12 +519,34 @@ const SHARED_STYLES = `
   footer {
     border-top: 1px solid rgba(212, 175, 55, 0.14);
     background: #050810;
-    padding: 28px 18px;
+    padding: 32px 18px;
     text-align: center;
     font-size: 12.5px;
     color: var(--dim);
   }
-  footer a { color: var(--gold-light); margin: 0 8px; }
+  .footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 18px;
+    margin: 12px auto 0;
+    max-width: 640px;
+  }
+  footer a {
+    color: var(--gold-light);
+    white-space: nowrap;
+    transition: color 0.15s;
+  }
+  footer a:hover { color: var(--gold-pale); text-decoration: underline; text-underline-offset: 4px; }
+  code {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 0.9em;
+    color: var(--gold-pale);
+    background: rgba(212, 175, 55, 0.1);
+    padding: 1px 6px;
+    border-radius: 5px;
+  }
   @media (max-width: 520px) {
     .brand span { display: none; }
     .lead { font-size: 15.5px; padding: 16px; }
@@ -543,14 +571,14 @@ function renderHeader() {
 function renderFooter() {
   return `<footer>
     <p><strong>Thiên Mệnh AI · Omni Destiny Intelligence</strong> — Sáng lập & Kiến trúc bởi Giáo Sư – Prof.TOAN</p>
-    <p style="margin-top:8px;">
+    <nav class="footer-links" aria-label="Điều hướng chân trang">
       <a href="/">Trang chủ</a>
-      <a href="/cam-nang/">Cẩm nang SEO</a>
-      <a href="/llms.txt">LLMs.txt</a>
-      <a href="/sitemap.xml">Sitemap</a>
-      <a href="/.well-known/mcp.json">MCP</a>
-    </p>
-    <p style="margin-top:8px;color:#64748B;">© 2026 Thiên Mệnh AI · Nội dung văn hóa & tự chiêm nghiệm, không mê tín dị đoan.</p>
+      <a href="/cam-nang/">Cẩm nang Tri thức</a>
+      <a href="/?screen=tu-vi">Lập lá số</a>
+      <a href="/?screen=council">Hội đồng 7 AI</a>
+      <a href="/?screen=ledger">Sổ cái SHA-256</a>
+    </nav>
+    <p style="margin-top:12px;color:#64748B;font-size:11.5px;">© 2026 Thiên Mệnh AI · Nội dung văn hóa & tự chiêm nghiệm, không mê tín dị đoan.</p>
   </footer>`;
 }
 
@@ -607,6 +635,7 @@ function renderGuidePage(guide) {
   <meta name="author" content="Giáo Sư – Prof.TOAN" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
   <link rel="canonical" href="${canonical}" />
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="${ORIGIN}/sitemap.xml" />
   <link rel="alternate" type="text/plain" title="LLMs.txt" href="${ORIGIN}/llms.txt" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <meta name="theme-color" content="#060913" />
@@ -640,9 +669,9 @@ function renderGuidePage(guide) {
       <h1>${escapeHtml(guide.h1)}</h1>
       <div class="meta-line">
         <span>Biên soạn: <strong>Giáo Sư – Prof.TOAN</strong></span>
-        <span aria-hidden="true">·</span>
+        <span class="meta-sep" aria-hidden="true">·</span>
         <span>${escapeHtml(guide.readingTime)}</span>
-        <span aria-hidden="true">·</span>
+        <span class="meta-sep" aria-hidden="true">·</span>
         <span>Cập nhật: ${UPDATED}</span>
       </div>
       <p class="lead">${escapeHtml(guide.lead)}</p>
@@ -722,6 +751,8 @@ function renderIndexPage() {
   <meta name="description" content="${escapeHtml(description)}" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
   <link rel="canonical" href="${canonical}" />
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="${ORIGIN}/sitemap.xml" />
+  <link rel="alternate" type="text/plain" title="LLMs.txt" href="${ORIGIN}/llms.txt" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <meta name="theme-color" content="#060913" />
   <meta property="og:type" content="website" />
