@@ -98,6 +98,7 @@ export default defineConfig(() => {
             /^\/\.well-known\//,
             /^\/robots\.txt$/,
             /^\/sitemap\.xml$/,
+            /^\/google[a-f0-9]+\.html$/,
             /^\/llms(-full)?\.txt$/,
             /^\/ai\.txt$/,
           ],

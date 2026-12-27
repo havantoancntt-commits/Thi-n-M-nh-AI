@@ -20,7 +20,7 @@
       "destination": "https://gen-lang-client-0254016121.firebaseapp.com/__/firebase/$1"
     },
     {
-      "source": "/((?!api/|__/|assets/|src/assets/|sw\\.js|push-sw\\.js|manifest\\.webmanifest|registerSW\\.js|icon\\.svg|apple-touch-icon\\.png|og-share-card\\.jpg|pwa-.*\\.png|workbox-.*\\.js|robots\\.txt|sitemap\\.xml|llms\\.txt|llms-full\\.txt|ai\\.txt|\\.well-known/).*)",
+      "source": "/((?!api/|__/|assets/|src/assets/|sw\\.js|push-sw\\.js|manifest\\.webmanifest|registerSW\\.js|icon\\.svg|apple-touch-icon\\.png|og-share-card\\.jpg|pwa-.*\\.png|workbox-.*\\.js|robots\\.txt|sitemap\\.xml|google[a-f0-9]+\\.html|llms\\.txt|llms-full\\.txt|ai\\.txt|\\.well-known/).*)",
       "destination": "/index.html"
     }
   ],
@@ -53,6 +53,13 @@
       "headers": [
         { "key": "Content-Type", "value": "application/xml; charset=utf-8" },
         { "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }
+      ]
+    },
+    {
+      "source": "/googlecb1631a9b2a9f955\\.html",
+      "headers": [
+        { "key": "Content-Type", "value": "text/html; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=300" }
       ]
     },
     {
