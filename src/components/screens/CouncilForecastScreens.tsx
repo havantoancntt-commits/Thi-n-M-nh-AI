@@ -968,6 +968,28 @@ export function SettingsScreen({
     URL.revokeObjectURL(url);
   };
 
+  const isSystemAdminUser = Boolean(
+    user && user.role === 'admin' && user.email.toLowerCase() === 'prof.toan@gmail.com' && token
+  );
+
+  const handleDownloadSchema = async () => {
+    if (!token || !isSystemAdminUser) return;
+    const res = await fetch('/api/schema/supabase', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      setNotice(isVi ? 'Không thể tải schema SQL.' : 'Could not download SQL schema.');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'supabase_schema.sql';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-6">
       <SectionHeader
@@ -1033,14 +1055,16 @@ export function SettingsScreen({
           </dl>
           <div className="space-y-3 pt-2">
             <PWASettingsCard lang={lang} />
-            <a
-              href="/api/schema/supabase"
-              download="supabase_schema.sql"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#F5F2EA]/15 px-4 text-xs font-medium text-[#F5F2EA] hover:border-[#D4AF37]/40"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Tải Supabase SQL Schema (19 bảng)</span>
-            </a>
+            {isSystemAdminUser && (
+              <button
+                type="button"
+                onClick={() => void handleDownloadSchema()}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#F5F2EA]/15 px-4 text-xs font-medium text-[#F5F2EA] hover:border-[#D4AF37]/40 cursor-pointer"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>Tải Supabase SQL Schema (19 bảng · Admin)</span>
+              </button>
+            )}
           </div>
         </Panel>
 

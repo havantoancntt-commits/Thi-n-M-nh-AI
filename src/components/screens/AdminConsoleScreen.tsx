@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type {
   AdminOverviewStats,
+  AdminSecuritySnapshot,
   AdminUserRow,
   Language,
   NotificationPriority,
@@ -37,6 +38,7 @@ export function AdminConsoleScreen({
   const isVi = lang === 'vi';
   const [tab, setTab] = useState<'overview' | 'users' | 'push' | 'audit'>('overview');
   const [overview, setOverview] = useState<AdminOverviewStats | null>(null);
+  const [security, setSecurity] = useState<AdminSecuritySnapshot | null>(null);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -65,11 +67,12 @@ export function AdminConsoleScreen({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [ovRes, uRes] = await Promise.all([
+      const [ovRes, uRes, secRes] = await Promise.all([
         fetch('/api/admin/overview', { headers: { Authorization: `Bearer ${token}` } }),
         fetch(`/api/admin/users?q=${encodeURIComponent(search)}&filter=${encodeURIComponent(userFilter)}`, {
           headers: { Authorization: `Bearer ${token}` },
         }),
+        fetch('/api/admin/security', { headers: { Authorization: `Bearer ${token}` } }),
       ]);
       if (!ovRes.ok) {
         const d = await ovRes.json().catch(() => ({}));
@@ -80,6 +83,9 @@ export function AdminConsoleScreen({
       const uData = (await uRes.json()) as { users: AdminUserRow[] };
       setOverview(ovData);
       setUsers(uData.users || []);
+      if (secRes.ok) {
+        setSecurity((await secRes.json()) as AdminSecuritySnapshot);
+      }
     } catch {
       setErrorMsg(isVi ? 'Không thể tải dữ liệu quản trị từ máy chủ.' : 'Failed to load admin data.');
     } finally {
@@ -458,6 +464,42 @@ export function AdminConsoleScreen({
                   ))}
                 </div>
               )}
+            </Panel>
+          )}
+
+          {security && (
+            <Panel className="space-y-4 border-emerald-400/25 bg-gradient-to-br from-[#07131A] via-[#080D1A] to-[#060913]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <Shield className="h-5 w-5 text-emerald-400" aria-hidden="true" />
+                  <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
+                    {isVi ? 'Lá chắn Bảo mật & Chống DDoS' : 'Security & Anti-DDoS Shield'}
+                  </h2>
+                </div>
+                <span className="font-mono text-[10.5px] text-emerald-300/90">
+                  {security.distributedRateLimit
+                    ? isVi
+                      ? 'Đang bật · Giới hạn phân tán KV + CSP + HMAC'
+                      : 'Active · Distributed KV + CSP + HMAC'
+                    : isVi
+                      ? 'Đang bật · Giới hạn cục bộ + CSP + HMAC'
+                      : 'Active · Local Window + CSP + HMAC'}
+                </span>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                {[
+                  { label: isVi ? 'Chặn dò quét' : 'Blocked Probes', value: security.blockedProbes },
+                  { label: isVi ? 'Chặn vượt tần suất' : 'Rate Limited', value: security.rateLimitedCount },
+                  { label: isVi ? 'Khóa dò mật khẩu' : 'Brute-Force Locks', value: security.bruteForceLockouts },
+                  { label: isVi ? 'Chặn dữ liệu độc' : 'Bad Payloads', value: security.payloadRejections + security.queryBlocks },
+                  { label: isVi ? 'IP đang tạm khóa' : 'Temp-Blocked IPs', value: security.activeJailedClients },
+                ].map((item) => (
+                  <div key={item.label} className="rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/70 p-3">
+                    <p className="text-[10.5px] uppercase tracking-[0.08em] text-slate-400">{item.label}</p>
+                    <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#F8E8B0]">{item.value}</p>
+                  </div>
+                ))}
+              </div>
             </Panel>
           )}
 

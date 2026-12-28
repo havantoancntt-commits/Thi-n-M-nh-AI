@@ -159,6 +159,22 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      sourcemap: false,
+      minify: 'esbuild' as const,
+      target: 'es2020',
+      rollupOptions: {
+        output: {
+          entryFileNames: 'assets/c-[hash].js',
+          chunkFileNames: 'assets/m-[hash].js',
+          assetFileNames: 'assets/a-[hash][extname]',
+        },
+      },
+    },
+    esbuild: {
+      drop: ['debugger' as const],
+      legalComments: 'none' as const,
+    },
     optimizeDeps: {
       include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
     },

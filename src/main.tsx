@@ -16,7 +16,11 @@ import {
   applyDisplayPrefsToDocument,
   loadDisplayPrefs,
 } from './lib/accessibility/displayPrefs';
+import { initClientSecurityGuard } from './lib/security/clientGuard';
 import './index.css';
+
+// Verify official deployment origin & register copyright provenance marker
+initClientSecurityGuard();
 
 // Apply saved accessibility preferences (text scale, high contrast, motion) before first paint
 applyDisplayPrefsToDocument(loadDisplayPrefs());

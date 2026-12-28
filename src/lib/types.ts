@@ -411,6 +411,33 @@ export interface AdminOverviewStats {
   geminiConfigured: boolean;
 }
 
+export interface AdminSecurityEvent {
+  id: string;
+  kind:
+    | 'PROBE_BLOCKED'
+    | 'RATE_LIMITED'
+    | 'IP_JAILED'
+    | 'BRUTE_FORCE_LOCKED'
+    | 'PAYLOAD_REJECTED'
+    | 'QUERY_BLOCKED';
+  actorHash: string;
+  target: string;
+  timestamp: string;
+}
+
+export interface AdminSecuritySnapshot {
+  status: 'active';
+  distributedRateLimit: boolean;
+  blockedProbes: number;
+  rateLimitedCount: number;
+  bruteForceLockouts: number;
+  payloadRejections: number;
+  queryBlocks: number;
+  activeJailedClients: number;
+  recentEvents: AdminSecurityEvent[];
+  uptimeSince: string;
+}
+
 export interface AppConfigStatus {
   geminiConfigured: boolean;
   openaiCompatConfigured?: boolean;

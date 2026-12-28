@@ -154,6 +154,11 @@ function getSessionSigningKey(): Buffer {
   return ephemeralSigningKey;
 }
 
+export function getOriginSigningKey(): Buffer {
+  const base = getSessionSigningKey();
+  return crypto.createHash('sha256').update('tm-origin-proof-v1').update(base).digest();
+}
+
 interface SignedTokenPayload {
   sub: string;
   email: string;

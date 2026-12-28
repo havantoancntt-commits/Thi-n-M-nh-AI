@@ -25,6 +25,7 @@ import {
   exportUserData,
   getAdminAuditLogs,
   getAdminOverview,
+  getOriginSigningKey,
   getPublicLiveStats,
   getUserByToken,
   getUserNotificationPrefs,
@@ -71,34 +72,21 @@ import {
   resolveIndexNowConfig,
   submitIndexNow,
 } from './indexNow';
+import {
+  SecurityShield,
+  computeOriginProof,
+  createPayloadGuardMiddleware,
+  createRouteRateLimit,
+  createShieldMiddleware,
+  extractClientIp,
+} from './securityShield';
 import type { ScreenId, UserAccount } from '../src/lib/types';
 
-// Sliding-window in-memory rate limiter (bounded cleanup to avoid unbounded growth)
-const rateBuckets = new Map<string, number[]>();
-function rateLimit(maxHits: number, windowMs: number) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const routePattern = req.route?.path ? String(req.route.path) : req.path;
-    const key = `${req.ip || 'unknown'}:${req.method}:${req.baseUrl}${routePattern}`;
-    const now = Date.now();
-    const hits = (rateBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
-    if (hits.length >= maxHits) {
-      res.status(429).json({
-        error: 'RATE_LIMITED',
-        message: 'Quá nhiều yêu cầu trong thời gian ngắn. Vui lòng thử lại sau ít phút.',
-      });
-      return;
-    }
-    hits.push(now);
-    rateBuckets.set(key, hits);
-    if (rateBuckets.size > 2000) {
-      for (const [bucketKey, timestamps] of rateBuckets.entries()) {
-        if (timestamps.length === 0 || now - timestamps[timestamps.length - 1] > windowMs) {
-          rateBuckets.delete(bucketKey);
-        }
-      }
-    }
-    next();
-  };
+// Global layered anti-DDoS, exploit-probe, brute-force & payload shield
+const securityShield = new SecurityShield();
+
+function rateLimit(maxHits: number, windowMs: number, distributed = false) {
+  return createRouteRateLimit(securityShield, maxHits, windowMs, { distributed });
 }
 
 interface AuthedRequest extends Request {
@@ -380,16 +368,62 @@ export function createApiApp() {
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '512kb' }));
-  app.use(express.text({ type: 'text/plain', limit: '4kb' }));
 
-  // Security headers (never set X-Frame-Options because AI Studio preview runs inside an iframe)
-  app.use((_req, res, next) => {
+  // Security headers + CSP (never set X-Frame-Options because AI Studio preview runs inside an iframe)
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()'
+    );
+    const isLocalHttp =
+      req.hostname === 'localhost' ||
+      req.hostname === '127.0.0.1' ||
+      process.env.NODE_ENV !== 'production';
+    const cspDirectives = [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com https://www.gstatic.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "img-src 'self' data: blob: https:",
+      "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://accounts.google.com https://fonts.googleapis.com https://fonts.gstatic.com ws: wss:",
+      "frame-src 'self' https://accounts.google.com https://gen-lang-client-0254016121.firebaseapp.com",
+      "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.run.app",
+      "form-action 'self' https://accounts.google.com https://gen-lang-client-0254016121.firebaseapp.com",
+      "worker-src 'self' blob:",
+      "manifest-src 'self'",
+      ...(isLocalHttp ? [] : ['upgrade-insecure-requests']),
+    ];
+    res.setHeader('Content-Security-Policy', cspDirectives.join('; '));
+
+    if ((req.originalUrl || req.url || '').startsWith('/api/')) {
+      res.setHeader(
+        'X-TM-Origin-Proof',
+        computeOriginProof({
+          method: req.method,
+          path: req.path || '/api',
+          timestampMs: Date.now(),
+          secretKey: getOriginSigningKey(),
+        })
+      );
+    }
     next();
   });
+
+  // Layered exploit probe blocker, jail check, query sanitizer & global burst DDoS limiter
+  app.use(createShieldMiddleware(securityShield));
+
+  // Tightened payload size limits to prevent large-body memory exhaustion
+  app.use(express.json({ limit: '100kb', strict: true }));
+  app.use(express.text({ type: 'text/plain', limit: '4kb' }));
+
+  // Prototype-pollution, deep-JSON bomb & oversized-array defense
+  app.use(createPayloadGuardMiddleware(securityShield));
 
   // Lightweight built-in gzip compression for API JSON payloads
   app.use((req, res, next) => {
@@ -440,18 +474,20 @@ export function createApiApp() {
     });
   });
 
-  app.get('/api/schema/supabase', (_req, res) => {
+  app.get('/api/schema/supabase', requireAuth, requireAdmin, (_req, res) => {
     const schemaPath = path.resolve(process.cwd(), 'database/supabase_schema.sql');
     if (!fs.existsSync(schemaPath)) {
       res.status(404).json({ error: 'NOT_FOUND', message: 'Schema file missing.' });
       return;
     }
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="supabase_schema.sql"');
+    res.setHeader('Cache-Control', 'no-store');
     res.send(fs.readFileSync(schemaPath, 'utf-8'));
   });
 
   // ---------- Authentication ----------
-  app.post('/api/auth/register', rateLimit(15, 60_000), (req, res) => {
+  app.post('/api/auth/register', rateLimit(10, 60_000, true), (req, res) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -485,18 +521,33 @@ export function createApiApp() {
     }
   });
 
-  app.post('/api/auth/login', rateLimit(20, 60_000), (req, res) => {
+  app.post('/api/auth/login', rateLimit(15, 60_000, true), (req, res) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Email hoặc mật khẩu không hợp lệ.' });
       return;
     }
+    const clientIp = extractClientIp(req);
+    const lockout = securityShield.checkAuthLockout(clientIp, parsed.data.email);
+    if (lockout.locked) {
+      res.setHeader('Retry-After', String(lockout.retryAfterSec));
+      res.status(429).json({
+        error: 'ACCOUNT_TEMPORARILY_LOCKED',
+        message: 'Tài khoản tạm khóa bảo vệ do nhập sai nhiều lần. Vui lòng thử lại sau ít phút.',
+      });
+      return;
+    }
     try {
       const result = loginUser(parsed.data.email, parsed.data.password);
       if (!result) {
+        const nextLock = securityShield.recordAuthFailure(clientIp, parsed.data.email);
+        if (nextLock.locked) {
+          res.setHeader('Retry-After', String(nextLock.retryAfterSec));
+        }
         res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'Email hoặc mật khẩu không chính xác.' });
         return;
       }
+      securityShield.clearAuthFailures(clientIp, parsed.data.email);
       res.json(result);
     } catch (e) {
       if ((e as Error).message === 'ACCOUNT_SUSPENDED') {
@@ -510,7 +561,7 @@ export function createApiApp() {
     }
   });
 
-  app.post('/api/auth/google', rateLimit(20, 60_000), async (req, res) => {
+  app.post('/api/auth/google', rateLimit(20, 60_000, true), async (req, res) => {
     const fb = readFirebaseConfig();
     if (!fb?.apiKey || !fb?.oAuthClientId) {
       res.status(503).json({
@@ -734,7 +785,7 @@ export function createApiApp() {
   });
 
   // ---------- Smart Multi-Provider + Zero-Key Local Council ----------
-  app.post('/api/council/analyze', requireAuth, rateLimit(15, 60_000), async (req: AuthedRequest, res) => {
+  app.post('/api/council/analyze', requireAuth, rateLimit(15, 60_000, true), async (req: AuthedRequest, res) => {
     const parsed = councilSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Câu hỏi tối thiểu 8 ký tự.' });
@@ -1045,6 +1096,11 @@ export function createApiApp() {
     res.json(getAdminOverview(vapid.mode, aiStatus.geminiConfigured || aiStatus.openaiCompatConfigured));
   });
 
+  app.get('/api/admin/security', requireAuth, requireAdmin, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(securityShield.getSnapshot());
+  });
+
   app.get('/api/admin/users', requireAuth, requireAdmin, (req, res) => {
     const search = typeof req.query.q === 'string' ? req.query.q : '';
     const filter = typeof req.query.filter === 'string' ? req.query.filter : 'all';
@@ -1240,7 +1296,7 @@ export function createApiApp() {
     });
   });
 
-  app.post('/api/mcp', rateLimit(60, 60_000), (req, res) => {
+  app.post('/api/mcp', rateLimit(60, 60_000, true), (req, res) => {
     setMcpCors(res);
     const body = req.body;
     if (Array.isArray(body)) {
