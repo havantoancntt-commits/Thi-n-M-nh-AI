@@ -110,10 +110,17 @@ export function getTenGod(dayStemIdx: number, targetStemIdx: number): string {
   }
 }
 
-export function getSolarBatTuYear(day: number, month: number, year: number, tz: number): number {
+export function getSolarBatTuYear(
+  day: number,
+  month: number,
+  year: number,
+  tz: number,
+  hour = 12,
+  minute = 0
+): number {
   // Bát Tự year begins at Lập Xuân (Sun longitude = 315°), typically Feb 3–5.
-  const jd = jdFromDate(day, month, year);
-  const sunLon = getSunLongitudeDeg(jd, tz);
+  const jdExact = jdFromDate(day, month, year) + (hour + minute / 60) / 24;
+  const sunLon = getSunLongitudeDeg(jdExact, tz);
   if (month === 1 || (month === 2 && sunLon < 315 && sunLon > 270)) {
     return year - 1;
   }
@@ -140,18 +147,21 @@ export function calculateBatTu(profile: BirthProfile, referenceYear = new Date()
         )
       : { day: profile.day, month: profile.month, year: profile.year };
 
-  // Late Zi hour rule (23:00–23:59): keep transparent default convention (next day pillar starts at 23:00)
-  let jd = jdFromDate(solar.day, solar.month, solar.year);
+  // Late Zi hour rule (23:00–23:59): next day pillar starts at 23:00,
+  // while astronomical solar-term longitude uses exact birth clock time.
+  const baseSolarJd = jdFromDate(solar.day, solar.month, solar.year);
+  const jdSolarExact = baseSolarJd + (profile.hour + profile.minute / 60) / 24;
+  let jd = baseSolarJd;
   const adjustedSolar = { ...solar };
   if (profile.hour >= 23) {
     jd += 1;
   }
 
-  const btYear = getSolarBatTuYear(solar.day, solar.month, solar.year, tz);
+  const btYear = getSolarBatTuYear(solar.day, solar.month, solar.year, tz, profile.hour, profile.minute);
   const yearStem = ((btYear + 6) % 10 + 10) % 10;
   const yearBranch = ((btYear + 8) % 12 + 12) % 12;
 
-  const sunLon = getSunLongitudeDeg(jd, tz);
+  const sunLon = getSunLongitudeDeg(jdSolarExact, tz);
   const monthBranch = getSolarMonthBranch(sunLon);
   // Month offset from Dần (0..11)
   const monthOrder = (monthBranch - 2 + 12) % 12;
@@ -266,10 +276,16 @@ export function calculateBatTu(profile: BirthProfile, referenceYear = new Date()
   });
 
   const now = new Date();
-  const todayJd = jdFromDate(now.getDate(), now.getMonth() + 1, now.getFullYear());
-  const todaySunLon = getSunLongitudeDeg(todayJd, tz);
-  const curBtYear = getSolarBatTuYear(now.getDate(), now.getMonth() + 1, now.getFullYear(), tz);
-  const activeRefYear = referenceYear === now.getFullYear() ? curBtYear : referenceYear;
+  const tzNow = new Date(now.getTime() + tz * 3600 * 1000);
+  const nowDay = tzNow.getUTCDate();
+  const nowMonth = tzNow.getUTCMonth() + 1;
+  const nowYear = tzNow.getUTCFullYear();
+  const nowHour = tzNow.getUTCHours();
+  const nowMin = tzNow.getUTCMinutes();
+  const todayJdExact = jdFromDate(nowDay, nowMonth, nowYear) + (nowHour + nowMin / 60) / 24;
+  const todaySunLon = getSunLongitudeDeg(todayJdExact, tz);
+  const curBtYear = getSolarBatTuYear(nowDay, nowMonth, nowYear, tz, nowHour, nowMin);
+  const activeRefYear = referenceYear === nowYear ? curBtYear : referenceYear;
   const curYearStem = ((activeRefYear + 6) % 10 + 10) % 10;
   const curYearBranch = ((activeRefYear + 8) % 12 + 12) % 12;
   const curMonthBranch = getSolarMonthBranch(todaySunLon);
@@ -277,7 +293,7 @@ export function calculateBatTu(profile: BirthProfile, referenceYear = new Date()
   const curMonth = curMonthOrder + 1;
   const curMonthStem = (((curYearStem % 5) * 2 + 2) + curMonthOrder) % 10;
 
-  const termIdx = getSolarTermIndex(jd, tz);
+  const termIdx = getSolarTermIndex(jdSolarExact, tz);
   const notes: string[] = [
     `Trụ tháng xác định theo tiết khí (kinh độ Mặt Trời ${sunLon.toFixed(2)}° — ${SOLAR_TERM_NAMES[termIdx]}).`,
     `Đại vận khởi theo chiều ${isForward ? 'Thuận' : 'Nghịch'} dựa trên năm ${isYangYear ? 'Dương' : 'Âm'} và quy ước giới tính trường phái Tử Bình.`,

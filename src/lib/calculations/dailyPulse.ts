@@ -202,12 +202,12 @@ const BRANCH_TIME_RANGES = [
 // Classical Hoàng Đạo (Thanh Long / Minh Đường / Kim Quỹ / Thiên Đức / Ngọc Đường / Tư Mệnh)
 // preferred daytime branches per day branch mod 6 (starting at 0 = Tý/Ngọ)
 const DAYTIME_AUSPICIOUS_PAIRS: [number, number][] = [
-  [3, 6],  // Tý / Ngọ -> Mão (05–07), Ngọ (11–13)
-  [2, 5],  // Sửu / Mùi -> Dần (03–05), Tỵ (09–11)
-  [4, 7],  // Dần / Thân -> Thìn (07–09), Mùi (13–15)
-  [4, 6],  // Mão / Dậu -> Thìn (07–09), Ngọ (11–13)
-  [5, 8],  // Thìn / Tuất -> Tỵ (09–11), Thân (15–17)
-  [4, 9],  // Tỵ / Hợi -> Thìn (07–09), Dậu (17–19)
+  [3, 6],  // Tý / Ngọ -> Mão (05–07, Ngọc Đường), Ngọ (11–13, Tư Mệnh)
+  [2, 5],  // Sửu / Mùi -> Dần (03–05, Kim Quỹ), Tỵ (09–11, Ngọc Đường)
+  [4, 7],  // Dần / Thân -> Thìn (07–09, Kim Quỹ), Mùi (13–15, Ngọc Đường)
+  [3, 6],  // Mão / Dậu -> Mão (05–07, Minh Đường), Ngọ (11–13, Kim Quỹ)
+  [5, 8],  // Thìn / Tuất -> Tỵ (09–11, Minh Đường), Thân (15–17, Kim Quỹ)
+  [4, 7],  // Tỵ / Hợi -> Thìn (07–09, Tư Mệnh), Mùi (13–15, Minh Đường)
 ];
 
 const MODE_COPY: Record<

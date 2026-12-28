@@ -59,23 +59,20 @@ export interface TuViChart {
   ruleSource: string;
 }
 
-const CUC_BY_STEM_BRANCH_GROUP: Record<string, { name: string; num: 2 | 3 | 4 | 5 | 6 }> = {
-  '0_0': { name: 'Thủy Nhị Cục', num: 2 },
-  '0_1': { name: 'Hỏa Lục Cục', num: 6 },
-  '0_2': { name: 'Mộc Tam Cục', num: 3 },
-  '1_0': { name: 'Hỏa Lục Cục', num: 6 },
-  '1_1': { name: 'Thổ Ngũ Cục', num: 5 },
-  '1_2': { name: 'Kim Tứ Cục', num: 4 },
-  '2_0': { name: 'Thổ Ngũ Cục', num: 5 },
-  '2_1': { name: 'Mộc Tam Cục', num: 3 },
-  '2_2': { name: 'Thủy Nhị Cục', num: 2 },
-  '3_0': { name: 'Mộc Tam Cục', num: 3 },
-  '3_1': { name: 'Kim Tứ Cục', num: 4 },
-  '3_2': { name: 'Hỏa Lục Cục', num: 6 },
-  '4_0': { name: 'Kim Tứ Cục', num: 4 },
-  '4_1': { name: 'Thủy Nhị Cục', num: 2 },
-  '4_2': { name: 'Thổ Ngũ Cục', num: 5 },
+const NAP_AM_ELEMENT_TO_CUC: Record<string, { name: string; num: 2 | 3 | 4 | 5 | 6 }> = {
+  Thủy: { name: 'Thủy Nhị Cục', num: 2 },
+  Mộc: { name: 'Mộc Tam Cục', num: 3 },
+  Kim: { name: 'Kim Tứ Cục', num: 4 },
+  Thổ: { name: 'Thổ Ngũ Cục', num: 5 },
+  Hỏa: { name: 'Hỏa Lục Cục', num: 6 },
 };
+
+function getCucFromMenhCanChi(menhStem: number, menhBranch: number): { name: string; num: 2 | 3 | 4 | 5 | 6 } {
+  const napAm = getNapAm(menhStem, menhBranch);
+  const tokens = napAm.trim().split(/\s+/);
+  const element = tokens[tokens.length - 1] ?? 'Thủy';
+  return NAP_AM_ELEMENT_TO_CUC[element] ?? { name: 'Thủy Nhị Cục', num: 2 };
+}
 
 const TU_HOA_TABLE: Record<number, [string, string, string, string]> = {
   0: ['Liêm Trinh', 'Phá Quân', 'Vũ Khúc', 'Thái Dương'], // Giáp
@@ -145,16 +142,11 @@ export function calculateTuVi(profile: BirthProfile, referenceYear = new Date().
   // An Thân: From Dần (2), count forward to lunarMonth, then forward to hourBranch
   const thanBranch = (2 + (lunar.month - 1) + hourBranch) % 12;
 
-  // Determine Ngũ Hành Cục via Ngũ Hổ Độn on Mệnh Palace stem
+  // Determine Ngũ Hành Cục via Ngũ Hổ Độn on Mệnh Palace stem + Lục Thập Hoa Giáp Nạp Âm
   const firstMonthStem = ((yearSB.stem % 5) * 2 + 2) % 10;
   const menhOffsetFromDan = (menhBranch - 2 + 12) % 12;
   const menhStem = (firstMonthStem + menhOffsetFromDan) % 10;
-  const stemPair = menhStem % 5;
-  const branchPair = Math.floor(menhBranch / 2) % 3;
-  const cucInfo = CUC_BY_STEM_BRANCH_GROUP[`${stemPair}_${branchPair}`] ?? {
-    name: 'Thủy Nhị Cục',
-    num: 2 as const,
-  };
+  const cucInfo = getCucFromMenhCanChi(menhStem, menhBranch);
 
   const tuViBranch = findTuViBranch(lunar.day, cucInfo.num);
   // Thiên Phủ symmetry axis across Dần-Thân (2 + 2 = 4)

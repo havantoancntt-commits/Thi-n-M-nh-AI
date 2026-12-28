@@ -59,6 +59,7 @@ import {
   verifyPredictionOutcome,
 } from './db';
 import { looksLikeJwt, verifyFirebaseIdTokenRS256 } from './firebaseTokenVerifier';
+import { convertLunarToSolar } from '../src/lib/calculations/calendar';
 import { isKnownCrawlerUserAgent } from './presenceTracker';
 import { getVapidPublicInfo, sendWebPushMessage } from './pushService';
 import { isWithinQuietHours } from '../src/lib/notifications/smartEngine';
@@ -236,13 +237,25 @@ const birthProfileSchema = z
   .refine(
     (d) => {
       if (d.inputType === 'lunar') {
-        return d.day >= 1 && d.day <= 30;
+        if (d.day < 1 || d.day > 30) return false;
+        try {
+          convertLunarToSolar(
+            d.day,
+            d.month,
+            d.year,
+            Boolean(d.isLunarLeapMonth),
+            d.timezoneOffsetHours
+          );
+          return true;
+        } catch {
+          return false;
+        }
       }
       const isLeap = (d.year % 4 === 0 && d.year % 100 !== 0) || d.year % 400 === 0;
       const maxDays = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][d.month - 1] ?? 31;
       return d.day >= 1 && d.day <= maxDays;
     },
-    { message: 'Ngày sinh không hợp lệ cho tháng/năm đã chọn.' }
+    { message: 'Ngày sinh hoặc tháng nhuận âm lịch không hợp lệ cho năm đã chọn.' }
   );
 
 const bigFiveSchema = z.object({
@@ -424,7 +437,7 @@ export function createApiApp() {
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     res.setHeader(
       'Permissions-Policy',
-      'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()'
+      'camera=(), microphone=(self), geolocation=(), payment=(), usb=(), browsing-topics=()'
     );
     const isLocalHttp =
       req.hostname === 'localhost' ||

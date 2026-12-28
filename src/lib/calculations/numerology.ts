@@ -3,7 +3,7 @@
  * Strictly classified as SYMBOLIC cultural/self-reflection systems.
  */
 
-import { convertLunarToSolar } from './calendar';
+import { convertLunarToSolar, convertSolarToLunar } from './calendar';
 import type { BirthProfile } from '../types';
 
 const LETTER_MAP: Record<string, number> = {
@@ -177,9 +177,14 @@ const QUAI_INFO: Record<number, { name: string; group: 'Đông Tứ Mệnh' | 'T
 };
 
 export function calculateBatTrach(profile: BirthProfile): BatTrachReport {
-  const lastTwo = reduceNumerology(profile.year % 100, false);
+  const tz = profile.timezoneOffsetHours ?? 7;
+  const fengShuiYear =
+    profile.inputType === 'solar'
+      ? convertSolarToLunar(profile.day, profile.month, profile.year, tz).year
+      : profile.year;
+  const lastTwo = reduceNumerology(fengShuiYear % 100, false);
   let quaiSo: number;
-  if (profile.year < 2000) {
+  if (fengShuiYear < 2000) {
     quaiSo =
       profile.genderConvention === 'male'
         ? reduceNumerology(10 - lastTwo || 9, false)

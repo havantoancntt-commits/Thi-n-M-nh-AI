@@ -3,10 +3,390 @@ import express from "express";
 import fs2 from "fs";
 import path2 from "path";
 import zlib from "zlib";
-import { z as z2 } from "zod";
+import { z as z3 } from "zod";
+
+// server/presenceTracker.ts
+import crypto from "crypto";
+var ONLINE_TTL_MS = 9e4;
+var VISIT_SESSION_TIMEOUT_MS = 30 * 60 * 1e3;
+var VISIT_DEDUPE_WINDOW_MS = 3e3;
+var VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1e3;
+var CRAWLER_UA_PATTERN = /googlebot|bingbot|gptbot|claudebot|oai-searchbot|yandexbot|duckduckbot|baiduspider|ahrefsbot|semrushbot|applebot|bytespider|petalbot|facebookexternalhit|twitterbot|discordbot|slackbot|slurp|mj12bot|dotbot|perplexitybot|ccbot/i;
+function hashSessionId(sessionId) {
+  return crypto.createHash("sha256").update(sessionId.slice(0, 128)).digest("hex").slice(0, 16);
+}
+function getVietnamDateKey(nowMs = Date.now()) {
+  return new Date(nowMs + VIETNAM_OFFSET_MS).toISOString().slice(0, 10);
+}
+function isKnownCrawlerUserAgent(userAgent) {
+  if (!userAgent) return false;
+  return CRAWLER_UA_PATTERN.test(userAgent);
+}
+function reconcileMonotonicTotal(params) {
+  const safeLifetime = Math.max(0, Math.floor(Number.isFinite(params.storedLifetime) ? params.storedLifetime : 0));
+  const safeArchived = Math.max(
+    0,
+    Math.floor(Number.isFinite(params.archivedBeforeWindow ?? 0) ? params.archivedBeforeWindow ?? 0 : 0)
+  );
+  let dailySum = 0;
+  if (params.dailyVisitCounts && typeof params.dailyVisitCounts === "object") {
+    for (const val of Object.values(params.dailyVisitCounts)) {
+      if (typeof val === "number" && Number.isFinite(val) && val > 0) {
+        dailySum += Math.floor(val);
+      }
+    }
+  }
+  const safeFloor = Math.max(0, Math.floor(Number.isFinite(params.minFloor ?? 0) ? params.minFloor ?? 0 : 0));
+  return Math.max(safeLifetime, safeArchived + dailySum, safeFloor);
+}
+function pruneDailyCountsWithArchive(params) {
+  const maxDays = params.maxDays ?? 400;
+  const nextCounts = { ...params.dailyVisitCounts };
+  let archived = Math.max(0, Math.floor(params.archivedBeforeWindow));
+  const keys = Object.keys(nextCounts).sort();
+  if (keys.length > maxDays) {
+    for (const oldKey of keys.slice(0, keys.length - maxDays)) {
+      const val = nextCounts[oldKey];
+      if (typeof val === "number" && Number.isFinite(val) && val > 0) {
+        archived += Math.floor(val);
+      }
+      delete nextCounts[oldKey];
+    }
+  }
+  return { dailyVisitCounts: nextCounts, archivedBeforeWindow: archived };
+}
+var PresenceTracker = class {
+  constructor() {
+    this.sessions = /* @__PURE__ */ new Map();
+    this.recentVisits = /* @__PURE__ */ new Map();
+    // sessionHash -> lastCountedMs (30m window)
+    this.recentScreenViews = /* @__PURE__ */ new Map();
+  }
+  // sessionHash:screen -> lastViewMs (3s window)
+  prune(nowMs = Date.now()) {
+    let removed = 0;
+    for (const [hash, entry] of this.sessions.entries()) {
+      if (nowMs - entry.lastSeenMs > ONLINE_TTL_MS) {
+        this.sessions.delete(hash);
+        removed += 1;
+      }
+    }
+    for (const [key, ts] of this.recentVisits.entries()) {
+      if (nowMs - ts > VISIT_SESSION_TIMEOUT_MS) {
+        this.recentVisits.delete(key);
+      }
+    }
+    for (const [key, ts] of this.recentScreenViews.entries()) {
+      if (nowMs - ts > VISIT_DEDUPE_WINDOW_MS * 2) {
+        this.recentScreenViews.delete(key);
+      }
+    }
+    if (this.sessions.size > 1e4) {
+      const sorted = Array.from(this.sessions.values()).sort((a, b) => b.lastSeenMs - a.lastSeenMs);
+      this.sessions = new Map(sorted.slice(0, 1e4).map((e) => [e.sessionHash, e]));
+    }
+    if (this.recentVisits.size > 1e4) {
+      const sorted = Array.from(this.recentVisits.entries()).sort((a, b) => b[1] - a[1]);
+      this.recentVisits = new Map(sorted.slice(0, 1e4));
+    }
+    return removed;
+  }
+  touch(params) {
+    const nowMs = params.nowMs ?? Date.now();
+    this.prune(nowMs);
+    this.sessions.set(params.sessionHash, {
+      sessionHash: params.sessionHash,
+      screen: params.screen.slice(0, 40),
+      device: params.device,
+      lang: params.lang,
+      authenticated: params.authenticated,
+      lastSeenMs: nowMs
+    });
+    return this.sessions.size;
+  }
+  leave(sessionHash, nowMs = Date.now()) {
+    this.sessions.delete(sessionHash);
+    this.prune(nowMs);
+    return this.sessions.size;
+  }
+  /**
+   * Returns true if this constitutes a NEW real visit session (no counted visit for this
+   * anonymous browser ID in the last 30 minutes). Switching tabs or refreshing does NOT double-count.
+   */
+  shouldCountVisit(params) {
+    const nowMs = params.nowMs ?? Date.now();
+    this.prune(nowMs);
+    const prev = this.recentVisits.get(params.sessionHash);
+    if (typeof prev === "number" && nowMs - prev < VISIT_SESSION_TIMEOUT_MS) {
+      return false;
+    }
+    this.recentVisits.set(params.sessionHash, nowMs);
+    return true;
+  }
+  /**
+   * Returns true if this screen view should be logged in analytics events (3s StrictMode dedupe).
+   */
+  shouldCountScreenView(params) {
+    const nowMs = params.nowMs ?? Date.now();
+    this.prune(nowMs);
+    const key = `${params.sessionHash}:${params.screen.slice(0, 40)}`;
+    const prev = this.recentScreenViews.get(key);
+    if (typeof prev === "number" && nowMs - prev < VISIT_DEDUPE_WINDOW_MS) {
+      return false;
+    }
+    this.recentScreenViews.set(key, nowMs);
+    return true;
+  }
+  exportVisitDedupe(nowMs = Date.now()) {
+    this.prune(nowMs);
+    const out = {};
+    for (const [hash, ts] of this.recentVisits.entries()) {
+      out[hash] = ts;
+    }
+    return out;
+  }
+  hydrateVisitDedupe(map, nowMs = Date.now()) {
+    if (!map || typeof map !== "object") return;
+    for (const [hash, ts] of Object.entries(map)) {
+      if (typeof hash === "string" && typeof ts === "number" && nowMs - ts < VISIT_SESSION_TIMEOUT_MS) {
+        const existing = this.recentVisits.get(hash);
+        this.recentVisits.set(hash, typeof existing === "number" ? Math.max(existing, ts) : ts);
+      }
+    }
+  }
+  exportEntries(nowMs = Date.now()) {
+    this.prune(nowMs);
+    return Array.from(this.sessions.values());
+  }
+  hydrateEntries(entries, nowMs = Date.now()) {
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries) {
+      if (entry && typeof entry.sessionHash === "string" && typeof entry.lastSeenMs === "number" && nowMs - entry.lastSeenMs <= ONLINE_TTL_MS) {
+        this.sessions.set(entry.sessionHash, entry);
+      }
+    }
+  }
+  getOnlineBreakdown(nowMs = Date.now()) {
+    this.prune(nowMs);
+    const onlineDevices = { mobile: 0, desktop: 0, tablet: 0 };
+    const screenMap = /* @__PURE__ */ new Map();
+    let onlineAuthenticated = 0;
+    for (const entry of this.sessions.values()) {
+      onlineDevices[entry.device] = (onlineDevices[entry.device] ?? 0) + 1;
+      if (entry.authenticated) onlineAuthenticated += 1;
+      screenMap.set(entry.screen, (screenMap.get(entry.screen) ?? 0) + 1);
+    }
+    const onlineScreens = Array.from(screenMap.entries()).map(([screen, count]) => ({ screen, count })).sort((a, b) => b.count - a.count).slice(0, 6);
+    return {
+      onlineNow: this.sessions.size,
+      onlineAuthenticated,
+      onlineDevices,
+      onlineScreens
+    };
+  }
+};
+
+// server/persistentCounter.ts
+var KEY_LIFETIME = "tm:visits:lifetime";
+var KEY_DAILY_PREFIX = "tm:visits:daily:";
+var KEY_UNIQUE_PREFIX = "tm:visits:unique:";
+var KEY_PEAK_PREFIX = "tm:presence:peak:";
+var KEY_ONLINE_ZSET = "tm:presence:online";
+var KEY_SESSION_LOCK_PREFIX = "tm:visits:lock:";
+var KEY_SEEDED = "tm:visits:seeded_v1";
+var SESSION_LOCK_SEC = Math.floor(VISIT_SESSION_TIMEOUT_MS / 1e3);
+var DAILY_RETENTION_SEC = 400 * 86400;
+function getPersistentKvConfig(env = process.env) {
+  const url = (env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL || "").trim().replace(/\/+$/, "");
+  const token = (env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN || "").trim();
+  if (!url || !token || !url.startsWith("https://")) {
+    return null;
+  }
+  return { url, token };
+}
+async function execPipeline(config, commands, fetchFn = fetch) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const res = await fetchFn(`${config.url}/pipeline`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(commands),
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return Array.isArray(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+function asNonNegativeInt(val) {
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+async function ensureSeededFromRealBaseline(config, seedLifetime, fetchFn = fetch) {
+  if (seedLifetime <= 0) return;
+  const check = await execPipeline(
+    config,
+    [["SET", KEY_SEEDED, "1", "NX"], ["GET", KEY_LIFETIME]],
+    fetchFn
+  );
+  if (!check) return;
+  const acquired = check[0]?.result === "OK";
+  const current = asNonNegativeInt(check[1]?.result);
+  if (acquired && current < seedLifetime) {
+    await execPipeline(config, [["SET", KEY_LIFETIME, Math.floor(seedLifetime)]], fetchFn);
+  }
+}
+async function recordKvVisit(params) {
+  const config = params.config === void 0 ? getPersistentKvConfig() : params.config;
+  if (!config) return null;
+  const fetchFn = params.fetchFn ?? fetch;
+  const nowMs = params.nowMs ?? Date.now();
+  const dateKey = getVietnamDateKey(nowMs);
+  const sessionHash = hashSessionId(params.sessionId);
+  if (params.seedLifetime && params.seedLifetime > 0) {
+    await ensureSeededFromRealBaseline(config, params.seedLifetime, fetchFn);
+  }
+  const step1 = await execPipeline(
+    config,
+    [
+      ["SET", `${KEY_SESSION_LOCK_PREFIX}${sessionHash}`, "1", "NX", "EX", SESSION_LOCK_SEC],
+      ["ZADD", KEY_ONLINE_ZSET, nowMs, sessionHash],
+      ["ZREMRANGEBYSCORE", KEY_ONLINE_ZSET, "-inf", nowMs - ONLINE_TTL_MS],
+      ["ZCARD", KEY_ONLINE_ZSET],
+      ["GET", `${KEY_PEAK_PREFIX}${dateKey}`]
+    ],
+    fetchFn
+  );
+  if (!step1) return null;
+  const counted = step1[0]?.result === "OK";
+  const onlineNow = asNonNegativeInt(step1[3]?.result);
+  const prevPeak = asNonNegativeInt(step1[4]?.result);
+  const peakOnlineToday = Math.max(onlineNow, prevPeak);
+  const cmds = [];
+  if (counted) {
+    cmds.push(["INCR", KEY_LIFETIME]);
+    cmds.push(["INCR", `${KEY_DAILY_PREFIX}${dateKey}`]);
+    cmds.push(["EXPIRE", `${KEY_DAILY_PREFIX}${dateKey}`, DAILY_RETENTION_SEC]);
+    cmds.push(["SADD", `${KEY_UNIQUE_PREFIX}${dateKey}`, sessionHash]);
+    cmds.push(["EXPIRE", `${KEY_UNIQUE_PREFIX}${dateKey}`, DAILY_RETENTION_SEC]);
+  } else {
+    cmds.push(["GET", KEY_LIFETIME]);
+    cmds.push(["GET", `${KEY_DAILY_PREFIX}${dateKey}`]);
+  }
+  cmds.push(["SCARD", `${KEY_UNIQUE_PREFIX}${dateKey}`]);
+  if (peakOnlineToday > prevPeak) {
+    cmds.push(["SET", `${KEY_PEAK_PREFIX}${dateKey}`, peakOnlineToday, "EX", DAILY_RETENTION_SEC]);
+  }
+  const step2 = await execPipeline(config, cmds, fetchFn);
+  if (!step2) return null;
+  const totalVisits = asNonNegativeInt(step2[0]?.result);
+  const todayVisits = asNonNegativeInt(step2[1]?.result);
+  const uniqueIdx = counted ? 5 : 2;
+  const uniqueSessionsToday = asNonNegativeInt(step2[uniqueIdx]?.result);
+  return {
+    counted,
+    stats: {
+      onlineNow,
+      peakOnlineToday,
+      todayVisits,
+      uniqueSessionsToday,
+      totalVisits,
+      dateKey,
+      storageScope: "GLOBAL_PERSISTENT_KV",
+      updatedAt: new Date(nowMs).toISOString()
+    }
+  };
+}
+async function touchKvPresence(params) {
+  const config = params.config === void 0 ? getPersistentKvConfig() : params.config;
+  if (!config) return null;
+  const fetchFn = params.fetchFn ?? fetch;
+  const nowMs = params.nowMs ?? Date.now();
+  const dateKey = getVietnamDateKey(nowMs);
+  const sessionHash = hashSessionId(params.sessionId);
+  const res = await execPipeline(
+    config,
+    [
+      ["ZADD", KEY_ONLINE_ZSET, nowMs, sessionHash],
+      ["ZREMRANGEBYSCORE", KEY_ONLINE_ZSET, "-inf", nowMs - ONLINE_TTL_MS],
+      ["ZCARD", KEY_ONLINE_ZSET],
+      ["GET", `${KEY_PEAK_PREFIX}${dateKey}`],
+      ["GET", KEY_LIFETIME],
+      ["GET", `${KEY_DAILY_PREFIX}${dateKey}`],
+      ["SCARD", `${KEY_UNIQUE_PREFIX}${dateKey}`]
+    ],
+    fetchFn
+  );
+  if (!res) return null;
+  const onlineNow = asNonNegativeInt(res[2]?.result);
+  const prevPeak = asNonNegativeInt(res[3]?.result);
+  const peakOnlineToday = Math.max(onlineNow, prevPeak);
+  if (peakOnlineToday > prevPeak) {
+    await execPipeline(
+      config,
+      [["SET", `${KEY_PEAK_PREFIX}${dateKey}`, peakOnlineToday, "EX", DAILY_RETENTION_SEC]],
+      fetchFn
+    );
+  }
+  return {
+    onlineNow,
+    peakOnlineToday,
+    todayVisits: asNonNegativeInt(res[5]?.result),
+    uniqueSessionsToday: asNonNegativeInt(res[6]?.result),
+    totalVisits: asNonNegativeInt(res[4]?.result),
+    dateKey,
+    storageScope: "GLOBAL_PERSISTENT_KV",
+    updatedAt: new Date(nowMs).toISOString()
+  };
+}
+async function leaveKvPresence(params) {
+  const config = params.config === void 0 ? getPersistentKvConfig() : params.config;
+  if (!config) return;
+  const sessionHash = hashSessionId(params.sessionId);
+  await execPipeline(config, [["ZREM", KEY_ONLINE_ZSET, sessionHash]], params.fetchFn ?? fetch);
+}
+async function readKvLiveStats(params) {
+  const config = params?.config === void 0 ? getPersistentKvConfig() : params.config;
+  if (!config) return null;
+  const fetchFn = params?.fetchFn ?? fetch;
+  const nowMs = params?.nowMs ?? Date.now();
+  const dateKey = getVietnamDateKey(nowMs);
+  const res = await execPipeline(
+    config,
+    [
+      ["ZREMRANGEBYSCORE", KEY_ONLINE_ZSET, "-inf", nowMs - ONLINE_TTL_MS],
+      ["ZCARD", KEY_ONLINE_ZSET],
+      ["GET", `${KEY_PEAK_PREFIX}${dateKey}`],
+      ["GET", KEY_LIFETIME],
+      ["GET", `${KEY_DAILY_PREFIX}${dateKey}`],
+      ["SCARD", `${KEY_UNIQUE_PREFIX}${dateKey}`]
+    ],
+    fetchFn
+  );
+  if (!res) return null;
+  const onlineNow = asNonNegativeInt(res[1]?.result);
+  const peakOnlineToday = Math.max(onlineNow, asNonNegativeInt(res[2]?.result));
+  return {
+    onlineNow,
+    peakOnlineToday,
+    todayVisits: asNonNegativeInt(res[4]?.result),
+    uniqueSessionsToday: asNonNegativeInt(res[5]?.result),
+    totalVisits: asNonNegativeInt(res[3]?.result),
+    dateKey,
+    storageScope: "GLOBAL_PERSISTENT_KV",
+    updatedAt: new Date(nowMs).toISOString()
+  };
+}
 
 // server/db.ts
-import crypto from "crypto";
+import crypto3 from "crypto";
 import fs from "fs";
 import path from "path";
 
@@ -23,6 +403,18 @@ var HEAVENLY_STEMS = [
   "Nh\xE2m",
   "Qu\xFD"
 ];
+var HEAVENLY_STEMS_EN = [
+  "Jia (Yang Wood)",
+  "Yi (Yin Wood)",
+  "Bing (Yang Fire)",
+  "Ding (Yin Fire)",
+  "Wu (Yang Earth)",
+  "Ji (Yin Earth)",
+  "Geng (Yang Metal)",
+  "Xin (Yin Metal)",
+  "Ren (Yang Water)",
+  "Gui (Yin Water)"
+];
 var EARTHLY_BRANCHES = [
   "T\xFD",
   "S\u1EEDu",
@@ -36,6 +428,20 @@ var EARTHLY_BRANCHES = [
   "D\u1EADu",
   "Tu\u1EA5t",
   "H\u1EE3i"
+];
+var EARTHLY_BRANCHES_EN = [
+  "Rat (Zi)",
+  "Ox (Chou)",
+  "Tiger (Yin)",
+  "Rabbit (Mao)",
+  "Dragon (Chen)",
+  "Snake (Si)",
+  "Horse (Wu)",
+  "Goat (Wei)",
+  "Monkey (Shen)",
+  "Rooster (You)",
+  "Dog (Xu)",
+  "Pig (Hai)"
 ];
 var STEM_ELEMENT = {
   0: "M\u1ED9c",
@@ -397,9 +803,9 @@ function getTenGod(dayStemIdx, targetStemIdx) {
       return samePol ? "Thi\xEAn \u1EA4n" : "Ch\xEDnh \u1EA4n";
   }
 }
-function getSolarBatTuYear(day, month, year, tz) {
-  const jd = jdFromDate(day, month, year);
-  const sunLon = getSunLongitudeDeg(jd, tz);
+function getSolarBatTuYear(day, month, year, tz, hour = 12, minute = 0) {
+  const jdExact = jdFromDate(day, month, year) + (hour + minute / 60) / 24;
+  const sunLon = getSunLongitudeDeg(jdExact, tz);
   if (month === 1 || month === 2 && sunLon < 315 && sunLon > 270) {
     return year - 1;
   }
@@ -419,15 +825,17 @@ function calculateBatTu(profile, referenceYear = (/* @__PURE__ */ new Date()).ge
     Boolean(profile.isLunarLeapMonth),
     tz
   ) : { day: profile.day, month: profile.month, year: profile.year };
-  let jd = jdFromDate(solar.day, solar.month, solar.year);
+  const baseSolarJd = jdFromDate(solar.day, solar.month, solar.year);
+  const jdSolarExact = baseSolarJd + (profile.hour + profile.minute / 60) / 24;
+  let jd = baseSolarJd;
   const adjustedSolar = { ...solar };
   if (profile.hour >= 23) {
     jd += 1;
   }
-  const btYear = getSolarBatTuYear(solar.day, solar.month, solar.year, tz);
+  const btYear = getSolarBatTuYear(solar.day, solar.month, solar.year, tz, profile.hour, profile.minute);
   const yearStem = ((btYear + 6) % 10 + 10) % 10;
   const yearBranch = ((btYear + 8) % 12 + 12) % 12;
-  const sunLon = getSunLongitudeDeg(jd, tz);
+  const sunLon = getSunLongitudeDeg(jdSolarExact, tz);
   const monthBranch = getSolarMonthBranch(sunLon);
   const monthOrder = (monthBranch - 2 + 12) % 12;
   const firstMonthStem = (yearStem % 5 * 2 + 2) % 10;
@@ -510,17 +918,23 @@ function calculateBatTu(profile, referenceYear = (/* @__PURE__ */ new Date()).ge
     };
   });
   const now = /* @__PURE__ */ new Date();
-  const todayJd = jdFromDate(now.getDate(), now.getMonth() + 1, now.getFullYear());
-  const todaySunLon = getSunLongitudeDeg(todayJd, tz);
-  const curBtYear = getSolarBatTuYear(now.getDate(), now.getMonth() + 1, now.getFullYear(), tz);
-  const activeRefYear = referenceYear === now.getFullYear() ? curBtYear : referenceYear;
+  const tzNow = new Date(now.getTime() + tz * 3600 * 1e3);
+  const nowDay = tzNow.getUTCDate();
+  const nowMonth = tzNow.getUTCMonth() + 1;
+  const nowYear = tzNow.getUTCFullYear();
+  const nowHour = tzNow.getUTCHours();
+  const nowMin = tzNow.getUTCMinutes();
+  const todayJdExact = jdFromDate(nowDay, nowMonth, nowYear) + (nowHour + nowMin / 60) / 24;
+  const todaySunLon = getSunLongitudeDeg(todayJdExact, tz);
+  const curBtYear = getSolarBatTuYear(nowDay, nowMonth, nowYear, tz, nowHour, nowMin);
+  const activeRefYear = referenceYear === nowYear ? curBtYear : referenceYear;
   const curYearStem = ((activeRefYear + 6) % 10 + 10) % 10;
   const curYearBranch = ((activeRefYear + 8) % 12 + 12) % 12;
   const curMonthBranch = getSolarMonthBranch(todaySunLon);
   const curMonthOrder = (curMonthBranch - 2 + 12) % 12;
   const curMonth = curMonthOrder + 1;
   const curMonthStem = (curYearStem % 5 * 2 + 2 + curMonthOrder) % 10;
-  const termIdx = getSolarTermIndex(jd, tz);
+  const termIdx = getSolarTermIndex(jdSolarExact, tz);
   const notes = [
     `Tr\u1EE5 th\xE1ng x\xE1c \u0111\u1ECBnh theo ti\u1EBFt kh\xED (kinh \u0111\u1ED9 M\u1EB7t Tr\u1EDDi ${sunLon.toFixed(2)}\xB0 \u2014 ${SOLAR_TERM_NAMES[termIdx]}).`,
     `\u0110\u1EA1i v\u1EADn kh\u1EDFi theo chi\u1EC1u ${isForward ? "Thu\u1EADn" : "Ngh\u1ECBch"} d\u1EF1a tr\xEAn n\u0103m ${isYangYear ? "D\u01B0\u01A1ng" : "\xC2m"} v\xE0 quy \u01B0\u1EDBc gi\u1EDBi t\xEDnh tr\u01B0\u1EDDng ph\xE1i T\u1EED B\xECnh.`,
@@ -646,7 +1060,8 @@ function computeGeocentricLon(planetKey, d) {
   if (planetKey === "sun") return computeSunLongitude(d);
   if (planetKey === "moon") return computeMoonLongitude(d);
   const el = PLANET_ELEMS[planetKey];
-  const p = helioXY(el, d);
+  const dElem = planetKey === "pluto" ? d : d + 1.5;
+  const p = helioXY(el, dElem);
   const e = earthHelioXY(d);
   return norm360(Math.atan2(p.y - e.y, p.x - e.x) * RAD);
 }
@@ -1062,12 +1477,12 @@ function clampProb(p) {
 }
 function wilsonCI95(successes, total) {
   if (total <= 0) return null;
-  const z3 = 1.959964;
+  const z4 = 1.959964;
   const p = successes / total;
-  const z22 = z3 * z3;
+  const z22 = z4 * z4;
   const denom = 1 + z22 / total;
   const center = (p + z22 / (2 * total)) / denom;
-  const margin = z3 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total) / denom;
+  const margin = z4 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total) / denom;
   return [
     Number(Math.max(0, center - margin).toFixed(4)),
     Number(Math.min(1, center + margin).toFixed(4))
@@ -1345,9 +1760,526 @@ function computeCalibrationPassport(records) {
   };
 }
 
+// src/lib/calculations/numerology.ts
+var LETTER_MAP = {
+  A: 1,
+  J: 1,
+  S: 1,
+  B: 2,
+  K: 2,
+  T: 2,
+  C: 3,
+  L: 3,
+  U: 3,
+  D: 4,
+  M: 4,
+  V: 4,
+  E: 5,
+  N: 5,
+  W: 5,
+  F: 6,
+  O: 6,
+  X: 6,
+  G: 7,
+  P: 7,
+  Y: 7,
+  H: 8,
+  Q: 8,
+  Z: 8,
+  I: 9,
+  R: 9
+};
+var VOWELS = /* @__PURE__ */ new Set(["A", "E", "I", "O", "U"]);
+function stripVietnamese(input) {
+  return input.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toUpperCase().replace(/[^A-Z]/g, "");
+}
+function reduceNumerology(n, preserveMaster = true) {
+  let val = Math.abs(Math.floor(n));
+  while (val > 9) {
+    if (preserveMaster && (val === 11 || val === 22 || val === 33)) return val;
+    val = String(val).split("").reduce((acc, ch) => acc + Number(ch), 0);
+  }
+  return val;
+}
+function sumDigits2(n) {
+  return String(Math.abs(Math.floor(n))).split("").reduce((acc, ch) => acc + Number(ch), 0);
+}
+var NUMBER_MEANINGS = {
+  1: { title: "Kh\u1EDFi x\u01B0\u1EDBng & T\u1EF1 ch\u1EE7", summary: "Thi\xEAn v\u1EC1 ch\u1EE7 \u0111\u1ED9ng d\u1EABn d\u1EAFt, \u0111\u1ED9c l\u1EADp v\xE0 kh\u1EDFi t\u1EA1o h\u01B0\u1EDBng \u0111i m\u1EDBi." },
+  2: { title: "H\u1EE3p t\xE1c & L\u1EAFng nghe", summary: "Nh\u1EA1y b\xE9n trong \u0111\u1ED1i tho\u1EA1i, h\xF2a gi\u1EA3i v\xE0 x\xE2y d\u1EF1ng s\u1EF1 \u0111\u1ED3ng thu\u1EADn." },
+  3: { title: "Bi\u1EC3u \u0111\u1EA1t & S\xE1ng t\u1EA1o", summary: "N\u0103ng l\u01B0\u1EE3ng ng\xF4n ng\u1EEF, th\u1EA9m m\u1EF9 v\xE0 k\u1EBFt n\u1ED1i c\u1EA3m h\u1EE9ng t\xEDch c\u1EF1c." },
+  4: { title: "C\u1EA5u tr\xFAc & K\u1EF7 lu\u1EADt", summary: "N\u1EC1n t\u1EA3ng v\u1EEFng ch\u1EAFc, t\u01B0 duy h\u1EC7 th\u1ED1ng v\xE0 t\xF4n tr\u1ECDng quy tr\xECnh." },
+  5: { title: "Tr\u1EA3i nghi\u1EC7m & Linh ho\u1EA1t", summary: "Kh\u1EA3 n\u0103ng th\xEDch \u1EE9ng cao, c\u1EDFi m\u1EDF v\u1EDBi thay \u0111\u1ED5i v\xE0 \u0111a d\u1EA1ng b\u1ED1i c\u1EA3nh." },
+  6: { title: "Tr\xE1ch nhi\u1EC7m & Ch\u0103m s\xF3c", summary: "H\u01B0\u1EDBng v\u1EC1 gia \u0111\xECnh, c\u1ED9ng \u0111\u1ED3ng v\xE0 gi\u1EEF g\xECn s\u1EF1 h\xE0i h\xF2a." },
+  7: { title: "Chi\xEAm nghi\u1EC7m & Ph\xE2n t\xEDch", summary: "\u0110\xE0o s\xE2u b\u1EA3n ch\u1EA5t v\u1EA5n \u0111\u1EC1, t\u1EF1 h\u1ECDc v\xE0 t\xECm ki\u1EBFm chi\u1EC1u s\xE2u tri th\u1EE9c." },
+  8: { title: "Qu\u1EA3n tr\u1ECB & Th\u1EF1c thi", summary: "T\u01B0 duy t\u1ED5 ch\u1EE9c, hi\u1EC7u qu\u1EA3 ngu\u1ED3n l\u1EF1c v\xE0 cam k\u1EBFt m\u1EE5c ti\xEAu l\u1EDBn." },
+  9: { title: "Nh\xE2n v\u0103n & L\xFD t\u01B0\u1EDFng", summary: "G\xF3c nh\xECn r\u1ED9ng l\u1EDBn, mong mu\u1ED1n \u0111\xF3ng g\xF3p gi\xE1 tr\u1ECB chung cho x\xE3 h\u1ED9i." },
+  11: { title: "Tr\u1EF1c gi\xE1c & C\u1EA3m h\u1EE9ng (Master)", summary: "\u0110\u1ED9 nh\u1EA1y c\u1EA3m cao tr\u01B0\u1EDBc b\u1ED1i c\u1EA3nh, c\u1EA7n c\xE2n b\u1EB1ng v\u1EDBi t\xEDnh th\u1EF1c t\u1EBF." },
+  22: { title: "Ki\u1EBFn t\u1EA1o H\u1EC7 th\u1ED1ng (Master)", summary: "T\u01B0 duy x\xE2y d\u1EF1ng d\xE0i h\u1EA1n k\u1EBFt h\u1EE3p gi\u1EEFa t\u1EA7m nh\xECn v\xE0 th\u1EF1c thi k\u1EF7 lu\u1EADt." },
+  33: { title: "Ph\u1EE5ng s\u1EF1 & Gi\xE1o d\u1EE5c (Master)", summary: "H\u01B0\u1EDBng t\u1EDBi n\xE2ng \u0111\u1EE1 ng\u01B0\u1EDDi kh\xE1c b\u1EB1ng s\u1EF1 th\u1EA5u c\u1EA3m v\xE0 tr\xE1ch nhi\u1EC7m." }
+};
+function calculateNumerology(profile, referenceYear = (/* @__PURE__ */ new Date()).getFullYear()) {
+  const tz = profile.timezoneOffsetHours ?? 7;
+  const solar = profile.inputType === "lunar" ? convertLunarToSolar(profile.day, profile.month, profile.year, Boolean(profile.isLunarLeapMonth), tz) : { day: profile.day, month: profile.month, year: profile.year };
+  const dRed = reduceNumerology(solar.day, true);
+  const mRed = reduceNumerology(solar.month, true);
+  const yRed = reduceNumerology(sumDigits2(solar.year), true);
+  const lifePath = reduceNumerology(dRed + mRed + yRed, true);
+  const birthdayNumber = reduceNumerology(solar.day, true);
+  const letters = stripVietnamese(profile.fullName || "");
+  let totalExpr = 0;
+  let totalVowel = 0;
+  let totalConsonant = 0;
+  for (const ch of letters) {
+    const val = LETTER_MAP[ch] ?? 0;
+    totalExpr += val;
+    if (VOWELS.has(ch)) totalVowel += val;
+    else totalConsonant += val;
+  }
+  const expressionNumber = letters ? reduceNumerology(totalExpr, true) : 0;
+  const soulUrgeNumber = letters ? reduceNumerology(totalVowel, true) : 0;
+  const personalityNumber = letters ? reduceNumerology(totalConsonant, true) : 0;
+  const personalYear = reduceNumerology(sumDigits2(solar.day) + sumDigits2(solar.month) + sumDigits2(referenceYear), false);
+  const dateDigits = `${solar.day}${solar.month}${solar.year}`.split("").map(Number).filter((x) => x > 0);
+  const birthChartCounts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0 };
+  dateDigits.forEach((digit) => {
+    birthChartCounts[digit] += 1;
+  });
+  const missingDigits = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => birthChartCounts[n] === 0);
+  const arrowDefs = [
+    { name: "Tr\u1EE5c K\u1EBF ho\u1EA1ch (1-2-3)", digits: [1, 2, 3] },
+    { name: "Tr\u1EE5c \xDD ch\xED (4-5-6)", digits: [4, 5, 6] },
+    { name: "Tr\u1EE5c H\xE0nh \u0111\u1ED9ng (7-8-9)", digits: [7, 8, 9] },
+    { name: "Tr\u1EE5c Th\u1EC3 ch\u1EA5t (1-4-7)", digits: [1, 4, 7] },
+    { name: "Tr\u1EE5c C\u1EA3m x\xFAc (2-5-8)", digits: [2, 5, 8] },
+    { name: "Tr\u1EE5c Tr\xED tu\u1EC7 (3-6-9)", digits: [3, 6, 9] },
+    { name: "Tr\u1EE5c Quy\u1EBFt t\xE2m (1-5-9)", digits: [1, 5, 9] },
+    { name: "Tr\u1EE5c Nh\u1EA1y b\xE9n (3-5-7)", digits: [3, 5, 7] }
+  ];
+  const presentArrows = arrowDefs.filter((a) => a.digits.every((x) => birthChartCounts[x] > 0)).map((a) => a.name);
+  return {
+    epistemicClass: "SYMBOLIC",
+    school: "Pythagorean Numerology (Chu\u1EA9n ch\u1EEF c\xE1i Latinh kh\xF4ng d\u1EA5u)",
+    lifePath,
+    birthdayNumber,
+    expressionNumber,
+    soulUrgeNumber,
+    personalityNumber,
+    personalYear,
+    birthChartCounts,
+    presentArrows,
+    missingDigits,
+    meanings: {
+      lifePath: NUMBER_MEANINGS[lifePath] ?? NUMBER_MEANINGS[reduceNumerology(lifePath, false)],
+      expression: NUMBER_MEANINGS[expressionNumber] ?? NUMBER_MEANINGS[reduceNumerology(expressionNumber, false)],
+      soulUrge: NUMBER_MEANINGS[soulUrgeNumber] ?? NUMBER_MEANINGS[reduceNumerology(soulUrgeNumber, false)],
+      personality: NUMBER_MEANINGS[personalityNumber] ?? NUMBER_MEANINGS[reduceNumerology(personalityNumber, false)],
+      personalYear: NUMBER_MEANINGS[personalYear] ?? NUMBER_MEANINGS[1]
+    },
+    formulaNotes: [
+      `S\u1ED1 ch\u1EE7 \u0111\u1EA1o = R\xFAt g\u1ECDn(${solar.day}) + R\xFAt g\u1ECDn(${solar.month}) + R\xFAt g\u1ECDn(${solar.year}) = ${lifePath}.`,
+      `T\xEAn chu\u1EA9n h\xF3a Latinh: "${letters || "\u2014"}" d\xF9ng \u0111\u1EC3 t\xEDnh Bi\u1EC3u \u0111\u1EA1t, Linh h\u1ED3n v\xE0 Nh\xE2n c\xE1ch.`,
+      `Chu k\u1EF3 N\u0103m c\xE1 nh\xE2n (${referenceYear}) = R\xFAt g\u1ECDn(Ng\xE0y + Th\xE1ng + ${referenceYear}) = ${personalYear}.`
+    ]
+  };
+}
+
+// src/lib/calculations/dailyPulse.ts
+var DAILY_MODE_META = {
+  launch: {
+    vi: "Kh\u1EDFi t\u1EA1o & B\u1EE9t ph\xE1",
+    en: "Launch & Initiate",
+    shortVi: "Kh\u1EDFi t\u1EA1o",
+    shortEn: "Launch",
+    accentColor: "#E5C76B",
+    textClass: "text-[#F8E8B0]",
+    borderClass: "border-[#D4AF37]/45"
+  },
+  focus: {
+    vi: "\u0110\xE0o s\xE2u & Th\u1EF1c thi",
+    en: "Deep Focus",
+    shortVi: "\u0110\xE0o s\xE2u",
+    shortEn: "Focus",
+    accentColor: "#7DD3FC",
+    textClass: "text-sky-200",
+    borderClass: "border-sky-400/40"
+  },
+  connect: {
+    vi: "K\u1EBFt n\u1ED1i & \u0110\u1ED3ng \u0111i\u1EC7u",
+    en: "Connect & Align",
+    shortVi: "K\u1EBFt n\u1ED1i",
+    shortEn: "Connect",
+    accentColor: "#C4B5FD",
+    textClass: "text-violet-200",
+    borderClass: "border-violet-400/40"
+  },
+  restore: {
+    vi: "T\xEDch l\u0169y & T\xE1i t\u1EA1o",
+    en: "Restore & Reflect",
+    shortVi: "T\xEDch l\u0169y",
+    shortEn: "Restore",
+    accentColor: "#94A3B8",
+    textClass: "text-slate-200",
+    borderClass: "border-slate-400/35"
+  }
+};
+var WEEKDAYS_VI = ["Ch\u1EE7 nh\u1EADt", "Th\u1EE9 hai", "Th\u1EE9 ba", "Th\u1EE9 t\u01B0", "Th\u1EE9 n\u0103m", "Th\u1EE9 s\xE1u", "Th\u1EE9 b\u1EA3y"];
+var WEEKDAYS_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+var ELEMENT_ORDER2 = ["M\u1ED9c", "H\u1ECFa", "Th\u1ED5", "Kim", "Th\u1EE7y"];
+var ELEMENT_EN = {
+  M\u1ED9c: "Wood",
+  H\u1ECFa: "Fire",
+  Th\u1ED5: "Earth",
+  Kim: "Metal",
+  Th\u1EE7y: "Water"
+};
+var BRANCH_TIME_RANGES = [
+  "23:00\u201301:00",
+  "01:00\u201303:00",
+  "03:00\u201305:00",
+  "05:00\u201307:00",
+  "07:00\u201309:00",
+  "09:00\u201311:00",
+  "11:00\u201313:00",
+  "13:00\u201315:00",
+  "15:00\u201317:00",
+  "17:00\u201319:00",
+  "19:00\u201321:00",
+  "21:00\u201323:00"
+];
+var DAYTIME_AUSPICIOUS_PAIRS = [
+  [3, 6],
+  // Tý / Ngọ -> Mão (05–07, Ngọc Đường), Ngọ (11–13, Tư Mệnh)
+  [2, 5],
+  // Sửu / Mùi -> Dần (03–05, Kim Quỹ), Tỵ (09–11, Ngọc Đường)
+  [4, 7],
+  // Dần / Thân -> Thìn (07–09, Kim Quỹ), Mùi (13–15, Ngọc Đường)
+  [3, 6],
+  // Mão / Dậu -> Mão (05–07, Minh Đường), Ngọ (11–13, Kim Quỹ)
+  [5, 8],
+  // Thìn / Tuất -> Tỵ (09–11, Minh Đường), Thân (15–17, Kim Quỹ)
+  [4, 7]
+  // Tỵ / Hợi -> Thìn (07–09, Tư Mệnh), Mùi (13–15, Minh Đường)
+];
+var MODE_COPY = {
+  launch: {
+    headlineVi: "Nh\u1ECBp thu\u1EADn \u0111\u1EC3 m\u1EDF \u0111\u1EA7u d\u1EF1 \xE1n, ch\u1ED1t quy\u1EBFt \u0111\u1ECBnh v\xE0 b\u01B0\u1EDBc ra kh\u1ECFi v\xF9ng an to\xE0n.",
+    headlineEn: "A clean window to initiate, pitch bold ideas, and take decisive first steps.",
+    microVi: "Ch\u1ECDn 1 vi\u1EC7c b\u1EA1n \u0111\xE3 tr\xEC ho\xE3n v\xE0 ho\xE0n th\xE0nh b\u01B0\u1EDBc kh\u1EDFi \u0111\u1ED9ng \u0111\u1EA7u ti\xEAn trong 25 ph\xFAt tr\u01B0\u1EDBc tr\u01B0a.",
+    microEn: "Pick one postponed initiative and execute the first 25-minute sprint before noon.",
+    qVi: "Quy\u1EBFt \u0111\u1ECBnh n\xE0o h\xF4m nay s\u1EBD gi\xFAp 90 ng\xE0y t\u1EDBi c\u1EE7a b\u1EA1n nh\u1EB9 nh\xE0ng h\u01A1n?",
+    qEn: "Which single decision today makes your next 90 days meaningfully lighter?",
+    doVi: [
+      "Kh\u1EDFi \u0111\u1ED9ng \u0111\u1EA7u vi\u1EC7c quan tr\u1ECDng nh\u1EA5t trong khung gi\u1EDD v\xE0ng \u0111\u1EA7u ng\xE0y",
+      "Tr\xECnh b\xE0y \u0111\u1EC1 xu\u1EA5t, th\u01B0\u01A1ng l\u01B0\u1EE3ng ho\u1EB7c ch\u1ED1t m\u1ED1c h\xE0nh \u0111\u1ED9ng r\xF5 r\xE0ng",
+      "Kh\xF3a 1 d\u1EF1 b\xE1o c\xF3 ti\xEAu ch\xED x\xE1c minh c\u1EE5 th\u1EC3 v\xE0o S\u1ED5 c\xE1i"
+    ],
+    doEn: [
+      "Kick off your highest-leverage initiative in your first golden window",
+      "Pitch proposals, align stakeholders, and commit clear next milestones",
+      "Lock one verifiable forecast into the Ledger"
+    ],
+    avoidVi: [
+      "Tr\u1EA3i d\xE0n qu\xE1 3 m\u1EE5c ti\xEAu c\xF9ng l\xFAc khi\u1EBFn m\u1EA5t \u0111\u1ED9ng l\u01B0\u1EE3ng",
+      "Quy\u1EBFt \u0111\u1ECBnh v\u1ED9i khi ch\u01B0a \u0111\u1ED1i chi\u1EBFu s\u1ED1 li\u1EC7u ho\u1EB7c k\u1ECBch b\u1EA3n r\u1EE7i ro"
+    ],
+    avoidEn: [
+      "Spreading momentum across more than 3 competing priorities",
+      "Making irreversible leaps without checking downside scenarios"
+    ]
+  },
+  focus: {
+    headlineVi: "N\u0103ng l\u01B0\u1EE3ng \u1ED5n \u0111\u1ECBnh cho ph\xE2n t\xEDch s\xE2u, c\u1EA5u tr\xFAc h\u1EC7 th\u1ED1ng v\xE0 x\u1EED l\xFD vi\u1EC7c kh\xF3.",
+    headlineEn: "Steady rhythm ideal for deep work, structured analysis, and closing hard loops.",
+    microVi: "T\u1EAFt th\xF4ng b\xE1o trong 90 ph\xFAt bu\u1ED5i s\xE1ng \u0111\u1EC3 ho\xE0n t\u1EA5t tr\u1ECDn v\u1EB9n m\u1ED9t \u0111\u1EA7u vi\u1EC7c quan tr\u1ECDng nh\u1EA5t.",
+    microEn: "Silence notifications for one 90-minute morning block and ship your highest-leverage task.",
+    qVi: "\u0110i\u1EC1u g\xEC \u0111ang ti\xEAu t\u1ED1n s\u1EF1 ch\xFA \xFD c\u1EE7a b\u1EA1n m\xE0 kh\xF4ng t\u1EA1o ra gi\xE1 tr\u1ECB t\u01B0\u01A1ng x\u1EE9ng?",
+    qEn: "What is consuming your attention without returning proportional value?",
+    doVi: [
+      "B\u1EA3o v\u1EC7 1 kh\u1ED1i 90 ph\xFAt t\u1EADp trung s\xE2u kh\xF4ng b\u1ECB gi\xE1n \u0111o\u1EA1n",
+      "Ho\xE0n t\u1EA5t t\xE0i li\u1EC7u, m\xF4 h\xECnh, m\xE3 ngu\u1ED3n ho\u1EB7c vi\u1EC7c t\u1ED3n \u0111\u1ECDng l\xE2u ng\xE0y",
+      "R\xE0 so\xE1t chi ph\xED, gi\u1EA3 \u0111\u1ECBnh v\xE0 ki\u1EC3m ch\u1EE9ng d\u1EF1 b\xE1o \u0111\u1EBFn h\u1EA1n"
+    ],
+    doEn: [
+      "Protect one uninterrupted 90-minute deep-work block",
+      "Close complex deliverables, models, or lingering backlog items",
+      "Audit assumptions, budgets, and due Ledger forecasts"
+    ],
+    avoidVi: [
+      "H\u1ECDp k\xE9o d\xE0i thi\u1EBFu ch\u01B0\u01A1ng tr\xECnh ngh\u1ECB s\u1EF1 r\xF5 r\xE0ng",
+      "Thay \u0111\u1ED5i h\u01B0\u1EDBng chi\u1EBFn l\u01B0\u1EE3c gi\u1EEFa ch\u1EEBng v\xEC nhi\u1EC5u th\xF4ng tin ng\u1EAFn h\u1EA1n"
+    ],
+    avoidEn: [
+      "Unstructured meetings without a clear decision agenda",
+      "Pivoting strategy impulsively on short-term noise"
+    ]
+  },
+  connect: {
+    headlineVi: "Th\u1EDDi \u0111i\u1EC3m h\xE0i h\xF2a cho \u0111\u1ED1i tho\u1EA1i ch\xE2n th\xE0nh, l\u1EAFng nghe \u0111\u1ED1i t\xE1c v\xE0 c\u1EE7ng c\u1ED1 ni\u1EC1m tin.",
+    headlineEn: "Harmonious pace for meaningful dialogue, co-creation, and strengthening trust.",
+    microVi: "Ch\u1EE7 \u0111\u1ED9ng nh\u1EAFn m\u1ED9t l\u1EDDi c\u1EA3m \u01A1n ho\u1EB7c \u0111\u1EC1 xu\u1EA5t 15 ph\xFAt tr\xF2 chuy\u1EC7n v\u1EDBi m\u1ED9t ng\u01B0\u1EDDi quan tr\u1ECDng.",
+    microEn: "Send one thoughtful note or schedule a 15-minute check-in with someone who matters.",
+    qVi: "Trong m\u1ED1i quan h\u1EC7 g\u1EA7n nh\u1EA5t, b\u1EA1n c\xF3 th\u1EC3 l\u1EAFng nghe s\xE2u h\u01A1n \u1EDF \u0111i\u1EC3m n\xE0o h\xF4m nay?",
+    qEn: "In your closest collaboration, where could deeper listening unlock progress today?",
+    doVi: [
+      "G\u1EB7p g\u1EE1 \u0111\u1ED1i t\xE1c, c\u1ED1 v\u1EA5n ho\u1EB7c trao \u0111\u1ED5i ph\u1EA3n h\u1ED3i mang t\xEDnh x\xE2y d\u1EF1ng",
+      "M\u1EDF Synastry ki\u1EC3m tra nh\u1ECBp ph\u1ED1i h\u1EE3p tr\u01B0\u1EDBc cu\u1ED9c h\u1ECDp quan tr\u1ECDng",
+      "K\u1EBFt n\u1ED1i l\u1EA1i v\u1EDBi ng\u01B0\u1EDDi c\xF9ng t\u1EA7m nh\xECn v\xE0 chia s\u1EBB gi\xE1 tr\u1ECB th\u1EF1c ch\u1EA5t"
+    ],
+    doEn: [
+      "Hold partner check-ins, mentoring calls, or constructive feedback talks",
+      "Run Synastry check before major collaboration conversations",
+      "Reconnect with high-trust peers and offer tangible value"
+    ],
+    avoidVi: [
+      "Tranh lu\u1EADn h\u01A1n thua ho\u1EB7c ph\u1EA3n \u1EE9ng ph\xF2ng th\u1EE7 khi b\u1EA5t \u0111\u1ED3ng g\xF3c nh\xECn",
+      "H\u1EE9a h\u1EB9n v\u01B0\u1EE3t qu\xE1 n\u0103ng l\u1EF1c th\u1EF1c thi c\u1EE7a tu\u1EA7n n\xE0y"
+    ],
+    avoidEn: [
+      "Ego-driven debates or defensive reactions during friction",
+      "Over-committing beyond this week\u2019s real execution capacity"
+    ]
+  },
+  restore: {
+    headlineVi: "N\xEAn ch\u1EADm l\u1EA1i c\xF3 ch\u1EE7 \u0111\xEDch: r\xE0 so\xE1t k\u1EBF ho\u1EA1ch, h\u1ED3i ph\u1EE5c th\u1EC3 l\u1EF1c v\xE0 d\u1ECDn g\u1ECDn t\xE2m tr\xED.",
+    headlineEn: "Slow down intentionally: review assumptions, restore stamina, and clear mental clutter.",
+    microVi: "Ghi l\u1EA1i 3 b\xE0i h\u1ECDc ng\u1EAFn trong tu\u1EA7n v\xE0 \u0111i ng\u1EE7 s\u1EDBm h\u01A1n th\u01B0\u1EDDng l\u1EC7 \xEDt nh\u1EA5t 30 ph\xFAt.",
+    microEn: "Journal three quick lessons from the week and wind down 30 minutes earlier tonight.",
+    qVi: "Th\xF3i quen nh\u1ECF n\xE0o c\u1EA7n d\u1EEBng l\u1EA1i \u0111\u1EC3 gi\u1EEF n\u0103ng l\u01B0\u1EE3ng b\u1EC1n b\u1EC9 cho tu\u1EA7n sau?",
+    qEn: "Which small habit should you pause so next week starts with full clarity?",
+    doVi: [
+      "T\u1ED5ng k\u1EBFt 3 b\xE0i h\u1ECDc \u0111\xE1ng gi\u1EEF v\xE0 1 vi\u1EC7c n\xEAn d\u1EEBng l\u1EA1i",
+      "V\u1EADn \u0111\u1ED9ng nh\u1EB9, \u0111\u1ECDc s\xE2u v\xE0 ng\u1EE7 s\u1EDBm h\u01A1n t\u1ED1i thi\u1EC3u 30 ph\xFAt",
+      "D\u1ECDn g\u1ECDn l\u1ECBch tu\u1EA7n t\u1EDBi quanh 2 khung gi\u1EDD v\xE0ng \u01B0u ti\xEAn"
+    ],
+    doEn: [
+      "Distill 3 lessons worth keeping and 1 friction point to stop",
+      "Prioritize light movement, quiet reading, and earlier rest",
+      "Declutter next week\u2019s calendar around top golden windows"
+    ],
+    avoidVi: [
+      "\u0110\u01B0a ra cam k\u1EBFt t\xE0i ch\xEDnh ho\u1EB7c c\u1EA3m x\xFAc l\u1EDBn khi n\u0103ng l\u01B0\u1EE3ng th\u1EA5p",
+      "C\u1ED1 \xE9p l\xE0m vi\u1EC7c khuya l\xE0m gi\u1EA3m \u0111\u1ED9 t\u1EC9nh t\xE1o ng\xE0y mai"
+    ],
+    avoidEn: [
+      "Major emotional or financial commitments while fatigued",
+      "Late-night overwork that degrades tomorrow\u2019s clarity"
+    ]
+  }
+};
+var NUMEROLOGY_DAY_BOOST = {
+  1: { score: 82, modeHint: "launch" },
+  2: { score: 62, modeHint: "connect" },
+  3: { score: 78, modeHint: "connect" },
+  4: { score: 66, modeHint: "focus" },
+  5: { score: 74, modeHint: "launch" },
+  6: { score: 68, modeHint: "connect" },
+  7: { score: 48, modeHint: "restore" },
+  8: { score: 80, modeHint: "focus" },
+  9: { score: 54, modeHint: "restore" }
+};
+function formatDateIso(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+function getElementScore(userEl, dayEl) {
+  const ui = ELEMENT_ORDER2.indexOf(userEl);
+  const di = ELEMENT_ORDER2.indexOf(dayEl);
+  const diff = (di - ui + 5) % 5;
+  if (diff === 4) return { score: 84, labelVi: "T\u01B0\u01A1ng sinh n\xE2ng \u0111\u1EE1", labelEn: "Nurturing support" };
+  if (diff === 0) return { score: 74, labelVi: "\u0110\u1ED3ng kh\xED t\u0103ng n\u1ED9i l\u1EF1c", labelEn: "Resonant energy" };
+  if (diff === 1) return { score: 66, labelVi: "Thu\u1EADn xu\u1EA5t s\xE1ng t\u1EA1o", labelEn: "Creative expression" };
+  if (diff === 2) return { score: 60, labelVi: "C\u1EA7n qu\u1EA3n tr\u1ECB t\xE0i nguy\xEAn", labelEn: "Focused resource flow" };
+  return { score: 46, labelVi: "C\xF3 \xE1p l\u1EF1c, n\xEAn gi\u1EEF nh\u1ECBp ch\u1EADm", labelEn: "Tension \u2014 pace thoughtfully" };
+}
+function sunAspectScore(natalLon, transitLon) {
+  if (natalLon === null) {
+    return { score: 64, vi: "G\xF3c chi\u1EBFu ph\u1ED5 qu\xE1t to\xE0n c\u1EA7u", en: "Universal sky transit" };
+  }
+  let diff = Math.abs(transitLon - natalLon) % 360;
+  if (diff > 180) diff = 360 - diff;
+  if (diff <= 14) return { score: 84, vi: "Tr\xF9ng t\u1EE5 M\u1EB7t Tr\u1EDDi (kh\u1EDFi ngu\u1ED3n m\u1EDBi)", en: "Solar Conjunction (fresh cycle)" };
+  if (Math.abs(diff - 120) <= 14) return { score: 82, vi: "Tam h\u1EE3p thu\u1EADn l\u1EE3i (Trine)", en: "Harmonious Trine" };
+  if (Math.abs(diff - 60) <= 14) return { score: 74, vi: "L\u1EE5c h\u1EE3p c\u01A1 h\u1ED9i (Sextile)", en: "Supportive Sextile" };
+  if (Math.abs(diff - 90) <= 14) return { score: 50, vi: "Vu\xF4ng g\xF3c r\xE8n k\u1EF7 lu\u1EADt (Square)", en: "Dynamic Square" };
+  if (Math.abs(diff - 180) <= 14) return { score: 54, vi: "\u0110\u1ED1i \u0111\u1EC9nh soi chi\u1EBFu (Opposition)", en: "Reflective Opposition" };
+  return { score: 64, vi: "V\u1EADn h\xE0nh trung t\xEDnh \u1ED5n \u0111\u1ECBnh", en: "Balanced transition" };
+}
+function computeDailyPulse({
+  date = /* @__PURE__ */ new Date(),
+  birth = null,
+  batTu = null,
+  natal = null,
+  timeZoneOffsetHours = 7
+}) {
+  const tz = birth?.timezoneOffsetHours ?? timeZoneOffsetHours;
+  const yy = date.getFullYear();
+  const mm = date.getMonth() + 1;
+  const dd = date.getDate();
+  const jd = jdFromDate(dd, mm, yy);
+  const lunar = convertSolarToLunar(dd, mm, yy, tz);
+  const solarTermIdx = getSolarTermIndex(jd, tz);
+  const solarTermVi = SOLAR_TERM_NAMES[solarTermIdx] ?? "Xu\xE2n Ph\xE2n";
+  const daySB = getDayStemBranch(jd);
+  const dayPillarCanChi = getStemBranchLabel(daySB.stem, daySB.branch);
+  const dayPillarEn = `${HEAVENLY_STEMS_EN[daySB.stem].split(" ")[0]} ${EARTHLY_BRANCHES_EN[daySB.branch].split(" ")[0]}`;
+  const dayStemElement = STEM_ELEMENT[daySB.stem];
+  const dayBranchElement = BRANCH_ELEMENT[daySB.branch];
+  const sunLon = getSunLongitudeDeg(jd, tz);
+  const transitSunSign = ZODIAC_SIGNS[Math.floor(sunLon / 30) % 12];
+  const universalDay = reduceNumerology(sumDigits2(dd) + sumDigits2(mm) + sumDigits2(yy), false);
+  let personalDay = null;
+  if (birth) {
+    const birthSolar = birth.inputType === "lunar" ? convertLunarToSolar(birth.day, birth.month, birth.year, Boolean(birth.isLunarLeapMonth), tz) : { day: birth.day, month: birth.month, year: birth.year };
+    const personalYear = reduceNumerology(sumDigits2(birthSolar.day) + sumDigits2(birthSolar.month) + sumDigits2(yy), false);
+    const personalMonth = reduceNumerology(personalYear + mm, false);
+    personalDay = reduceNumerology(personalMonth + dd, false);
+  }
+  let tenGodWithUser = null;
+  let easternScore = 64;
+  let easternNoteVi = `Ng\xE0y ${dayPillarCanChi} mang kh\xED ${dayStemElement}/${dayBranchElement}.`;
+  let easternNoteEn = `${dayPillarEn} day carries ${ELEMENT_EN[dayStemElement]}/${ELEMENT_EN[dayBranchElement]} energy.`;
+  if (batTu) {
+    tenGodWithUser = getTenGod(batTu.dayMaster.stemIdx, daySB.stem);
+    const rel = getElementScore(batTu.dayMaster.element, dayStemElement);
+    easternScore = rel.score;
+    easternNoteVi = `${tenGodWithUser} \xB7 ${rel.labelVi} v\u1EDBi Nh\u1EADt ch\u1EE7 ${batTu.dayMaster.stemName} (${batTu.dayMaster.element}).`;
+    easternNoteEn = `${rel.labelEn} for Day Master ${ELEMENT_EN[batTu.dayMaster.element]} (${dayStemElement} day).`;
+  }
+  const natalSunLon = natal ? natal.planets.find((p) => p.id === "sun")?.longitude ?? null : null;
+  const west = sunAspectScore(natalSunLon, sunLon);
+  const westernNoteVi = `M\u1EB7t Tr\u1EDDi t\u1EA1i ${transitSunSign.symbol} ${transitSunSign.nameVi} \u2014 ${west.vi}.`;
+  const westernNoteEn = `Sun in ${transitSunSign.symbol} ${transitSunSign.nameEn} \u2014 ${west.en}.`;
+  const numKey = personalDay ?? universalDay;
+  const numMeta = NUMEROLOGY_DAY_BOOST[numKey] ?? NUMEROLOGY_DAY_BOOST[5];
+  const compositeRaw = Math.round(easternScore * 0.4 + west.score * 0.35 + numMeta.score * 0.25);
+  const compositeScore = Math.max(35, Math.min(96, compositeRaw));
+  let mode;
+  if (compositeScore >= 76) {
+    mode = numMeta.modeHint === "connect" ? "connect" : "launch";
+  } else if (compositeScore >= 64) {
+    mode = numMeta.modeHint === "connect" ? "connect" : "focus";
+  } else if (compositeScore >= 54) {
+    mode = "focus";
+  } else {
+    mode = "restore";
+  }
+  const copy = MODE_COPY[mode];
+  const pair = DAYTIME_AUSPICIOUS_PAIRS[daySB.branch % 6] ?? [4, 6];
+  const goldenWindows = [
+    {
+      branchIdx: pair[0],
+      branchVi: `Gi\u1EDD ${EARTHLY_BRANCHES[pair[0]]}`,
+      branchEn: EARTHLY_BRANCHES_EN[pair[0]].split(" ")[0] + " Hour",
+      timeRange: BRANCH_TIME_RANGES[pair[0]],
+      focusVi: "T\u1EADp trung s\xE2u & kh\u1EDFi s\u1EF1",
+      focusEn: "Deep work & initiation"
+    },
+    {
+      branchIdx: pair[1],
+      branchVi: `Gi\u1EDD ${EARTHLY_BRANCHES[pair[1]]}`,
+      branchEn: EARTHLY_BRANCHES_EN[pair[1]].split(" ")[0] + " Hour",
+      timeRange: BRANCH_TIME_RANGES[pair[1]],
+      focusVi: "\u0110\u1ED1i tho\u1EA1i, k\xFD k\u1EBFt & r\xE0 so\xE1t",
+      focusEn: "Alignment, meetings & review"
+    }
+  ];
+  const wd = date.getDay();
+  const leapStr = lunar.isLeap ? " nhu\u1EADn" : "";
+  return {
+    epistemicClass: "SYMBOLIC",
+    dateIso: formatDateIso(date),
+    weekdayVi: WEEKDAYS_VI[wd],
+    weekdayEn: WEEKDAYS_EN[wd],
+    lunarDateLabel: `${lunar.day}/${lunar.month}${leapStr} \xC2m l\u1ECBch`,
+    solarTermVi,
+    dayPillarCanChi,
+    dayPillarEn,
+    dayStemElement,
+    dayBranchElement,
+    tenGodWithUser,
+    transitSunSign,
+    transitAspectVi: west.vi,
+    transitAspectEn: west.en,
+    personalDay,
+    universalDay,
+    compositeScore,
+    easternScore,
+    westernScore: west.score,
+    numerologyScore: numMeta.score,
+    mode,
+    headlineVi: copy.headlineVi,
+    headlineEn: copy.headlineEn,
+    microActionVi: copy.microVi,
+    microActionEn: copy.microEn,
+    reflectionQuestionVi: copy.qVi,
+    reflectionQuestionEn: copy.qEn,
+    doItemsVi: copy.doVi,
+    doItemsEn: copy.doEn,
+    avoidItemsVi: copy.avoidVi,
+    avoidItemsEn: copy.avoidEn,
+    goldenWindows,
+    easternNoteVi,
+    easternNoteEn,
+    westernNoteVi,
+    westernNoteEn
+  };
+}
+var BRANCH_HOURS = [
+  [23, 1],
+  [1, 3],
+  [3, 5],
+  [5, 7],
+  [7, 9],
+  [9, 11],
+  [11, 13],
+  [13, 15],
+  [15, 17],
+  [17, 19],
+  [19, 21],
+  [21, 23]
+];
+function getGoldenWindowStatuses(pulse, nowDate = /* @__PURE__ */ new Date()) {
+  const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
+  return pulse.goldenWindows.map((win) => {
+    const [startH, endH] = BRANCH_HOURS[win.branchIdx] ?? [7, 9];
+    const startMin = startH * 60;
+    const endMin = endH === 0 ? 1440 : endH * 60;
+    if (nowMinutes >= startMin && nowMinutes < endMin) {
+      return { window: win, state: "active", minutesDelta: endMin - nowMinutes };
+    }
+    if (nowMinutes < startMin) {
+      return { window: win, state: "upcoming", minutesDelta: startMin - nowMinutes };
+    }
+    return { window: win, state: "passed", minutesDelta: 0 };
+  });
+}
+function computeNextSolarTermTransition(fromDate = /* @__PURE__ */ new Date(), timeZoneOffsetHours = 7) {
+  const baseJd = jdFromDate(fromDate.getDate(), fromDate.getMonth() + 1, fromDate.getFullYear());
+  const currentIdx = getSolarTermIndex(baseJd, timeZoneOffsetHours);
+  for (let delta = 1; delta <= 20; delta += 1) {
+    const d = new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate() + delta);
+    const jd = jdFromDate(d.getDate(), d.getMonth() + 1, d.getFullYear());
+    const idx = getSolarTermIndex(jd, timeZoneOffsetHours);
+    if (idx !== currentIdx) {
+      return {
+        termName: SOLAR_TERM_NAMES[idx] ?? "Ti\u1EBFt m\u1EDBi",
+        dateIso: formatDateIso(d),
+        daysAway: delta
+      };
+    }
+  }
+  return null;
+}
+
 // src/lib/notifications/smartEngine.ts
 var DEFAULT_NOTIFICATION_PREFERENCES = {
   pushEnabled: false,
+  dailyBriefing: true,
+  goldenWindow: true,
+  streakSaver: true,
   predictionDue: true,
   solarTerm: true,
   calibrationCheck: true,
@@ -1356,8 +2288,8 @@ var DEFAULT_NOTIFICATION_PREFERENCES = {
   quietHoursEnabled: true,
   quietStartHour: 22,
   quietEndHour: 7,
-  preferredHour: 8,
-  maxDailyAlerts: 3,
+  preferredHour: 7,
+  maxDailyAlerts: 4,
   updatedAt: (/* @__PURE__ */ new Date(0)).toISOString()
 };
 function isWithinQuietHours(hour, prefs) {
@@ -1384,6 +2316,9 @@ function dayDiffUtc(fromIso, dueDateStr) {
   const dueUtc = Date.UTC(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate());
   return Math.round((dueUtc - startUtc) / 864e5);
 }
+function localDateKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 function buildPersonalizedNotifications(input) {
   const now = input.now ?? /* @__PURE__ */ new Date();
   const prefs = {
@@ -1392,8 +2327,10 @@ function buildPersonalizedNotifications(input) {
   };
   const existing = input.existingDedupeKeys ?? /* @__PURE__ */ new Set();
   const nowIso = now.toISOString();
+  const dayKey = localDateKey(now);
   const ymKey = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
   const candidates = [];
+  const hourNow = typeof input.localHour === "number" ? input.localHour : now.getHours();
   const pushCandidate = (item) => {
     if (existing.has(item.dedupeKey)) return;
     candidates.push({
@@ -1405,6 +2342,13 @@ function buildPersonalizedNotifications(input) {
       senderRole: "system"
     });
   };
+  const shouldBuildDaily = Boolean(input.birth) || Boolean(input.includeDailyBriefing) || prefs.goldenWindow && typeof input.localHour === "number";
+  const pulse = shouldBuildDaily ? computeDailyPulse({
+    date: now,
+    birth: input.birth,
+    batTu: input.batTu,
+    natal: input.natal
+  }) : null;
   if (prefs.predictionDue) {
     for (const p of input.predictions) {
       if (p.outcome) continue;
@@ -1420,6 +2364,8 @@ function buildPersonalizedNotifications(input) {
           bodyVi: `"${shortEvent}" \u0111\xE3 qu\xE1 h\u1EA1n ${Math.abs(daysLeft)} ng\xE0y. H\xE3y x\xE1c minh k\u1EBFt qu\u1EA3 th\u1EADt trong S\u1ED5 c\xE1i \u0111\u1EC3 gi\u1EEF \u0111i\u1EC3m Brier ch\xEDnh x\xE1c.`,
           bodyEn: `"${shortEvent}" is ${Math.abs(daysLeft)} day(s) past due. Verify the real outcome in the Ledger.`,
           targetScreen: "ledger",
+          actionLabelVi: "X\xE1c minh ngay",
+          actionLabelEn: "Verify now",
           dedupeKey: `pred-overdue:${p.predictionId}:${ymKey}`
         });
       } else if (daysLeft === 0) {
@@ -1431,6 +2377,8 @@ function buildPersonalizedNotifications(input) {
           bodyVi: `H\xF4m nay l\xE0 m\u1ED1c ki\u1EC3m ch\u1EE9ng cho "${shortEvent}" (${Math.round(p.predictionProbability * 100)}%).`,
           bodyEn: `Today is the verification date for "${shortEvent}" (${Math.round(p.predictionProbability * 100)}%).`,
           targetScreen: "ledger",
+          actionLabelVi: "M\u1EDF S\u1ED5 c\xE1i",
+          actionLabelEn: "Open Ledger",
           dedupeKey: `pred-due-today:${p.predictionId}`
         });
       } else if (daysLeft <= 7) {
@@ -1442,33 +2390,124 @@ function buildPersonalizedNotifications(input) {
           bodyVi: `Chu\u1EA9n b\u1ECB d\u1EEF ki\u1EC7n \u0111\u1ED1i chi\u1EBFu cho "${shortEvent}" (h\u1EA1n ${p.targetDueDate.slice(0, 10)}).`,
           bodyEn: `Prepare objective evidence for "${shortEvent}" (due ${p.targetDueDate.slice(0, 10)}).`,
           targetScreen: "ledger",
+          actionLabelVi: "Xem d\u1EF1 b\xE1o",
+          actionLabelEn: "View forecast",
           dedupeKey: `pred-due-7d:${p.predictionId}`
         });
       }
     }
   }
-  if (prefs.solarTerm && input.birth && input.batTu && input.natal) {
-    const radar = computeTimingRadar12Months({
-      birth: input.birth,
-      batTu: input.batTu,
-      natal: input.natal,
-      startYear: now.getUTCFullYear(),
-      startMonth: now.getUTCMonth() + 1
+  if (prefs.dailyBriefing && pulse) {
+    const modeMeta = DAILY_MODE_META[pulse.mode];
+    const dayTag = pulse.personalDay !== null ? `Ng\xE0y c\xE1 nh\xE2n #${pulse.personalDay}` : `Ng\xE0y s\u1ED1 ${pulse.universalDay}`;
+    pushCandidate({
+      category: "daily_briefing",
+      priority: input.birth ? "high" : "normal",
+      titleVi: `B\u1EA3n tin s\xE1ng: ${modeMeta.vi} (${pulse.compositeScore}/100)`,
+      titleEn: `Daily Briefing: ${modeMeta.en} (${pulse.compositeScore}/100)`,
+      bodyVi: `${pulse.dayPillarCanChi} (${pulse.lunarDateLabel}) \xB7 ${pulse.transitSunSign.symbol} ${pulse.transitSunSign.nameVi} \xB7 ${dayTag}. Gi\u1EDD v\xE0ng: ${pulse.goldenWindows[0].timeRange} & ${pulse.goldenWindows[1].timeRange}. ${pulse.microActionVi}`,
+      bodyEn: `${pulse.dayPillarEn} \xB7 ${pulse.transitSunSign.symbol} ${pulse.transitSunSign.nameEn}. Golden windows: ${pulse.goldenWindows[0].timeRange} & ${pulse.goldenWindows[1].timeRange}. ${pulse.microActionEn}`,
+      targetScreen: "dashboard",
+      actionLabelVi: "Xem B\u1EA3n tin",
+      actionLabelEn: "Open Briefing",
+      dedupeKey: `daily-brief:${dayKey}`
     });
-    const cur = radar.months[0];
-    if (cur) {
-      const modeMeta = TIMING_MODE_META[cur.mode];
+  }
+  if (prefs.goldenWindow && pulse && (typeof input.localHour === "number" || Boolean(input.includeDailyBriefing))) {
+    const refDate = new Date(now);
+    if (typeof input.localHour === "number") {
+      refDate.setHours(input.localHour, now.getMinutes(), 0, 0);
+    }
+    const statuses = getGoldenWindowStatuses(pulse, refDate);
+    const hit = statuses.find(
+      (s) => s.state === "active" || s.state === "upcoming" && s.minutesDelta <= 120
+    );
+    if (hit) {
+      const w = hit.window;
+      const isActive = hit.state === "active";
       pushCandidate({
-        category: "solar_term",
-        priority: "normal",
-        titleVi: `Nh\u1ECBp th\xE1ng ${cur.month}/${cur.year}: ${modeMeta.vi}`,
-        titleEn: `Monthly rhythm (${cur.labelEn}): ${modeMeta.en}`,
-        bodyVi: `L\u01B0u nguy\u1EC7t ${cur.monthPillarCanChi} \xB7 Ti\u1EBFt ${cur.solarTermVi} \xB7 ${cur.transitSymbol} ${cur.transitSignVi} \xB7 Th\xE1ng c\xE1 nh\xE2n #${cur.personalMonth} (${cur.compositeScore}/100, l\u1EDBp bi\u1EC3u t\u01B0\u1EE3ng).`,
-        bodyEn: `${cur.monthPillarCanChi} \xB7 ${cur.transitSymbol} ${cur.transitSignEn} \xB7 Personal Month #${cur.personalMonth} (${cur.compositeScore}/100, symbolic layer).`,
-        targetScreen: "timing-radar",
-        dedupeKey: `solar-rhythm:${cur.year}-${String(cur.month).padStart(2, "0")}`
+        category: "golden_window",
+        priority: isActive ? "high" : "normal",
+        titleVi: isActive ? `\u0110ang v\xE0o Gi\u1EDD Ho\xE0ng \u0110\u1EA1o: ${w.branchVi} (${w.timeRange})` : `Gi\u1EDD Ho\xE0ng \u0110\u1EA1o s\u1EAFp m\u1EDF: ${w.branchVi} (${w.timeRange})`,
+        titleEn: isActive ? `Golden Window Active: ${w.branchEn} (${w.timeRange})` : `Upcoming Golden Window: ${w.branchEn} (${w.timeRange})`,
+        bodyVi: isActive ? `C\xF2n ${hit.minutesDelta} ph\xFAt hi\u1EC7u qu\u1EA3. \u01AFu ti\xEAn ngay: ${w.focusVi}.` : `C\xF2n ${hit.minutesDelta} ph\xFAt n\u1EEFa b\u1EAFt \u0111\u1EA7u. Chu\u1EA9n b\u1ECB s\u1EB5n vi\u1EC7c quan tr\u1ECDng nh\u1EA5t cho: ${w.focusVi}.`,
+        bodyEn: isActive ? `${hit.minutesDelta} min left. Best for: ${w.focusEn}.` : `Starts in ${hit.minutesDelta} min. Prepare your top task for: ${w.focusEn}.`,
+        targetScreen: "dashboard",
+        actionLabelVi: "M\u1EDF Nh\u1ECBp ng\xE0y",
+        actionLabelEn: "Open Pulse",
+        dedupeKey: `golden-win:${dayKey}:${w.branchIdx}`
       });
     }
+  }
+  if (prefs.solarTerm && (input.birth || input.includeDailyBriefing)) {
+    const nextTerm = computeNextSolarTermTransition(now, input.birth?.timezoneOffsetHours ?? 7);
+    if (nextTerm && nextTerm.daysAway <= 3) {
+      pushCandidate({
+        category: "solar_term",
+        priority: nextTerm.daysAway === 1 ? "high" : "normal",
+        titleVi: `Chuy\u1EC3n ti\u1EBFt kh\xED sau ${nextTerm.daysAway} ng\xE0y: ${nextTerm.termName}`,
+        titleEn: `Solar term shift in ${nextTerm.daysAway}d: ${nextTerm.termName}`,
+        bodyVi: `Thi\xEAn v\u0103n chuy\u1EC3n sang ti\u1EBFt ${nextTerm.termName} v\xE0o ${nextTerm.dateIso}. Th\u1EDDi \u0111i\u1EC3m l\xFD t\u01B0\u1EDFng \u0111\u1EC3 r\xE0 so\xE1t m\u1EE5c ti\xEAu th\xE1ng m\u1EDBi (l\u1EDBp bi\u1EC3u t\u01B0\u1EE3ng).`,
+        bodyEn: `Astronomical shift to ${nextTerm.termName} on ${nextTerm.dateIso}. Good moment to refresh monthly priorities (symbolic layer).`,
+        targetScreen: "timing-radar",
+        actionLabelVi: "Xem Nh\u1ECBp 12 th\xE1ng",
+        actionLabelEn: "View Timing Radar",
+        dedupeKey: `solar-shift:${nextTerm.dateIso}`
+      });
+    }
+    if (input.birth && input.batTu && input.natal) {
+      const radar = computeTimingRadar12Months({
+        birth: input.birth,
+        batTu: input.batTu,
+        natal: input.natal,
+        startYear: now.getUTCFullYear(),
+        startMonth: now.getUTCMonth() + 1
+      });
+      const cur = radar.months[0];
+      if (cur) {
+        const modeMeta = TIMING_MODE_META[cur.mode];
+        pushCandidate({
+          category: "solar_term",
+          priority: "normal",
+          titleVi: `Nh\u1ECBp th\xE1ng ${cur.month}/${cur.year}: ${modeMeta.vi}`,
+          titleEn: `Monthly rhythm (${cur.labelEn}): ${modeMeta.en}`,
+          bodyVi: `L\u01B0u nguy\u1EC7t ${cur.monthPillarCanChi} \xB7 Ti\u1EBFt ${cur.solarTermVi} \xB7 ${cur.transitSymbol} ${cur.transitSignVi} \xB7 Th\xE1ng c\xE1 nh\xE2n #${cur.personalMonth} (${cur.compositeScore}/100, l\u1EDBp bi\u1EC3u t\u01B0\u1EE3ng).`,
+          bodyEn: `${cur.monthPillarCanChi} \xB7 ${cur.transitSymbol} ${cur.transitSignEn} \xB7 Personal Month #${cur.personalMonth} (${cur.compositeScore}/100, symbolic layer).`,
+          targetScreen: "timing-radar",
+          actionLabelVi: "M\u1EDF Radar 12T",
+          actionLabelEn: "Open Radar",
+          dedupeKey: `solar-rhythm:${cur.year}-${String(cur.month).padStart(2, "0")}`
+        });
+      }
+    }
+  }
+  if (prefs.streakSaver && input.checkedInToday === false && (input.currentStreak ?? 0) >= 1 && hourNow >= 17) {
+    pushCandidate({
+      category: "streak_saver",
+      priority: "normal",
+      titleVi: `Gi\u1EEF chu\u1ED7i ${input.currentStreak} ng\xE0y Check-in h\xF4m nay`,
+      titleEn: `Protect your ${input.currentStreak}-day Check-in streak`,
+      bodyVi: "Ch\u1EC9 m\u1EA5t 5 gi\xE2y ghi nh\u1EADn m\u1EE9c n\u0103ng l\u01B0\u1EE3ng h\xF4m nay tr\u01B0\u1EDBc khi k\u1EBFt th\xFAc ng\xE0y \u0111\u1EC3 b\u1EA3o to\xE0n nh\u1ECBp r\xE8n luy\u1EC7n.",
+      bodyEn: "Take 5 seconds to log today\u2019s energy level before the day ends to keep your streak alive.",
+      targetScreen: "dashboard",
+      actionLabelVi: "Check-in ngay",
+      actionLabelEn: "Check in now",
+      dedupeKey: `streak-saver:${dayKey}`
+    });
+  }
+  if (prefs.streakSaver && input.decisionMirrorStatus === "locked_pending_review" && hourNow >= 20 && !isWithinQuietHours(hourNow, prefs)) {
+    pushCandidate({
+      category: "streak_saver",
+      priority: "normal",
+      titleVi: "\u0110\xE3 \u0111\u1EBFn gi\u1EDD \u0111\xF3ng Kh\u1EBF \u01B0\u1EDBc 24h h\xF4m nay",
+      titleEn: "Close your 24h Decision Mirror",
+      bodyVi: "Ch\u1EC9 m\u1EA5t 20 gi\xE2y ch\u1EA5m k\u1EBFt qu\u1EA3 th\u1EADt, m\u1EE9c n\u0103ng l\u01B0\u1EE3ng v\xE0 \u0111\u1ED9 t\u1EADp trung \u0111\u1EC3 G\u01B0\u01A1ng Hi\u1EC7u chu\u1EA9n h\u1ECDc t\u1EEB ch\xEDnh b\u1EA1n.",
+      bodyEn: "Take 20 seconds to log today\u2019s real outcome, energy, and focus to keep your Decision Mirror accurate.",
+      targetScreen: "dashboard",
+      actionLabelVi: "Ch\u1EA5m t\u1ED1i ngay",
+      actionLabelEn: "Review now",
+      dedupeKey: `mirror-evening:${dayKey}`
+    });
   }
   if (prefs.calibrationCheck && input.predictions.length > 0) {
     const passport = computeCalibrationPassport(input.predictions);
@@ -1482,6 +2521,8 @@ function buildPersonalizedNotifications(input) {
         bodyVi: `X\xE1c su\u1EA5t b\u1EA1n g\xE1n \u0111ang cao h\u01A1n th\u1EF1c t\u1EBF kho\u1EA3ng ${gap} \u0111i\u1EC3m %. M\u1EDF H\u1ED9 chi\u1EBFu Hi\u1EC7u chu\u1EA9n \u0111\u1EC3 xem l\u0129nh v\u1EF1c c\u1EA7n \u0111i\u1EC1u ch\u1EC9nh.`,
         bodyEn: `Your average forecast exceeds observed outcomes by ~${gap} pts. Review your Calibration Passport.`,
         targetScreen: "calibration",
+        actionLabelVi: "M\u1EDF Hi\u1EC7u chu\u1EA9n",
+        actionLabelEn: "Open Calibration",
         dedupeKey: `cal-overconf:${ymKey}:${passport.summary.verifiedCount}`
       });
     } else if (passport.summary.verifiedCount >= 2 && passport.biasStatus === "underconfident") {
@@ -1494,6 +2535,8 @@ function buildPersonalizedNotifications(input) {
         bodyVi: `T\u1EF7 l\u1EC7 th\xE0nh c\xF4ng th\u1EF1c t\u1EBF \u0111ang cao h\u01A1n d\u1EF1 b\xE1o kho\u1EA3ng ${gap} \u0111i\u1EC3m %. M\u1EDF H\u1ED9 chi\u1EBFu Hi\u1EC7u chu\u1EA9n \u0111\u1EC3 tinh ch\u1EC9nh.`,
         bodyEn: `Actual hit rate exceeds your forecasts by ~${gap} pts. Open Calibration Passport to refine.`,
         targetScreen: "calibration",
+        actionLabelVi: "M\u1EDF Hi\u1EC7u chu\u1EA9n",
+        actionLabelEn: "Open Calibration",
         dedupeKey: `cal-underconf:${ymKey}:${passport.summary.verifiedCount}`
       });
     }
@@ -1508,6 +2551,8 @@ function buildPersonalizedNotifications(input) {
         bodyVi: "Nh\u1EADp ng\xE0y gi\u1EDD v\xE0 n\u01A1i sinh th\u1EADt \u0111\u1EC3 h\u1EC7 th\u1ED1ng t\xEDnh ch\xEDnh x\xE1c B\xE1t T\u1EF1, T\u1EED Vi, Chi\xEAm tinh v\xE0 nh\u1EAFc ti\u1EBFt kh\xED c\xE1 nh\xE2n.",
         bodyEn: "Enter real birth details to compute accurate charts and monthly solar-term reminders.",
         targetScreen: "birth-input",
+        actionLabelVi: "Nh\u1EADp ngay",
+        actionLabelEn: "Add birth data",
         dedupeKey: `nudge-birth:${ymKey}`
       });
     } else if (!input.hasBigFive) {
@@ -1519,11 +2564,13 @@ function buildPersonalizedNotifications(input) {
         bodyVi: "Th\xEAm h\u1ED3 s\u01A1 t\xE2m l\xFD gi\xFAp t\u0103ng chi\u1EC1u s\xE2u \u0111\u1ED1i chi\u1EBFu gi\u1EEFa t\xEDnh c\xE1ch th\u1EF1c t\u1EBF v\xE0 c\xE1c h\u1EC7 th\u1ED1ng bi\u1EC3u t\u01B0\u1EE3ng.",
         bodyEn: "Adding Big Five traits deepens cross-system reflection accuracy.",
         targetScreen: "psychology",
+        actionLabelVi: "L\xE0m kh\u1EA3o s\xE1t",
+        actionLabelEn: "Take assessment",
         dedupeKey: `nudge-bigfive:${ymKey}`
       });
     }
   }
-  const cap = Math.max(1, Math.min(5, Math.floor(prefs.maxDailyAlerts || 3)));
+  const cap = Math.max(1, Math.min(8, Math.floor(prefs.maxDailyAlerts || 4)));
   return candidates.sort((a, b) => PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority]).slice(0, cap);
 }
 function isValidPushEndpointUrl(rawUrl) {
@@ -1551,12 +2598,152 @@ function isValidPushEndpointUrl(rawUrl) {
   return true;
 }
 
+// server/firebaseTokenVerifier.ts
+import crypto2 from "crypto";
+var GOOGLE_CERT_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+var DEFAULT_MAX_AGE_MS = 60 * 60 * 1e3;
+var MIN_REFRESH_COOLDOWN_MS = 5e3;
+var CLOCK_SKEW_SEC = 300;
+var defaultCache = {
+  certs: {},
+  expiresAtMs: 0,
+  lastFetchMs: 0
+};
+function parseMaxAgeMs(cacheControl) {
+  if (!cacheControl) return DEFAULT_MAX_AGE_MS;
+  const match = cacheControl.match(/max-age=(\d+)/i);
+  if (!match) return DEFAULT_MAX_AGE_MS;
+  const sec = Number(match[1]);
+  if (!Number.isFinite(sec) || sec <= 0) return DEFAULT_MAX_AGE_MS;
+  return Math.min(Math.max(sec, 60), 24 * 3600) * 1e3;
+}
+async function fetchGooglePublicCerts() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8e3);
+  try {
+    const res = await fetch(GOOGLE_CERT_URL, { signal: controller.signal });
+    if (!res.ok) {
+      throw new Error(`GOOGLE_CERT_HTTP_${res.status}`);
+    }
+    const certs = await res.json();
+    if (!certs || typeof certs !== "object" || Object.keys(certs).length === 0) {
+      throw new Error("GOOGLE_CERT_EMPTY");
+    }
+    return {
+      certs,
+      maxAgeMs: parseMaxAgeMs(res.headers.get("cache-control"))
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function getCertForKid(kid, cache, fetcher, nowMs) {
+  if (cache.expiresAtMs > nowMs && cache.certs[kid]) {
+    return cache.certs[kid];
+  }
+  const canRefresh = cache.expiresAtMs <= nowMs || nowMs - cache.lastFetchMs >= MIN_REFRESH_COOLDOWN_MS;
+  if (!canRefresh) {
+    return cache.certs[kid] ?? null;
+  }
+  const fresh = await fetcher();
+  cache.certs = fresh.certs;
+  cache.lastFetchMs = nowMs;
+  cache.expiresAtMs = nowMs + fresh.maxAgeMs;
+  return cache.certs[kid] ?? null;
+}
+function looksLikeJwt(token) {
+  if (!token || token.startsWith("tm1.")) return false;
+  const parts = token.split(".");
+  return parts.length === 3 && parts[0].length > 10 && parts[1].length > 10 && parts[2].length > 10;
+}
+function decodeJwtExpMsUnsafe(token) {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    return typeof payload.exp === "number" && Number.isFinite(payload.exp) ? payload.exp * 1e3 : null;
+  } catch {
+    return null;
+  }
+}
+async function verifyFirebaseIdTokenRS256(rawToken, expectedProjectId, opts) {
+  const projectId = expectedProjectId?.trim();
+  if (!projectId || !looksLikeJwt(rawToken)) return null;
+  const parts = rawToken.split(".");
+  const [headerB64, payloadB64, sigB64] = parts;
+  let header;
+  let payload;
+  let signature;
+  try {
+    header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8"));
+    payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+    signature = Buffer.from(sigB64, "base64url");
+  } catch {
+    return null;
+  }
+  if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid) {
+    return null;
+  }
+  const nowMs = opts?.nowMs ?? Date.now();
+  const nowSec = Math.floor(nowMs / 1e3);
+  const expectedIssuer = `https://securetoken.google.com/${projectId}`;
+  if (payload.iss !== expectedIssuer || payload.aud !== projectId) return null;
+  if (typeof payload.exp !== "number" || payload.exp <= nowSec) return null;
+  if (typeof payload.iat !== "number" || payload.iat > nowSec + CLOCK_SKEW_SEC) return null;
+  if (typeof payload.sub !== "string" || payload.sub.trim().length === 0 || payload.sub.length > 128) {
+    return null;
+  }
+  if (typeof payload.email !== "string" || !payload.email.includes("@")) return null;
+  if (payload.email_verified !== true) return null;
+  const firebaseMeta = payload.firebase;
+  if (!firebaseMeta || firebaseMeta.sign_in_provider !== "google.com") {
+    return null;
+  }
+  let certPem;
+  try {
+    certPem = await getCertForKid(
+      header.kid,
+      opts?.cache ?? defaultCache,
+      opts?.fetcher ?? fetchGooglePublicCerts,
+      nowMs
+    );
+  } catch {
+    return null;
+  }
+  if (!certPem) return null;
+  const signedContent = Buffer.from(`${headerB64}.${payloadB64}`, "utf8");
+  let verified = false;
+  try {
+    verified = crypto2.verify("RSA-SHA256", signedContent, certPem, signature);
+  } catch {
+    return null;
+  }
+  if (!verified) return null;
+  const googleIds = Array.isArray(firebaseMeta.identities?.["google.com"]) ? firebaseMeta.identities?.["google.com"] : [];
+  const googleSub = typeof googleIds[0] === "string" && googleIds[0].trim() ? googleIds[0].trim() : payload.sub.trim();
+  const email = payload.email.trim().toLowerCase();
+  const rawName = typeof payload.name === "string" ? payload.name.trim() : "";
+  const avatarUrl = typeof payload.picture === "string" ? payload.picture.trim() : void 0;
+  return {
+    uid: payload.sub.trim(),
+    email,
+    emailVerified: true,
+    fullName: rawName || email.split("@")[0],
+    avatarUrl,
+    googleSub,
+    expMs: payload.exp * 1e3,
+    iatMs: payload.iat * 1e3
+  };
+}
+
 // server/db.ts
 var SYSTEM_ADMIN_EMAIL = "prof.toan@gmail.com";
 function isSystemAdmin(user) {
   if (!user) return false;
   return user.role === "admin" && user.email.trim().toLowerCase() === SYSTEM_ADMIN_EMAIL && Boolean(user.emailVerified);
 }
+var presenceTracker = new PresenceTracker();
+var lastPresenceFlushMs = 0;
 var IS_SERVERLESS = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
 );
@@ -1572,12 +2759,16 @@ function hasStableSessionSecret() {
 function getSessionSigningKey() {
   const raw = getRawStableSecret();
   if (raw) {
-    return crypto.createHash("sha256").update(`tm-session-v1:${raw}`).digest();
+    return crypto3.createHash("sha256").update(`tm-session-v1:${raw}`).digest();
   }
   if (!ephemeralSigningKey) {
-    ephemeralSigningKey = crypto.randomBytes(32);
+    ephemeralSigningKey = crypto3.randomBytes(32);
   }
   return ephemeralSigningKey;
+}
+function getOriginSigningKey() {
+  const base = getSessionSigningKey();
+  return crypto3.createHash("sha256").update("tm-origin-proof-v1").update(base).digest();
 }
 function signSessionToken(user, ttlMs = 7 * 24 * 3600 * 1e3) {
   const now = Date.now();
@@ -1593,10 +2784,10 @@ function signSessionToken(user, ttlMs = 7 * 24 * 3600 * 1e3) {
     avatarUrl: sanitizeAvatarUrl(user.avatarUrl),
     iat: now,
     exp,
-    jti: crypto.randomUUID()
+    jti: crypto3.randomUUID()
   };
   const bodyB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const sigB64 = crypto.createHmac("sha256", getSessionSigningKey()).update(`tm1.${bodyB64}`).digest("base64url");
+  const sigB64 = crypto3.createHmac("sha256", getSessionSigningKey()).update(`tm1.${bodyB64}`).digest("base64url");
   return {
     token: `tm1.${bodyB64}.${sigB64}`,
     expIso: new Date(exp).toISOString()
@@ -1608,7 +2799,7 @@ function verifySignedSessionToken(rawToken) {
   if (parts.length !== 3) return null;
   const [, bodyB64, sigB64] = parts;
   if (!bodyB64 || !sigB64) return null;
-  const expectedSig = crypto.createHmac("sha256", getSessionSigningKey()).update(`tm1.${bodyB64}`).digest();
+  const expectedSig = crypto3.createHmac("sha256", getSessionSigningKey()).update(`tm1.${bodyB64}`).digest();
   let providedSig;
   try {
     providedSig = Buffer.from(sigB64, "base64url");
@@ -1616,7 +2807,7 @@ function verifySignedSessionToken(rawToken) {
     return null;
   }
   if (expectedSig.length !== providedSig.length) return null;
-  if (!crypto.timingSafeEqual(expectedSig, providedSig)) return null;
+  if (!crypto3.timingSafeEqual(expectedSig, providedSig)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(bodyB64, "base64url").toString("utf8"));
     if (typeof parsed.sub !== "string" || typeof parsed.email !== "string" || typeof parsed.exp !== "number" || typeof parsed.jti !== "string") {
@@ -1678,6 +2869,33 @@ function loadState() {
         u.role = isAllowedAdmin ? "admin" : "user";
         if (!u.status) u.status = "active";
       }
+      if (!loaded.dailyVisitCounts || typeof loaded.dailyVisitCounts !== "object") {
+        const counts = {};
+        for (const v of loaded.visitEvents) {
+          const ts = Date.parse(v.timestamp);
+          const day = Number.isNaN(ts) ? v.timestamp.slice(0, 10) : getVietnamDateKey(ts);
+          counts[day] = (counts[day] ?? 0) + 1;
+        }
+        loaded.dailyVisitCounts = counts;
+      }
+      if (typeof loaded.archivedVisitsBeforeWindow !== "number") {
+        loaded.archivedVisitsBeforeWindow = 0;
+      }
+      loaded.totalVisitsLifetime = reconcileMonotonicTotal({
+        storedLifetime: loaded.totalVisitsLifetime ?? 0,
+        archivedBeforeWindow: loaded.archivedVisitsBeforeWindow,
+        dailyVisitCounts: loaded.dailyVisitCounts,
+        minFloor: loaded.visitEvents.length
+      });
+      if (typeof loaded.totalScreenViewsLifetime !== "number") {
+        loaded.totalScreenViewsLifetime = loaded.visitEvents.length;
+      }
+      if (!loaded.peakOnlineByDate || typeof loaded.peakOnlineByDate !== "object") {
+        loaded.peakOnlineByDate = {};
+      }
+      const nowMs = Date.now();
+      presenceTracker.hydrateEntries(loaded.activePresence, nowMs);
+      presenceTracker.hydrateVisitDedupe(loaded.lastVisitCountedBySession, nowMs);
       stateCache = loaded;
       return stateCache;
     }
@@ -1691,27 +2909,47 @@ function saveState(state) {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
-  const tmpFile = `${DB_FILE}.tmp`;
+  try {
+    if (fs.existsSync(DB_FILE)) {
+      const diskRaw = fs.readFileSync(DB_FILE, "utf-8");
+      const disk = JSON.parse(diskRaw);
+      const diskLifetime = reconcileMonotonicTotal({
+        storedLifetime: disk.totalVisitsLifetime ?? 0,
+        archivedBeforeWindow: disk.archivedVisitsBeforeWindow ?? 0,
+        dailyVisitCounts: disk.dailyVisitCounts,
+        minFloor: Array.isArray(disk.visitEvents) ? disk.visitEvents.length : 0
+      });
+      state.totalVisitsLifetime = Math.max(state.totalVisitsLifetime ?? 0, diskLifetime);
+      if (typeof disk.archivedVisitsBeforeWindow === "number") {
+        state.archivedVisitsBeforeWindow = Math.max(
+          state.archivedVisitsBeforeWindow ?? 0,
+          disk.archivedVisitsBeforeWindow
+        );
+      }
+    }
+  } catch {
+  }
+  const tmpFile = `${DB_FILE}.${process.pid}.${crypto3.randomUUID()}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(state, null, 2), "utf-8");
   fs.renameSync(tmpFile, DB_FILE);
   stateCache = state;
 }
 function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  const salt = crypto3.randomBytes(16).toString("hex");
+  const derived = crypto3.scryptSync(password, salt, 64).toString("hex");
   return `${salt}:${derived}`;
 }
 function verifyPassword(password, stored) {
   if (!stored || !stored.includes(":")) return false;
   const [salt, keyHex] = stored.split(":");
   if (!salt || !keyHex) return false;
-  const derived = crypto.scryptSync(password, salt, 64);
+  const derived = crypto3.scryptSync(password, salt, 64);
   const keyBuf = Buffer.from(keyHex, "hex");
   if (derived.length !== keyBuf.length) return false;
-  return crypto.timingSafeEqual(derived, keyBuf);
+  return crypto3.timingSafeEqual(derived, keyBuf);
 }
 function hashToken(token) {
-  return crypto.createHash("sha256").update(token).digest("hex");
+  return crypto3.createHash("sha256").update(token).digest("hex");
 }
 function computePredictionIntegrityHash(p) {
   const canonical = JSON.stringify({
@@ -1725,7 +2963,7 @@ function computePredictionIntegrityHash(p) {
     lockedAt: p.lockedAt,
     model: p.modelVersion
   });
-  return crypto.createHash("sha256").update(canonical).digest("hex");
+  return crypto3.createHash("sha256").update(canonical).digest("hex");
 }
 function sanitizeAvatarUrl(url) {
   if (!url || typeof url !== "string") return void 0;
@@ -1743,7 +2981,7 @@ function toPublicUser(u) {
 }
 function logAudit(state, userId, action, entityType, entityId, summary) {
   state.auditLogs.unshift({
-    id: crypto.randomUUID(),
+    id: crypto3.randomUUID(),
     userId,
     action,
     entityType,
@@ -1766,7 +3004,7 @@ function createUser(email, password, fullName, consentAccepted = false) {
   }
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const storedUser = {
-    id: crypto.randomUUID(),
+    id: crypto3.randomUUID(),
     email: normalized,
     fullName: fullName.trim(),
     role: "user",
@@ -1834,7 +3072,7 @@ function loginOrCreateGoogleUser(params) {
   if (!found) {
     isNewUser = true;
     const storedUser = {
-      id: crypto.randomUUID(),
+      id: crypto3.randomUUID(),
       email: normalized,
       fullName: params.fullName.trim() || normalized.split("@")[0],
       role: isAdminEmail ? "admin" : "user",
@@ -1900,6 +3138,91 @@ function loginOrCreateGoogleUser(params) {
   saveState(state);
   return { user: toPublicUser(found), token: rawToken, isNewUser };
 }
+function isTokenRevoked(rawToken) {
+  if (!rawToken) return false;
+  const state = loadState();
+  const revoked = state.revokedTokenIds ?? [];
+  if (revoked.length === 0) return false;
+  const now = Date.now();
+  if (rawToken.startsWith("tm1.")) {
+    const payload = verifySignedSessionToken(rawToken);
+    if (!payload) return false;
+    return revoked.some((r) => r.jti === payload.jti && r.exp > now);
+  }
+  const th = hashToken(rawToken);
+  return revoked.some((r) => r.jti === th && r.exp > now);
+}
+function getOrCreateVerifiedGoogleUser(params) {
+  const state = loadState();
+  const normalized = params.email.trim().toLowerCase();
+  const safeAvatar = sanitizeAvatarUrl(params.avatarUrl);
+  const isAdminEmail = normalized === SYSTEM_ADMIN_EMAIL && params.emailVerified;
+  const expectedRole = isAdminEmail ? "admin" : "user";
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  let found = state.users.find(
+    (u) => u.googleSub && u.googleSub === params.googleSub || u.email === normalized
+  );
+  if (!found) {
+    found = {
+      id: crypto3.randomUUID(),
+      email: normalized,
+      fullName: params.fullName.trim() || normalized.split("@")[0],
+      role: expectedRole,
+      status: "active",
+      authProvider: "google",
+      googleSub: params.googleSub,
+      avatarUrl: safeAvatar,
+      emailVerified: params.emailVerified,
+      createdAt: now,
+      lastActiveAt: now,
+      preferredLanguage: "vi",
+      passwordHash: "",
+      consent: {
+        storeBirthData: false,
+        storeAssessmentData: false,
+        personalIntelligenceMemory: false,
+        aiCouncilProcessing: false,
+        updatedAt: now
+      }
+    };
+    state.users.push(found);
+    saveState(state);
+    return toPublicUser(found);
+  }
+  if (found.status === "suspended" && !isAdminEmail) {
+    throw new Error("ACCOUNT_SUSPENDED");
+  }
+  let changed = false;
+  if (found.role !== expectedRole) {
+    found.role = expectedRole;
+    changed = true;
+  }
+  if (found.authProvider !== "google") {
+    found.authProvider = "google";
+    changed = true;
+  }
+  if (params.googleSub && found.googleSub !== params.googleSub) {
+    found.googleSub = params.googleSub;
+    changed = true;
+  }
+  if (params.emailVerified && !found.emailVerified) {
+    found.emailVerified = true;
+    changed = true;
+  }
+  if (safeAvatar && found.avatarUrl !== safeAvatar) {
+    found.avatarUrl = safeAvatar;
+    changed = true;
+  }
+  if (!found.fullName && params.fullName.trim()) {
+    found.fullName = params.fullName.trim();
+    changed = true;
+  }
+  if (changed) {
+    found.lastActiveAt = now;
+    saveState(state);
+  }
+  return toPublicUser(found);
+}
 function getUserByToken(rawToken) {
   if (!rawToken) return null;
   const state = loadState();
@@ -1911,7 +3234,7 @@ function getUserByToken(rawToken) {
     if (revoked.some((r) => r.jti === payload.jti && r.exp > now)) {
       return null;
     }
-    let user2 = state.users.find((u) => u.id === payload.sub || u.email === payload.email);
+    const user2 = state.users.find((u) => u.id === payload.sub || u.email === payload.email);
     if (user2) {
       if (user2.status === "suspended") return null;
       const isAllowedAdmin = user2.email.trim().toLowerCase() === SYSTEM_ADMIN_EMAIL && Boolean(user2.emailVerified);
@@ -1957,16 +3280,21 @@ function getUserByToken(rawToken) {
 function logoutToken(rawToken) {
   if (!rawToken) return;
   const state = loadState();
+  const now = Date.now();
+  const th = hashToken(rawToken);
   if (rawToken.startsWith("tm1.")) {
     const payload = verifySignedSessionToken(rawToken);
     if (payload) {
-      const now = Date.now();
       const kept = (state.revokedTokenIds ?? []).filter((r) => r.exp > now);
       kept.push({ jti: payload.jti, exp: payload.exp });
       state.revokedTokenIds = kept.slice(-1e3);
     }
+  } else if (looksLikeJwt(rawToken)) {
+    const exp = decodeJwtExpMsUnsafe(rawToken) ?? now + 36e5;
+    const kept = (state.revokedTokenIds ?? []).filter((r) => r.exp > now);
+    kept.push({ jti: th, exp });
+    state.revokedTokenIds = kept.slice(-1e3);
   }
-  const th = hashToken(rawToken);
   state.sessions = state.sessions.filter((s) => s.tokenHash !== th);
   saveState(state);
 }
@@ -1986,7 +3314,7 @@ function upsertBirthProfile(userId, profile) {
   const existingIdx = state.birthProfiles.findIndex((b) => b.userId === userId);
   const record = {
     ...profile,
-    id: existingIdx >= 0 ? state.birthProfiles[existingIdx].id : crypto.randomUUID(),
+    id: existingIdx >= 0 ? state.birthProfiles[existingIdx].id : crypto3.randomUUID(),
     userId,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
@@ -2016,7 +3344,7 @@ function saveBehavior(userId, behavior) {
 function createLockedPrediction(userId, payload) {
   const state = loadState();
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const predictionId = `PRED-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+  const predictionId = `PRED-${crypto3.randomBytes(4).toString("hex").toUpperCase()}`;
   const integrityHash = computePredictionIntegrityHash({
     predictionId,
     userId,
@@ -2059,7 +3387,7 @@ function verifyPredictionOutcome(userId, predictionId, outcomeInput) {
   }
   const outcome = {
     ...outcomeInput,
-    outcomeId: `OUT-${crypto.randomBytes(4).toString("hex").toUpperCase()}`,
+    outcomeId: `OUT-${crypto3.randomBytes(4).toString("hex").toUpperCase()}`,
     predictionId,
     outcomeVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
@@ -2130,26 +3458,144 @@ function exportUserData(userId) {
 }
 function recordVisitEvent(params) {
   const state = loadState();
-  const now = (/* @__PURE__ */ new Date()).toISOString();
-  const sessionHash = crypto.createHash("sha256").update(params.sessionId.slice(0, 128)).digest("hex").slice(0, 16);
-  state.visitEvents.unshift({
-    id: crypto.randomUUID(),
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  const sessionHash = hashSessionId(params.sessionId);
+  const onlineNow = presenceTracker.touch({
     sessionHash,
-    userId: params.userId ?? null,
-    screen: params.screen.slice(0, 40),
+    screen: params.screen,
     device: params.device,
     lang: params.lang,
-    referrerHost: params.referrerHost ? params.referrerHost.slice(0, 120) : null,
-    timestamp: now
+    authenticated: Boolean(params.userId),
+    nowMs
   });
-  if (state.visitEvents.length > 5e3) {
-    state.visitEvents = state.visitEvents.slice(0, 5e3);
+  const dateKey = getVietnamDateKey(nowMs);
+  state.peakOnlineByDate = state.peakOnlineByDate ?? {};
+  if (onlineNow > (state.peakOnlineByDate[dateKey] ?? 0)) {
+    state.peakOnlineByDate[dateKey] = onlineNow;
   }
-  if (params.userId) {
-    const u = state.users.find((usr) => usr.id === params.userId);
-    if (u) u.lastActiveAt = now;
+  const shouldCountVisit = presenceTracker.shouldCountVisit({
+    sessionHash,
+    nowMs
+  });
+  const shouldLogView = presenceTracker.shouldCountScreenView({
+    sessionHash,
+    screen: params.screen,
+    nowMs
+  });
+  if (shouldLogView) {
+    state.visitEvents.unshift({
+      id: crypto3.randomUUID(),
+      sessionHash,
+      userId: params.userId ?? null,
+      screen: params.screen.slice(0, 40),
+      device: params.device,
+      lang: params.lang,
+      referrerHost: params.referrerHost ? params.referrerHost.slice(0, 120) : null,
+      timestamp: now
+    });
+    if (state.visitEvents.length > 5e3) {
+      state.visitEvents = state.visitEvents.slice(0, 5e3);
+    }
+    state.totalScreenViewsLifetime = (state.totalScreenViewsLifetime ?? 0) + 1;
   }
+  if (shouldCountVisit) {
+    state.dailyVisitCounts = state.dailyVisitCounts ?? {};
+    state.dailyVisitCounts[dateKey] = (state.dailyVisitCounts[dateKey] ?? 0) + 1;
+    const pruned = pruneDailyCountsWithArchive({
+      dailyVisitCounts: state.dailyVisitCounts,
+      archivedBeforeWindow: state.archivedVisitsBeforeWindow ?? 0,
+      maxDays: 400
+    });
+    state.dailyVisitCounts = pruned.dailyVisitCounts;
+    state.archivedVisitsBeforeWindow = pruned.archivedBeforeWindow;
+    state.totalVisitsLifetime = reconcileMonotonicTotal({
+      storedLifetime: (state.totalVisitsLifetime ?? 0) + 1,
+      archivedBeforeWindow: state.archivedVisitsBeforeWindow,
+      dailyVisitCounts: state.dailyVisitCounts
+    });
+    if (params.userId) {
+      const u = state.users.find((usr) => usr.id === params.userId);
+      if (u) u.lastActiveAt = now;
+    }
+  }
+  if (shouldCountVisit || shouldLogView || nowMs - lastPresenceFlushMs > 3e4) {
+    state.activePresence = presenceTracker.exportEntries(nowMs);
+    state.lastVisitCountedBySession = presenceTracker.exportVisitDedupe(nowMs);
+    lastPresenceFlushMs = nowMs;
+    saveState(state);
+  }
+  return { counted: shouldCountVisit, stats: computePublicLiveStats(state, nowMs) };
+}
+function touchPresence(params) {
+  const state = loadState();
+  const nowMs = Date.now();
+  const sessionHash = hashSessionId(params.sessionId);
+  const onlineNow = presenceTracker.touch({
+    sessionHash,
+    screen: params.screen,
+    device: params.device,
+    lang: params.lang,
+    authenticated: Boolean(params.userId),
+    nowMs
+  });
+  const dateKey = getVietnamDateKey(nowMs);
+  state.peakOnlineByDate = state.peakOnlineByDate ?? {};
+  const reachedNewPeak = onlineNow > (state.peakOnlineByDate[dateKey] ?? 0);
+  if (reachedNewPeak) {
+    state.peakOnlineByDate[dateKey] = onlineNow;
+  }
+  if (reachedNewPeak || nowMs - lastPresenceFlushMs > 3e4) {
+    state.activePresence = presenceTracker.exportEntries(nowMs);
+    lastPresenceFlushMs = nowMs;
+    saveState(state);
+  }
+  return computePublicLiveStats(state, nowMs);
+}
+function leavePresence(sessionId) {
+  const state = loadState();
+  const nowMs = Date.now();
+  const sessionHash = hashSessionId(sessionId);
+  presenceTracker.leave(sessionHash, nowMs);
+  state.activePresence = presenceTracker.exportEntries(nowMs);
+  lastPresenceFlushMs = nowMs;
   saveState(state);
+  return computePublicLiveStats(state, nowMs);
+}
+function computePublicLiveStats(state, nowMs = Date.now()) {
+  const dateKey = getVietnamDateKey(nowMs);
+  const { onlineNow } = presenceTracker.getOnlineBreakdown(nowMs);
+  const peakOnlineToday = Math.max(onlineNow, state.peakOnlineByDate?.[dateKey] ?? 0);
+  const uniqueToday = /* @__PURE__ */ new Set();
+  let fallbackTodayCount = 0;
+  for (const v of state.visitEvents) {
+    const ts = Date.parse(v.timestamp);
+    const day = Number.isNaN(ts) ? v.timestamp.slice(0, 10) : getVietnamDateKey(ts);
+    if (day === dateKey) {
+      uniqueToday.add(v.sessionHash);
+      fallbackTodayCount += 1;
+    }
+  }
+  const todayVisits = state.dailyVisitCounts?.[dateKey] ?? fallbackTodayCount;
+  const totalVisits = reconcileMonotonicTotal({
+    storedLifetime: state.totalVisitsLifetime ?? 0,
+    archivedBeforeWindow: state.archivedVisitsBeforeWindow ?? 0,
+    dailyVisitCounts: state.dailyVisitCounts
+  });
+  return {
+    onlineNow,
+    peakOnlineToday,
+    todayVisits,
+    uniqueSessionsToday: uniqueToday.size,
+    totalVisits,
+    dateKey,
+    storageScope: IS_SERVERLESS ? "SERVERLESS_EPHEMERAL" : "PERSISTENT_STORE",
+    updatedAt: new Date(nowMs).toISOString()
+  };
+}
+function getPublicLiveStats() {
+  const state = loadState();
+  return computePublicLiveStats(state, Date.now());
 }
 function getUserNotificationPrefs(userId) {
   const state = loadState();
@@ -2161,11 +3607,12 @@ function getUserNotificationPrefs(userId) {
 function saveUserNotificationPrefs(userId, prefs) {
   const state = loadState();
   const saved = {
+    ...DEFAULT_NOTIFICATION_PREFERENCES,
     ...prefs,
     quietStartHour: Math.max(0, Math.min(23, Math.floor(prefs.quietStartHour))),
     quietEndHour: Math.max(0, Math.min(23, Math.floor(prefs.quietEndHour))),
     preferredHour: Math.max(0, Math.min(23, Math.floor(prefs.preferredHour))),
-    maxDailyAlerts: Math.max(1, Math.min(5, Math.floor(prefs.maxDailyAlerts))),
+    maxDailyAlerts: Math.max(1, Math.min(8, Math.floor(prefs.maxDailyAlerts))),
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
   state.notificationPrefs[userId] = saved;
@@ -2176,30 +3623,38 @@ function getUserNotifications(userId) {
   const state = loadState();
   return state.notifications.filter((n) => n.userId === userId && !n.dismissedAt).slice(0, 60);
 }
-function syncUserSmartNotifications(userId) {
+function syncUserSmartNotifications(userId, options) {
   const state = loadState();
   const birth = state.birthProfiles.find((b) => b.userId === userId) ?? null;
   const batTu = birth ? calculateBatTu(birth) : null;
   const natal = birth ? calculateNatalChart(birth) : null;
   const predictions = state.predictions.filter((p) => p.userId === userId);
   const hasBigFive = Boolean(state.bigFive[userId]);
-  const preferences = state.notificationPrefs[userId] ?? DEFAULT_NOTIFICATION_PREFERENCES;
+  const preferences = {
+    ...DEFAULT_NOTIFICATION_PREFERENCES,
+    ...state.notificationPrefs[userId] ?? {}
+  };
   const existingDedupeKeys = new Set(
     state.notifications.filter((n) => n.userId === userId).map((n) => n.dedupeKey)
   );
   const candidates = buildPersonalizedNotifications({
     userId,
+    localHour: options?.localHour,
     birth,
     batTu,
     natal,
     predictions,
     hasBigFive,
+    includeDailyBriefing: true,
+    checkedInToday: options?.checkedInToday,
+    currentStreak: options?.currentStreak,
+    decisionMirrorStatus: options?.decisionMirrorStatus,
     preferences,
     existingDedupeKeys
   });
   const created = candidates.map((c) => ({
     ...c,
-    id: crypto.randomUUID()
+    id: crypto3.randomUUID()
   }));
   if (created.length > 0) {
     state.notifications.unshift(...created);
@@ -2259,7 +3714,7 @@ function upsertPushSubscription(userId, subscription, userAgent) {
     existing.userAgent = userAgent.slice(0, 180);
   } else {
     state.pushSubscriptions.unshift({
-      id: crypto.randomUUID(),
+      id: crypto3.randomUUID(),
       userId,
       subscription,
       userAgent: userAgent.slice(0, 180),
@@ -2319,7 +3774,7 @@ function getAdminOverview(vapidMode, geminiConfigured) {
   const state = loadState();
   const now = Date.now();
   const dayMs = 864e5;
-  const todayStr = new Date(now).toISOString().slice(0, 10);
+  const todayStr = getVietnamDateKey(now);
   const active24h = state.users.filter((u) => {
     const t = Date.parse(u.lastActiveAt || u.createdAt);
     return !Number.isNaN(t) && now - t <= dayMs;
@@ -2334,16 +3789,21 @@ function getAdminOverview(vapidMode, geminiConfigured) {
   });
   const dailyMap = /* @__PURE__ */ new Map();
   for (let i = 13; i >= 0; i--) {
-    const d = new Date(now - i * dayMs).toISOString().slice(0, 10);
+    const d = getVietnamDateKey(now - i * dayMs);
     dailyMap.set(d, { visits: 0, sessions: /* @__PURE__ */ new Set() });
   }
   const screenCounts = /* @__PURE__ */ new Map();
   const deviceSplit = { mobile: 0, desktop: 0, tablet: 0 };
   const languageSplit = { vi: 0, en: 0 };
-  let todayVisits = 0;
+  const uniqueTodaySessions = /* @__PURE__ */ new Set();
+  let todayVisitsFallback = 0;
   for (const v of state.visitEvents) {
-    const day = v.timestamp.slice(0, 10);
-    if (day === todayStr) todayVisits += 1;
+    const ts = Date.parse(v.timestamp);
+    const day = Number.isNaN(ts) ? v.timestamp.slice(0, 10) : getVietnamDateKey(ts);
+    if (day === todayStr) {
+      todayVisitsFallback += 1;
+      uniqueTodaySessions.add(v.sessionHash);
+    }
     const bucket = dailyMap.get(day);
     if (bucket) {
       bucket.visits += 1;
@@ -2355,11 +3815,19 @@ function getAdminOverview(vapidMode, geminiConfigured) {
   }
   const dailyVisits14d = Array.from(dailyMap.entries()).map(([date, info]) => ({
     date,
-    visits: info.visits,
+    visits: Math.max(info.visits, state.dailyVisitCounts?.[date] ?? 0),
     uniqueSessions: info.sessions.size
   }));
   const topScreens = Array.from(screenCounts.entries()).map(([screen, count]) => ({ screen, count })).sort((a, b) => b.count - a.count).slice(0, 8);
   const uniquePushUsers = new Set(state.pushSubscriptions.map((s) => s.userId)).size;
+  const presence = presenceTracker.getOnlineBreakdown(now);
+  const peakOnlineToday = Math.max(presence.onlineNow, state.peakOnlineByDate?.[todayStr] ?? 0);
+  const todayVisits = state.dailyVisitCounts?.[todayStr] ?? todayVisitsFallback;
+  const totalVisits = reconcileMonotonicTotal({
+    storedLifetime: state.totalVisitsLifetime ?? 0,
+    archivedBeforeWindow: state.archivedVisitsBeforeWindow ?? 0,
+    dailyVisitCounts: state.dailyVisitCounts
+  });
   return {
     generatedAt: new Date(now).toISOString(),
     adminEmail: SYSTEM_ADMIN_EMAIL,
@@ -2369,7 +3837,7 @@ function getAdminOverview(vapidMode, geminiConfigured) {
       activeUsers24h: active24h,
       activeUsers7d: active7d,
       suspendedUsers: state.users.filter((u) => u.status === "suspended").length,
-      totalVisits: state.visitEvents.length,
+      totalVisits,
       todayVisits,
       uniqueSessions7d: new Set(visits7d.map((v) => v.sessionHash)).size,
       predictionsTotal: state.predictions.length,
@@ -2378,6 +3846,15 @@ function getAdminOverview(vapidMode, geminiConfigured) {
       pushSubscribers: uniquePushUsers,
       notificationsSent: state.notifications.length,
       notificationsRead: state.notifications.filter((n) => Boolean(n.readAt)).length
+    },
+    livePresence: {
+      onlineNow: presence.onlineNow,
+      onlineAuthenticated: presence.onlineAuthenticated,
+      onlineDevices: presence.onlineDevices,
+      onlineScreens: presence.onlineScreens,
+      peakOnlineToday,
+      uniqueSessionsToday: uniqueTodaySessions.size,
+      storageScope: IS_SERVERLESS ? "SERVERLESS_EPHEMERAL" : "PERSISTENT_STORE"
     },
     dailyVisits14d,
     topScreens,
@@ -2473,7 +3950,7 @@ function createAdminBroadcast(params) {
   const pushTargets = [];
   for (const u of recipients) {
     const item = {
-      id: crypto.randomUUID(),
+      id: crypto3.randomUUID(),
       userId: u.id,
       category: "admin_message",
       priority: params.priority,
@@ -2595,7 +4072,7 @@ async function sendWebPushMessage(subscription, payload) {
 }
 
 // server/aiGateway.ts
-import crypto3 from "crypto";
+import crypto5 from "crypto";
 import { z } from "zod";
 
 // src/lib/calculations/tuvi.ts
@@ -2613,23 +4090,19 @@ var PALACE_NAMES = [
   "Phu Th\xEA",
   "Huynh \u0110\u1EC7"
 ];
-var CUC_BY_STEM_BRANCH_GROUP = {
-  "0_0": { name: "Th\u1EE7y Nh\u1ECB C\u1EE5c", num: 2 },
-  "0_1": { name: "H\u1ECFa L\u1EE5c C\u1EE5c", num: 6 },
-  "0_2": { name: "M\u1ED9c Tam C\u1EE5c", num: 3 },
-  "1_0": { name: "H\u1ECFa L\u1EE5c C\u1EE5c", num: 6 },
-  "1_1": { name: "Th\u1ED5 Ng\u0169 C\u1EE5c", num: 5 },
-  "1_2": { name: "Kim T\u1EE9 C\u1EE5c", num: 4 },
-  "2_0": { name: "Th\u1ED5 Ng\u0169 C\u1EE5c", num: 5 },
-  "2_1": { name: "M\u1ED9c Tam C\u1EE5c", num: 3 },
-  "2_2": { name: "Th\u1EE7y Nh\u1ECB C\u1EE5c", num: 2 },
-  "3_0": { name: "M\u1ED9c Tam C\u1EE5c", num: 3 },
-  "3_1": { name: "Kim T\u1EE9 C\u1EE5c", num: 4 },
-  "3_2": { name: "H\u1ECFa L\u1EE5c C\u1EE5c", num: 6 },
-  "4_0": { name: "Kim T\u1EE9 C\u1EE5c", num: 4 },
-  "4_1": { name: "Th\u1EE7y Nh\u1ECB C\u1EE5c", num: 2 },
-  "4_2": { name: "Th\u1ED5 Ng\u0169 C\u1EE5c", num: 5 }
+var NAP_AM_ELEMENT_TO_CUC = {
+  Th\u1EE7y: { name: "Th\u1EE7y Nh\u1ECB C\u1EE5c", num: 2 },
+  M\u1ED9c: { name: "M\u1ED9c Tam C\u1EE5c", num: 3 },
+  Kim: { name: "Kim T\u1EE9 C\u1EE5c", num: 4 },
+  Th\u1ED5: { name: "Th\u1ED5 Ng\u0169 C\u1EE5c", num: 5 },
+  H\u1ECFa: { name: "H\u1ECFa L\u1EE5c C\u1EE5c", num: 6 }
 };
+function getCucFromMenhCanChi(menhStem, menhBranch) {
+  const napAm = getNapAm(menhStem, menhBranch);
+  const tokens = napAm.trim().split(/\s+/);
+  const element = tokens[tokens.length - 1] ?? "Th\u1EE7y";
+  return NAP_AM_ELEMENT_TO_CUC[element] ?? { name: "Th\u1EE7y Nh\u1ECB C\u1EE5c", num: 2 };
+}
 var TU_HOA_TABLE = {
   0: ["Li\xEAm Trinh", "Ph\xE1 Qu\xE2n", "V\u0169 Kh\xFAc", "Th\xE1i D\u01B0\u01A1ng"],
   // Giáp
@@ -2698,12 +4171,7 @@ function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).get
   const firstMonthStem = (yearSB.stem % 5 * 2 + 2) % 10;
   const menhOffsetFromDan = (menhBranch - 2 + 12) % 12;
   const menhStem = (firstMonthStem + menhOffsetFromDan) % 10;
-  const stemPair = menhStem % 5;
-  const branchPair = Math.floor(menhBranch / 2) % 3;
-  const cucInfo = CUC_BY_STEM_BRANCH_GROUP[`${stemPair}_${branchPair}`] ?? {
-    name: "Th\u1EE7y Nh\u1ECB C\u1EE5c",
-    num: 2
-  };
+  const cucInfo = getCucFromMenhCanChi(menhStem, menhBranch);
   const tuViBranch = findTuViBranch(lunar.day, cucInfo.num);
   const thienPhuBranch = (4 - tuViBranch + 12) % 12;
   const isYangYear = yearSB.stem % 2 === 0;
@@ -2826,7 +4294,8 @@ function makeSessionId() {
 }
 function runLocalExpertCouncil(params) {
   const isVi = params.language !== "en";
-  const { birth, batTu, tuVi, natal, bigFive, behavior, predictions, question, domain } = params;
+  const { birth, batTu, tuVi, natal, bigFive, behavior, predictions, domain } = params;
+  const question = params.question.trim();
   const hasBirth = Boolean(birth);
   const exactTime = birth?.timeCertainty === "exact";
   const hasPsych = Boolean(bigFive || behavior);
@@ -3032,7 +4501,7 @@ function runLocalExpertCouncil(params) {
     evidenceSources: [isVi ? "Ki\u1EC3m to\xE1n tr\u1EF1c ti\u1EBFp h\u1ED3 s\u01A1 ng\u01B0\u1EDDi d\xF9ng hi\u1EC7n h\xE0nh" : "Live audit of user workspace records"],
     assumptions: [isVi ? "C\xE1c b\u1EA3n ghi \u0111\xE3 l\u01B0u ph\u1EA3n \xE1nh \u0111\xFAng d\u1EEF li\u1EC7u b\u1EA1n t\u1EF1 nh\u1EADp." : "Stored records reflect user-entered facts."],
     limitations: [isVi ? "Ch\u01B0a bao g\u1ED3m bi\u1EBFn s\u1ED1 th\u1ECB tr\u01B0\u1EDDng v\u0129 m\xF4 b\xEAn ngo\xE0i." : "Excludes external macroeconomic feeds."],
-    contradictionsFound: !hasVerifiedForecasts && domain.includes("T\xE0i ch\xEDnh") ? [isVi ? "C\xE2u h\u1ECFi li\xEAn quan t\xE0i ch\xEDnh/\u0111\u1ECBnh l\u01B0\u1EE3ng nh\u01B0ng ch\u01B0a c\xF3 d\u1EF1 b\xE1o th\u1EF1c t\u1EBF \u0111\xE3 ki\u1EC3m ch\u1EE9ng." : "Finance/quantitative question lacks verified empirical records."] : [],
+    contradictionsFound: !hasVerifiedForecasts && /(tài chính|finance|career|đầu tư|risk|rủi ro)/i.test(domain) ? [isVi ? "C\xE2u h\u1ECFi li\xEAn quan t\xE0i ch\xEDnh/\u0111\u1ECBnh l\u01B0\u1EE3ng nh\u01B0ng ch\u01B0a c\xF3 d\u1EF1 b\xE1o th\u1EF1c t\u1EBF \u0111\xE3 ki\u1EC3m ch\u1EE9ng." : "Finance/quantitative question lacks verified empirical records."] : [],
     actionableGuidance: [
       isVi ? "Ghi nh\u1EADn \xEDt nh\u1EA5t 3 ti\xEAu ch\xED \u0111o l\u01B0\u1EDDng th\u1EF1c t\u1EBF (KPI, ng\xE2n s\xE1ch ho\u1EB7c m\u1ED1c th\u1EDDi gian) v\xE0o S\u1ED5 c\xE1i tr\u01B0\u1EDBc khi h\xE0nh \u0111\u1ED9ng." : "Record 3 measurable criteria in the Immutable Ledger before committing."
     ]
@@ -3153,7 +4622,7 @@ function runLocalExpertCouncil(params) {
 }
 
 // server/geminiCouncil.ts
-import crypto2 from "crypto";
+import crypto4 from "crypto";
 import { GoogleGenAI } from "@google/genai";
 var COUNCIL_MODEL = "gemini-helium";
 function isGeminiConfigured() {
@@ -3305,7 +4774,8 @@ async function runLiveGeminiCouncil(params) {
   } catch {
     throw new Error("INVALID_JSON_FROM_GEMINI");
   }
-  if (!Array.isArray(parsed.agents) || parsed.agents.length !== 7 || !parsed.synthesis) {
+  const distinctIds = new Set(Array.isArray(parsed.agents) ? parsed.agents.map((a) => a.agentId) : []);
+  if (!Array.isArray(parsed.agents) || parsed.agents.length !== 7 || distinctIds.size !== 7 || !parsed.synthesis) {
     throw new Error("INVALID_COUNCIL_STRUCTURE");
   }
   const sanitizedAgents = parsed.agents.map((ag) => {
@@ -3315,7 +4785,7 @@ async function runLiveGeminiCouncil(params) {
     return ag;
   });
   return {
-    sessionId: `CS-${crypto2.randomBytes(4).toString("hex").toUpperCase()}`,
+    sessionId: `CS-${crypto4.randomBytes(4).toString("hex").toUpperCase()}`,
     userId: params.userId,
     question: params.question,
     domain: params.domain,
@@ -3340,43 +4810,64 @@ var agentSchema = z.object({
     "CRITICAL_THINKING",
     "SUPREME_SYNTHESIS"
   ]),
-  agentName: z.string(),
-  roleTitle: z.string(),
+  agentName: z.string().min(1).max(160),
+  roleTitle: z.string().min(1).max(160),
   status: z.enum(["COMPLETED", "INSUFFICIENT_DATA"]),
   epistemicClass: z.enum(["VERIFIED", "PROBABILISTIC", "SYMBOLIC", "HYPOTHESIS", "UNKNOWN"]),
-  summary: z.string(),
-  arguments: z.array(z.string()),
-  evidenceSources: z.array(z.string()),
-  assumptions: z.array(z.string()),
-  limitations: z.array(z.string()),
-  contradictionsFound: z.array(z.string()),
-  actionableGuidance: z.array(z.string())
+  summary: z.string().max(1500),
+  arguments: z.array(z.string().max(800)).max(10),
+  evidenceSources: z.array(z.string().max(300)).max(10),
+  assumptions: z.array(z.string().max(400)).max(8),
+  limitations: z.array(z.string().max(400)).max(8),
+  contradictionsFound: z.array(z.string().max(400)).max(8),
+  actionableGuidance: z.array(z.string().max(500)).max(8)
 });
+var REQUIRED_AGENT_IDS = [
+  "EASTERN_METAPHYSICS",
+  "WESTERN_ASTROLOGY",
+  "HUMAN_PSYCHOLOGY",
+  "DATA_INTELLIGENCE",
+  "FORECASTING",
+  "CRITICAL_THINKING",
+  "SUPREME_SYNTHESIS"
+];
 var llmCouncilPayloadSchema = z.object({
   overallStatus: z.enum(["COMPLETED", "INSUFFICIENT_DATA"]),
-  dataQualityNote: z.string(),
-  agents: z.array(agentSchema).length(7),
+  dataQualityNote: z.string().max(1e3),
+  agents: z.array(agentSchema).length(7).refine(
+    (arr) => new Set(arr.map((a) => a.agentId)).size === REQUIRED_AGENT_IDS.length,
+    { message: "Agents must contain all 7 distinct specialist IDs." }
+  ),
   synthesis: z.object({
-    coreInsight: z.string(),
-    convergences: z.array(z.string()),
-    divergences: z.array(z.string()),
-    verifiedFacts: z.array(z.string()),
-    symbolicThemes: z.array(z.string()),
-    hypotheses: z.array(z.string()),
-    unknowns: z.array(z.string()),
-    recommendedActions: z.array(z.string()),
-    ethicsReminder: z.string()
+    coreInsight: z.string().max(2e3),
+    convergences: z.array(z.string().max(500)).max(10),
+    divergences: z.array(z.string().max(500)).max(10),
+    verifiedFacts: z.array(z.string().max(500)).max(12),
+    symbolicThemes: z.array(z.string().max(500)).max(12),
+    hypotheses: z.array(z.string().max(500)).max(12),
+    unknowns: z.array(z.string().max(500)).max(12),
+    recommendedActions: z.array(z.string().max(500)).max(10),
+    ethicsReminder: z.string().max(1e3)
   })
 });
+function normalizeAiBaseUrl(rawUrl) {
+  return rawUrl.trim().replace(/\/+$/, "").replace(/\/chat\/completions$/i, "").replace(/\/+$/, "");
+}
 function isSafeAiBaseUrl(rawUrl) {
   try {
-    const parsed = new URL(rawUrl);
+    const parsed = new URL(normalizeAiBaseUrl(rawUrl));
     if (parsed.protocol !== "https:") return false;
-    const host = parsed.hostname.toLowerCase();
-    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "0.0.0.0" || host.endsWith(".local") || host.endsWith(".internal")) {
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (!host) return false;
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "0.0.0.0" || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".localhost")) {
       return false;
     }
-    if (/^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) {
+    if (/^(0x[0-9a-f]+|\d+)$/i.test(host)) return false;
+    if (host.includes(":")) {
+      if (/^(fc|fd|fe[89ab]|::ffff:|0*:0*:0*:0*:0*:0*:0*:0*$)/i.test(host)) return false;
+    }
+    if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host) || /^0\./.test(host)) {
       return false;
     }
     const match172 = /^172\.(\d{1,3})\./.exec(host);
@@ -3391,7 +4882,7 @@ function isSafeAiBaseUrl(rawUrl) {
 function isOpenAiCompatConfigured() {
   const key = process.env.AI_API_KEY?.trim();
   if (!key || key.length < 10) return false;
-  const baseUrl = (process.env.AI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL).replace(/\/+$/, "");
+  const baseUrl = normalizeAiBaseUrl(process.env.AI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL);
   return isSafeAiBaseUrl(baseUrl);
 }
 function getAiGatewayStatus() {
@@ -3434,7 +4925,7 @@ function getAiGatewayStatus() {
 }
 async function runOpenAiCompatCouncil(params) {
   const apiKey = process.env.AI_API_KEY.trim();
-  const baseUrl = (process.env.AI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL).replace(/\/+$/, "");
+  const baseUrl = normalizeAiBaseUrl(process.env.AI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL);
   const model = process.env.AI_MODEL?.trim() || DEFAULT_OPENAI_MODEL;
   if (!isSafeAiBaseUrl(baseUrl)) {
     throw new Error("UNSAFE_AI_BASE_URL");
@@ -3489,7 +4980,7 @@ async function runOpenAiCompatCouncil(params) {
       return ag;
     });
     return {
-      sessionId: `CS-${crypto3.randomBytes(4).toString("hex").toUpperCase()}`,
+      sessionId: `CS-${crypto5.randomBytes(4).toString("hex").toUpperCase()}`,
       userId: params.userId,
       question: params.question,
       domain: params.domain,
@@ -3504,26 +4995,61 @@ async function runOpenAiCompatCouncil(params) {
   }
 }
 async function runSmartCouncilGateway(params) {
-  const buildLocal = () => {
-    const birth = params.workspace.birthProfile;
-    const batTu = birth ? calculateBatTu(birth) : null;
-    const tuVi = birth ? calculateTuVi(birth) : null;
-    const natal = birth ? calculateNatalChart(birth) : null;
-    return runLocalExpertCouncil({
-      userId: params.userId,
-      question: params.question,
-      domain: params.domain,
-      language: params.language,
-      birth,
-      batTu,
-      tuVi,
-      natal,
-      bigFive: params.workspace.bigFive,
-      behavior: params.workspace.behavior,
-      predictions: params.workspace.predictions,
-      sessionId: `CS-${crypto3.randomBytes(4).toString("hex").toUpperCase()}`
-    });
+  const birth = params.workspace.birthProfile;
+  const batTu = birth ? calculateBatTu(birth) : null;
+  const tuVi = birth ? calculateTuVi(birth) : null;
+  const natal = birth ? calculateNatalChart(birth) : null;
+  const evalStats = evaluatePredictions(params.workspace.predictions);
+  const serverContextSnapshot = {
+    birthProfile: birth ? {
+      date: `${birth.year}-${String(birth.month).padStart(2, "0")}-${String(birth.day).padStart(2, "0")}`,
+      time: `${String(birth.hour).padStart(2, "0")}:${String(birth.minute).padStart(2, "0")}`,
+      inputType: birth.inputType,
+      timeCertainty: birth.timeCertainty,
+      goals: birth.currentGoals.slice(0, 5)
+    } : "INSUFFICIENT_DATA",
+    batTu: batTu ? {
+      dayMaster: `${batTu.dayMaster.stemName} (${batTu.dayMaster.element}, ${batTu.dayMaster.strengthEstimate})`,
+      favorableElements: batTu.dayMaster.favorableElements,
+      currentYearPillar: `${batTu.currentYearPillar.canChi} (${batTu.currentYearPillar.tenGodVi})`,
+      currentMonthPillar: `${batTu.currentMonthPillar.canChi} (${batTu.currentMonthPillar.tenGodVi})`,
+      elementDistribution: batTu.elementDistribution
+    } : "INSUFFICIENT_DATA",
+    tuVi: tuVi ? {
+      menhBranch: tuVi.menhBranchName,
+      cuc: tuVi.cucName,
+      napAm: tuVi.napAm,
+      annualLimitBranch: tuVi.annualLimitBranch
+    } : "INSUFFICIENT_DATA",
+    westernAstrology: natal ? {
+      sunSign: natal.sunSign.nameEn,
+      moonSign: natal.moonSign.nameEn,
+      ascendant: natal.ascendant.sign.nameEn,
+      elementBalance: natal.elementBalance
+    } : "INSUFFICIENT_DATA",
+    bigFive: params.workspace.bigFive ?? "INSUFFICIENT_DATA",
+    behavior: params.workspace.behavior ?? "INSUFFICIENT_DATA",
+    forecastLedger: {
+      totalPredictions: evalStats.totalPredictions,
+      verifiedCount: evalStats.verifiedCount,
+      brierScore: evalStats.brierScore,
+      accuracyAt50: evalStats.accuracyAt50
+    }
   };
+  const buildLocal = () => runLocalExpertCouncil({
+    userId: params.userId,
+    question: params.question.trim(),
+    domain: params.domain,
+    language: params.language,
+    birth,
+    batTu,
+    tuVi,
+    natal,
+    bigFive: params.workspace.bigFive,
+    behavior: params.workspace.behavior,
+    predictions: params.workspace.predictions,
+    sessionId: `CS-${crypto5.randomBytes(4).toString("hex").toUpperCase()}`
+  });
   if (params.enginePreference === "local") {
     return { session: buildLocal(), fallbackUsed: false };
   }
@@ -3535,15 +5061,22 @@ async function runSmartCouncilGateway(params) {
       fallbackReason: status.providerMode === "LOCAL_ENGINE" ? void 0 : "NO_EXTERNAL_AI_CONSENT"
     };
   }
+  const llmParams = {
+    userId: params.userId,
+    question: params.question.trim(),
+    domain: params.domain,
+    language: params.language,
+    contextSnapshot: serverContextSnapshot
+  };
   if (status.providerMode === "OPENAI_COMPAT") {
     try {
-      const session = await runOpenAiCompatCouncil(params);
+      const session = await runOpenAiCompatCouncil(llmParams);
       return { session, fallbackUsed: false };
     } catch (err) {
       console.error("OpenAI-compatible gateway failed, falling back to local engine:", err);
       if (status.geminiConfigured) {
         try {
-          const gemSession = await runLiveGeminiCouncil(params);
+          const gemSession = await runLiveGeminiCouncil(llmParams);
           return { session: gemSession, fallbackUsed: true, fallbackReason: "PRIMARY_PROVIDER_UNAVAILABLE" };
         } catch (err2) {
           console.error("Gemini fallback also failed:", err2);
@@ -3557,7 +5090,7 @@ async function runSmartCouncilGateway(params) {
     }
   }
   try {
-    const session = await runLiveGeminiCouncil(params);
+    const session = await runLiveGeminiCouncil(llmParams);
     return { session, fallbackUsed: false };
   } catch (err) {
     console.error("Gemini gateway failed, falling back to local engine:", err);
@@ -3569,50 +5102,1045 @@ async function runSmartCouncilGateway(params) {
   }
 }
 
-// server/createApp.ts
-var rateBuckets = /* @__PURE__ */ new Map();
-function rateLimit(maxHits, windowMs) {
+// server/mcpServer.ts
+import { z as z2 } from "zod";
+var MCP_PROTOCOL_VERSION = "2025-03-26";
+var MCP_SERVER_INFO = {
+  name: "thien-menh-ai",
+  title: "Thi\xEAn M\u1EC7nh AI \u2013 Omni Destiny Intelligence",
+  version: "2.0.0",
+  websiteUrl: "https://thienmenhai.vercel.app/",
+  founder: "Gi\xE1o S\u01B0 \u2013 Prof.TOAN"
+};
+var isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
+var birthDateSchema = z2.string().regex(isoDateRegex, "Date must follow YYYY-MM-DD format.").refine((value) => {
+  const [y, m, d] = value.split("-").map(Number);
+  if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}, "Date must be a valid calendar date between 1900-01-01 and 2100-12-31.");
+var dailyPulseInputSchema = z2.object({
+  date: birthDateSchema.optional(),
+  birthDate: birthDateSchema.optional(),
+  birthHour: z2.number().int().min(0).max(23).optional(),
+  timeZoneOffsetHours: z2.number().min(-12).max(14).optional()
+});
+var batTuInputSchema = z2.object({
+  birthDate: birthDateSchema,
+  birthHour: z2.number().int().min(0).max(23).default(9),
+  gender: z2.enum(["male", "female"]).default("male"),
+  timeZoneOffsetHours: z2.number().min(-12).max(14).default(7)
+});
+var numerologyInputSchema = z2.object({
+  birthDate: birthDateSchema,
+  fullName: z2.string().trim().max(120).optional(),
+  referenceYear: z2.number().int().min(1900).max(2100).optional()
+});
+var PUBLIC_PLATFORM_MODULES = [
+  {
+    id: "dashboard",
+    nameVi: "B\u1EA3n tin & Nh\u1ECBp ng\xE0y 24h",
+    nameEn: "Daily Cosmic Pulse & 24h Briefing",
+    url: "https://thienmenhai.vercel.app/?screen=dashboard",
+    epistemicClass: "SYMBOLIC",
+    summaryVi: "D\xF2ng n\u0103ng l\u01B0\u1EE3ng 12 canh gi\u1EDD, 2 Gi\u1EDD Ho\xE0ng \u0110\u1EA1o, b\xF3c t\xE1ch \u0111i\u1EC3m 40/35/25 v\xE0 l\u1ECBch .ics.",
+    summaryEn: "12-branch 24h energy curve, 2 golden windows, transparent 40/35/25 breakdown, and .ics export."
+  },
+  {
+    id: "tu-vi",
+    nameVi: "T\u1EED Vi \u0110\u1EA9u S\u1ED1",
+    nameEn: "T\u1EED Vi (Purple Star Astrology)",
+    url: "https://thienmenhai.vercel.app/?screen=tu-vi",
+    epistemicClass: "SYMBOLIC",
+    summaryVi: "12 cung v\xE0 14 ch\xEDnh tinh d\u1EF1a tr\xEAn chuy\u1EC3n \u0111\u1ED5i \xE2m l\u1ECBch c\xF3 ki\u1EC3m th\u1EED T\u1EBFt & th\xE1ng nhu\u1EADn.",
+    summaryEn: "12 palaces and 14 main stars grounded in leap-month-tested lunar conversion."
+  },
+  {
+    id: "bat-tu",
+    nameVi: "B\xE1t T\u1EF1 T\u1EE9 Tr\u1EE5",
+    nameEn: "B\xE1t T\u1EF1 (Four Pillars)",
+    url: "https://thienmenhai.vercel.app/?screen=bat-tu",
+    epistemicClass: "SYMBOLIC",
+    summaryVi: "T\u1EE9 Tr\u1EE5 theo \u0111\xFAng ti\u1EBFt kh\xED, Nh\u1EADt Ch\u1EE7, c\xE2n b\u1EB1ng Ng\u0169 H\xE0nh v\xE0 chu k\u1EF3 \u0110\u1EA1i V\u1EADn.",
+    summaryEn: "Solar-term-accurate Four Pillars, Day Master strength, Five Elements, and \u0110\u1EA1i V\u1EADn."
+  },
+  {
+    id: "kinh-dich",
+    nameVi: "Kinh D\u1ECBch (64 Qu\u1EBB)",
+    nameEn: "I Ching (64 King Wen Hexagrams)",
+    url: "https://thienmenhai.vercel.app/?screen=kinh-dich",
+    epistemicClass: "SYMBOLIC",
+    summaryVi: "\u0110\u1EA7y \u0111\u1EE7 64 qu\u1EBB V\u0103n V\u01B0\u01A1ng, h\xE0o \u0111\u1ED9ng v\xE0 qu\u1EBB bi\u1EBFn \u0111\u1EC3 chi\xEAm nghi\u1EC7m t\xECnh hu\u1ED1ng.",
+    summaryEn: "All 64 King Wen hexagrams with changing lines and transformed hexagram reflection."
+  },
+  {
+    id: "astrology",
+    nameVi: "Chi\xEAm tinh h\u1ECDc Ph\u01B0\u01A1ng T\xE2y",
+    nameEn: "Western Tropical Astrology",
+    url: "https://thienmenhai.vercel.app/?screen=astrology",
+    epistemicClass: "SYMBOLIC",
+    summaryVi: "M\u1EB7t Tr\u1EDDi, M\u1EB7t Tr\u0103ng, Cung M\u1ECDc, kinh \u0111\u1ED9 h\xE0nh tinh v\xE0 c\xE1c cung nh\xE0.",
+    summaryEn: "Sun, Moon, Ascendant, planetary longitudes, and houses."
+  },
+  {
+    id: "numerology",
+    nameVi: "Th\u1EA7n s\u1ED1 h\u1ECDc Pythagoras",
+    nameEn: "Pythagorean Numerology",
+    url: "https://thienmenhai.vercel.app/?screen=numerology",
+    epistemicClass: "SYMBOLIC",
+    summaryVi: "Ch\u1EC9 s\u1ED1 \u0110\u01B0\u1EDDng \u0110\u1EDDi, S\u1EE9 M\u1EC7nh, Linh H\u1ED3n, N\u0103m C\xE1 Nh\xE2n v\xE0 Ng\xE0y C\xE1 Nh\xE2n.",
+    summaryEn: "Life Path, Expression, Soul Urge, Personal Year, and Personal Day numbers."
+  },
+  {
+    id: "psychology",
+    nameVi: "T\xE2m l\xFD h\u1ECDc Big Five (OCEAN)",
+    nameEn: "Big Five Psychology (OCEAN)",
+    url: "https://thienmenhai.vercel.app/?screen=psychology",
+    epistemicClass: "PROBABILISTIC",
+    summaryVi: "Kh\u1EA3o s\xE1t 5 y\u1EBFu t\u1ED1 t\xEDnh c\xE1ch c\xF3 \u0111\u1EA3o chi\u1EC1u \u0111i\u1EC3m v\xE0 ki\u1EC3m tra \u0111\u1ED9 tin c\u1EADy tr\u1EA3 l\u1EDDi.",
+    summaryEn: "Reverse-scored five-factor inventory with response-quality checks."
+  },
+  {
+    id: "relationships",
+    nameVi: "T\u01B0\u01A1ng h\u1EE3p Synastry",
+    nameEn: "Dual-Chart Synastry",
+    url: "https://thienmenhai.vercel.app/?screen=relationships",
+    epistemicClass: "SYMBOLIC",
+    summaryVi: "\u0110\u1ED1i chi\u1EBFu t\u01B0\u01A1ng h\u1EE3p \u0111a h\u1EC7 th\u1ED1ng cho t\xECnh c\u1EA3m, s\u1EF1 nghi\u1EC7p v\xE0 h\u1EE3p t\xE1c.",
+    summaryEn: "Cross-system compatibility analysis across partnership, career, and collaboration."
+  },
+  {
+    id: "council",
+    nameVi: "H\u1ED9i \u0111\u1ED3ng 7 AI Agent",
+    nameEn: "7-Agent AI Council",
+    url: "https://thienmenhai.vercel.app/?screen=council",
+    epistemicClass: "HYPOTHESIS",
+    summaryVi: "Ph\u1EA3n bi\u1EC7n \u0111a g\xF3c nh\xECn t\xE1ch b\u1EA1ch b\u1EB1ng ch\u1EE9ng, thi\xEAn l\u1EC7ch v\xE0 bi\u1EC3u t\u01B0\u1EE3ng.",
+    summaryEn: "Structured multi-specialist debate separating evidence, bias, and symbolism."
+  },
+  {
+    id: "timing-radar",
+    nameVi: "Radar Nh\u1ECBp 12 Th\xE1ng",
+    nameEn: "12-Month Timing Radar",
+    url: "https://thienmenhai.vercel.app/?screen=timing-radar",
+    epistemicClass: "SYMBOLIC",
+    summaryVi: "B\u1EA3n \u0111\u1ED3 nh\u1ECBp chu k\u1EF3 12 th\xE1ng li\xEAn ti\u1EBFp k\xE8m xu\u1EA5t l\u1ECBch chu\u1EA9n RFC 5545.",
+    summaryEn: "Sequential 12-month cycle outlook with RFC 5545 calendar export."
+  },
+  {
+    id: "ledger",
+    nameVi: "S\u1ED5 c\xE1i ki\u1EC3m ch\u1EE9ng SHA-256",
+    nameEn: "Immutable SHA-256 Prediction Ledger",
+    url: "https://thienmenhai.vercel.app/?screen=ledger",
+    epistemicClass: "VERIFIED",
+    summaryVi: "Kh\xF3a d\u1EF1 b\xE1o b\u1EB1ng b\u0103m SHA-256 v\xE0 \u0111o \u0111\u1ED9 ch\xEDnh x\xE1c th\u1EF1c t\u1EBF b\u1EB1ng Brier Score & ECE.",
+    summaryEn: "Tamper-evident hashed forecasts scored strictly with Brier Score and ECE."
+  }
+];
+var MCP_TOOLS = [
+  {
+    name: "get_daily_cosmic_pulse",
+    description: "Compute the deterministic Daily Cosmic Pulse (stem-branch rhythm, 2 golden windows / Gi\u1EDD Ho\xE0ng \u0110\u1EA1o, and transparent 40/35/25 score breakdown). Always labeled SYMBOLIC.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        date: { type: "string", description: "Target solar date YYYY-MM-DD (defaults to today)." },
+        birthDate: { type: "string", description: "Optional solar birth date YYYY-MM-DD for personalization." },
+        birthHour: { type: "integer", minimum: 0, maximum: 23, description: "Optional birth hour 0-23." },
+        timeZoneOffsetHours: { type: "number", minimum: -12, maximum: 14, description: "Timezone offset (default 7)." }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: "calculate_battu_overview",
+    description: "Calculate deterministic Four Pillars (B\xE1t T\u1EF1), Day Master, solar-term month pillar, and Five Elements balance from a solar birth date.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        birthDate: { type: "string", description: "Solar birth date YYYY-MM-DD." },
+        birthHour: { type: "integer", minimum: 0, maximum: 23, description: "Birth hour 0-23 (default 9)." },
+        gender: { type: "string", enum: ["male", "female"], description: "Traditional convention for \u0110\u1EA1i V\u1EADn direction." },
+        timeZoneOffsetHours: { type: "number", minimum: -12, maximum: 14, description: "Timezone offset (default 7)." }
+      },
+      required: ["birthDate"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "calculate_numerology_signature",
+    description: "Calculate deterministic Pythagorean Life Path, Expression, Soul Urge, Personal Year, and Personal Day numbers.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        birthDate: { type: "string", description: "Solar birth date YYYY-MM-DD." },
+        fullName: { type: "string", description: "Optional full name for Expression & Soul Urge numbers." },
+        referenceYear: { type: "integer", minimum: 1900, maximum: 2100, description: "Reference year (defaults to current year)." }
+      },
+      required: ["birthDate"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "list_platform_modules",
+    description: "Return the bilingual catalog of public Thi\xEAn M\u1EC7nh AI ODF intelligence modules, canonical URLs, and epistemic classifications.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false
+    }
+  }
+];
+var MCP_RESOURCES = [
+  {
+    uri: "thienmenh://docs/overview",
+    name: "ODF Architecture & Ethics Overview",
+    mimeType: "text/markdown",
+    description: "Overview of Thi\xEAn M\u1EC7nh AI, the 5-layer ODF epistemic framework, and ethics charter."
+  },
+  {
+    uri: "thienmenh://catalog/modules",
+    name: "Public Intelligence Modules Catalog",
+    mimeType: "application/json",
+    description: "Structured bilingual list of core modules with canonical URLs."
+  }
+];
+var MCP_PROMPTS = [
+  {
+    name: "reflect_daily_rhythm",
+    description: "Generate a calm, practical daily reflection grounded in symbolic rhythm without fatalistic claims.",
+    arguments: [
+      { name: "birthDate", description: "Optional YYYY-MM-DD solar birth date", required: false }
+    ]
+  }
+];
+function buildTransientBirthProfile(isoDate, hour, tz, fullName = "", gender = "male") {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  return {
+    id: "mcp-transient",
+    userId: "mcp-public",
+    label: "MCP",
+    fullName,
+    inputType: "solar",
+    year,
+    month,
+    day,
+    hour,
+    minute: 0,
+    timeCertainty: "approximate",
+    genderConvention: gender,
+    birthPlace: tz === 7 ? "Vietnam" : `UTC${tz >= 0 ? "+" : ""}${tz}`,
+    latitude: tz === 7 ? 10.8231 : 0,
+    longitude: tz === 7 ? 106.6297 : tz * 15,
+    timezoneOffsetHours: tz,
+    timezoneIana: tz === 7 ? "Asia/Ho_Chi_Minh" : "UTC",
+    currentGoals: [],
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function parseIsoDateToLocalDate(isoDate) {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  return new Date(year, month - 1, day, 12, 0, 0);
+}
+function ok(id, result) {
+  return { jsonrpc: "2.0", id, result };
+}
+function rpcError(id, code, message, data) {
+  return { jsonrpc: "2.0", id, error: data !== void 0 ? { code, message, data } : { code, message } };
+}
+function callTool(name, args) {
+  if (name === "list_platform_modules") {
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(
+            {
+              platform: MCP_SERVER_INFO.title,
+              homepage: MCP_SERVER_INFO.websiteUrl,
+              founder: MCP_SERVER_INFO.founder,
+              modules: PUBLIC_PLATFORM_MODULES
+            },
+            null,
+            2
+          )
+        }
+      ]
+    };
+  }
+  if (name === "get_daily_cosmic_pulse") {
+    const parsed = dailyPulseInputSchema.safeParse(args ?? {});
+    if (!parsed.success) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Invalid arguments: ${parsed.error.issues.map((i) => i.message).join("; ")}` }]
+      };
+    }
+    const tz = parsed.data.timeZoneOffsetHours ?? 7;
+    const targetDate = parsed.data.date ? parseIsoDateToLocalDate(parsed.data.date) : /* @__PURE__ */ new Date();
+    const birth = parsed.data.birthDate ? buildTransientBirthProfile(parsed.data.birthDate, parsed.data.birthHour ?? 9, tz) : null;
+    const batTu = birth ? calculateBatTu(birth, targetDate.getFullYear()) : null;
+    const pulse = computeDailyPulse({ date: targetDate, birth, batTu, timeZoneOffsetHours: tz });
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(
+            {
+              epistemicClass: pulse.epistemicClass,
+              personalized: Boolean(birth),
+              dateIso: pulse.dateIso,
+              lunarDateLabel: pulse.lunarDateLabel,
+              solarTerm: pulse.solarTermVi,
+              dayPillarCanChi: pulse.dayPillarCanChi,
+              dayPillarEn: pulse.dayPillarEn,
+              compositeScore: pulse.compositeScore,
+              breakdown: {
+                eastern: pulse.easternScore,
+                western: pulse.westernScore,
+                numerology: pulse.numerologyScore
+              },
+              mode: pulse.mode,
+              headlineVi: pulse.headlineVi,
+              headlineEn: pulse.headlineEn,
+              goldenWindows: pulse.goldenWindows,
+              microActionVi: pulse.microActionVi,
+              microActionEn: pulse.microActionEn,
+              note: "For cultural reflection and personal planning \u2014 never a deterministic guarantee."
+            },
+            null,
+            2
+          )
+        }
+      ]
+    };
+  }
+  if (name === "calculate_battu_overview") {
+    const parsed = batTuInputSchema.safeParse(args ?? {});
+    if (!parsed.success) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Invalid arguments: ${parsed.error.issues.map((i) => i.message).join("; ")}` }]
+      };
+    }
+    const birth = buildTransientBirthProfile(
+      parsed.data.birthDate,
+      parsed.data.birthHour,
+      parsed.data.timeZoneOffsetHours,
+      "",
+      parsed.data.gender
+    );
+    const chart = calculateBatTu(birth);
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(
+            {
+              epistemicClass: chart.epistemicClass,
+              solarDateLabel: chart.solarDateLabel,
+              solarTermAtBirth: chart.solarTermAtBirth,
+              dayMaster: chart.dayMaster,
+              pillars: chart.pillars,
+              elementDistribution: chart.elementDistribution,
+              currentYearPillar: chart.currentYearPillar,
+              currentMonthPillar: chart.currentMonthPillar,
+              note: "Traditional symbolic lens computed using solar-term boundaries."
+            },
+            null,
+            2
+          )
+        }
+      ]
+    };
+  }
+  if (name === "calculate_numerology_signature") {
+    const parsed = numerologyInputSchema.safeParse(args ?? {});
+    if (!parsed.success) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Invalid arguments: ${parsed.error.issues.map((i) => i.message).join("; ")}` }]
+      };
+    }
+    const birth = buildTransientBirthProfile(parsed.data.birthDate, 9, 7, parsed.data.fullName ?? "");
+    const report = calculateNumerology(birth, parsed.data.referenceYear ?? (/* @__PURE__ */ new Date()).getFullYear());
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(
+            {
+              epistemicClass: report.epistemicClass,
+              lifePath: report.lifePath,
+              birthdayNumber: report.birthdayNumber,
+              expressionNumber: report.expressionNumber,
+              soulUrgeNumber: report.soulUrgeNumber,
+              personalityNumber: report.personalityNumber,
+              personalYear: report.personalYear,
+              presentArrows: report.presentArrows,
+              missingDigits: report.missingDigits,
+              note: "Deterministic Pythagorean arithmetic labeled SYMBOLIC for reflection."
+            },
+            null,
+            2
+          )
+        }
+      ]
+    };
+  }
+  return {
+    isError: true,
+    content: [{ type: "text", text: `Unknown tool: ${name}` }]
+  };
+}
+function handleMcpRequest(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return rpcError(null, -32600, "Invalid JSON-RPC request object.");
+  }
+  const req = raw;
+  const hasId = "id" in req && req.id !== void 0;
+  const id = hasId ? req.id ?? null : null;
+  if (req.jsonrpc !== "2.0" || typeof req.method !== "string") {
+    return rpcError(id, -32600, 'Expected jsonrpc: "2.0" and string method.');
+  }
+  if (req.method === "notifications/initialized" || !hasId && req.method.startsWith("notifications/")) {
+    return null;
+  }
+  switch (req.method) {
+    case "initialize":
+      return ok(id, {
+        protocolVersion: MCP_PROTOCOL_VERSION,
+        serverInfo: MCP_SERVER_INFO,
+        capabilities: {
+          tools: { listChanged: false },
+          resources: { listChanged: false, subscribe: false },
+          prompts: { listChanged: false }
+        },
+        instructions: 'Public read-only MCP server for Thi\xEAn M\u1EC7nh AI (Prof.TOAN). All metaphysical outputs carry epistemicClass="SYMBOLIC". Zero private user data is exposed.'
+      });
+    case "ping":
+      return ok(id, {});
+    case "tools/list":
+      return ok(id, { tools: MCP_TOOLS });
+    case "tools/call": {
+      const toolName = typeof req.params?.name === "string" ? req.params.name : "";
+      if (!toolName) {
+        return rpcError(id, -32602, "Missing required parameter: params.name");
+      }
+      return ok(id, callTool(toolName, req.params?.arguments));
+    }
+    case "resources/list":
+      return ok(id, { resources: MCP_RESOURCES });
+    case "resources/read": {
+      const uri = typeof req.params?.uri === "string" ? req.params.uri : "";
+      if (uri === "thienmenh://docs/overview") {
+        return ok(id, {
+          contents: [
+            {
+              uri,
+              mimeType: "text/markdown",
+              text: "# Thi\xEAn M\u1EC7nh AI \u2013 Omni Destiny Intelligence\n\nFounded by Gi\xE1o S\u01B0 \u2013 Prof.TOAN.\n\nUnites Eastern & Western symbolic systems, Big Five psychology, a 7-Agent AI Council, and an immutable SHA-256 Prediction Ledger under 5 strictly separated epistemic layers (`VERIFIED`, `PROBABILISTIC`, `SYMBOLIC`, `HYPOTHESIS`, `UNKNOWN`).\n\nCanonical URL: https://thienmenhai.vercel.app/"
+            }
+          ]
+        });
+      }
+      if (uri === "thienmenh://catalog/modules") {
+        return ok(id, {
+          contents: [
+            {
+              uri,
+              mimeType: "application/json",
+              text: JSON.stringify(PUBLIC_PLATFORM_MODULES, null, 2)
+            }
+          ]
+        });
+      }
+      return rpcError(id, -32002, `Resource not found: ${uri}`);
+    }
+    case "prompts/list":
+      return ok(id, { prompts: MCP_PROMPTS });
+    case "prompts/get": {
+      const promptName = typeof req.params?.name === "string" ? req.params.name : "";
+      if (promptName !== "reflect_daily_rhythm") {
+        return rpcError(id, -32602, `Unknown prompt: ${promptName}`);
+      }
+      const args = req.params?.arguments ?? {};
+      const birthDate = typeof args.birthDate === "string" ? args.birthDate : "";
+      return ok(id, {
+        description: "Calm, practical daily reflection grounded in symbolic rhythm.",
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: birthDate ? `Call get_daily_cosmic_pulse with birthDate="${birthDate}", then write a grounded 3-bullet reflection labeling all metaphysical cues as SYMBOLIC.` : "Call get_daily_cosmic_pulse for today, then write a grounded 3-bullet reflection labeling all metaphysical cues as SYMBOLIC."
+            }
+          }
+        ]
+      });
+    }
+    default:
+      return rpcError(id, -32601, `Method not found: ${req.method}`);
+  }
+}
+
+// server/indexNow.ts
+var DEFAULT_INDEXNOW_HOST = "thienmenhai.vercel.app";
+var DEFAULT_INDEXNOW_KEY = "c7e4a9b2f1064d8e9a3c5b7d2e8f4a61";
+var INDEXNOW_ENDPOINT = "https://api.indexnow.org/IndexNow";
+var CORE_INDEXNOW_URLS = [
+  "https://thienmenhai.vercel.app/",
+  "https://thienmenhai.vercel.app/cam-nang/",
+  "https://thienmenhai.vercel.app/cam-nang/tu-vi-dau-so/",
+  "https://thienmenhai.vercel.app/cam-nang/bat-tu-tu-tru/",
+  "https://thienmenhai.vercel.app/cam-nang/kinh-dich-64-que/",
+  "https://thienmenhai.vercel.app/cam-nang/than-so-hoc-pythagoras/",
+  "https://thienmenhai.vercel.app/cam-nang/chiem-tinh-va-big-five/",
+  "https://thienmenhai.vercel.app/cam-nang/du-bao-xac-suat-sha-256/",
+  "https://thienmenhai.vercel.app/?screen=dashboard",
+  "https://thienmenhai.vercel.app/?screen=synthesis",
+  "https://thienmenhai.vercel.app/?screen=tu-vi",
+  "https://thienmenhai.vercel.app/?screen=bat-tu",
+  "https://thienmenhai.vercel.app/?screen=kinh-dich",
+  "https://thienmenhai.vercel.app/?screen=astrology",
+  "https://thienmenhai.vercel.app/?screen=numerology",
+  "https://thienmenhai.vercel.app/?screen=psychology",
+  "https://thienmenhai.vercel.app/?screen=relationships",
+  "https://thienmenhai.vercel.app/?screen=council",
+  "https://thienmenhai.vercel.app/?screen=timing-radar",
+  "https://thienmenhai.vercel.app/?screen=ledger",
+  "https://thienmenhai.vercel.app/?screen=calibration"
+];
+function resolveIndexNowConfig() {
+  const host = (process.env.INDEXNOW_HOST?.trim() || DEFAULT_INDEXNOW_HOST).replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  const envKey = process.env.INDEXNOW_KEY?.trim();
+  const key = envKey && /^[a-f0-9-]{8,128}$/i.test(envKey) ? envKey : DEFAULT_INDEXNOW_KEY;
+  return {
+    host,
+    key,
+    keyLocation: `https://${host}/${key}.txt`
+  };
+}
+function buildIndexNowPayload({
+  host,
+  key,
+  keyLocation,
+  urlList
+}) {
+  const normalizedHost = host.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  const unique = /* @__PURE__ */ new Set();
+  for (const raw of urlList) {
+    if (typeof raw !== "string") continue;
+    try {
+      const parsed = new URL(raw.trim());
+      if (parsed.protocol !== "https:") continue;
+      if (parsed.hostname.toLowerCase() !== normalizedHost) continue;
+      unique.add(parsed.toString());
+    } catch {
+    }
+    if (unique.size >= 1e4) break;
+  }
+  return {
+    host: normalizedHost,
+    key: key.trim(),
+    keyLocation: keyLocation || `https://${normalizedHost}/${key.trim()}.txt`,
+    urlList: Array.from(unique)
+  };
+}
+async function submitIndexNow(customUrls) {
+  const { host, key, keyLocation } = resolveIndexNowConfig();
+  const payload = buildIndexNowPayload({
+    host,
+    key,
+    keyLocation,
+    urlList: customUrls && customUrls.length > 0 ? customUrls : CORE_INDEXNOW_URLS
+  });
+  if (payload.urlList.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      submittedCount: 0,
+      host,
+      keyLocation,
+      message: "Kh\xF4ng c\xF3 URL h\u1EE3p l\u1EC7 thu\u1ED9c t\xEAn mi\u1EC1n \u0111\xE3 x\xE1c minh \u0111\u1EC3 g\u1EEDi IndexNow."
+    };
+  }
+  try {
+    const res = await fetch(INDEXNOW_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(8e3)
+    });
+    const ok2 = res.status === 200 || res.status === 202;
+    return {
+      ok: ok2,
+      status: res.status,
+      submittedCount: payload.urlList.length,
+      host,
+      keyLocation,
+      message: ok2 ? `\u0110\xE3 g\u1EEDi th\xE0nh c\xF4ng ${payload.urlList.length} URL t\u1EDBi IndexNow (Bing / DuckDuckGo / ChatGPT Search).` : `IndexNow tr\u1EA3 v\u1EC1 m\xE3 ${res.status}. H\xE3y \u0111\u1EA3m b\u1EA3o t\u1EC7p ${keyLocation} truy c\u1EADp \u0111\u01B0\u1EE3c c\xF4ng khai.`
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      submittedCount: 0,
+      host,
+      keyLocation,
+      message: `Kh\xF4ng th\u1EC3 k\u1EBFt n\u1ED1i IndexNow: ${err.message}`
+    };
+  }
+}
+
+// server/securityShield.ts
+import crypto6 from "crypto";
+var MAX_JSON_DEPTH = 12;
+var MAX_ARRAY_LENGTH = 200;
+var MAX_BUCKETS = 1e4;
+var MAX_SECURITY_EVENTS = 80;
+var JAIL_STRIKE_THRESHOLD = 5;
+var JAIL_DURATION_MS = 15 * 60 * 1e3;
+var STRIKE_WINDOW_MS = 10 * 60 * 1e3;
+var AUTH_FAILURE_WINDOW_MS = 15 * 60 * 1e3;
+var AUTH_LOCKOUT_SHORT_MS = 5 * 60 * 1e3;
+var AUTH_LOCKOUT_LONG_MS = 15 * 60 * 1e3;
+var PROBE_PATH_REGEX = /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.git|\.svn|\.hg|\.aws|\.htaccess|\.htpasswd|wp-admin|wp-login\.php|wp-content|wp-includes|xmlrpc\.php|phpmyadmin|pma|adminer|cgi-bin|server-status|server-info|actuator|composer\.(?:json|lock)|package-lock\.json|web\.config|id_rsa|config\.php)(?:$|\/|\?)|\.(?:php|asp|aspx|jsp|sql|bak|swp|old|tar\.gz|zip|ini)$/i;
+var TRAVERSAL_REGEX = /(?:\.\.[\\/]|%2e%2e|%252e%252e|\\x00|%00|\0)/i;
+var SUSPICIOUS_QUERY_REGEX = /(?:<script\b|javascript:|vbscript:|onerror\s*=|onload\s*=|\bunion\s+select\b|\bdrop\s+table\b|\binformation_schema\b|\bsleep\s*\(|\bbenchmark\s*\(|\bexec\s*\()/i;
+var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+function hashActor(raw) {
+  return crypto6.createHash("sha256").update(`tm-shield-v1:${raw.slice(0, 200)}`).digest("hex").slice(0, 14);
+}
+function extractClientIp(req) {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0].trim().slice(0, 64);
+  }
+  const realIp = req.headers["x-real-ip"];
+  if (typeof realIp === "string" && realIp.trim()) {
+    return realIp.trim().slice(0, 64);
+  }
+  return (req.ip || req.socket?.remoteAddress || "unknown").slice(0, 64);
+}
+function isExploitProbePath(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return false;
+  let decoded = rawUrl;
+  try {
+    decoded = decodeURIComponent(rawUrl);
+  } catch {
+    if (/%[0-9a-f]{0,1}$/i.test(rawUrl)) return true;
+  }
+  const pathOnly = decoded.split("?")[0] || "";
+  if (TRAVERSAL_REGEX.test(rawUrl) || TRAVERSAL_REGEX.test(decoded)) {
+    return true;
+  }
+  if (/^\/(?:robots\.txt|sitemap\.xml|llms(?:-full)?\.txt|ai\.txt|google[a-f0-9]+\.html|[a-f0-9]{32}\.txt|\.well-known\/mcp\.json)$/i.test(
+    pathOnly
+  )) {
+    return false;
+  }
+  return PROBE_PATH_REGEX.test(pathOnly);
+}
+function hasSuspiciousQuery(rawUrl) {
+  const qIdx = rawUrl.indexOf("?");
+  if (qIdx === -1) return false;
+  const rawQuery = rawUrl.slice(qIdx + 1);
+  if (rawQuery.length > 2048) return true;
+  let decoded = rawQuery;
+  try {
+    decoded = decodeURIComponent(rawQuery);
+  } catch {
+    return true;
+  }
+  return TRAVERSAL_REGEX.test(rawQuery) || SUSPICIOUS_QUERY_REGEX.test(decoded);
+}
+function validateSafePayload(value, maxDepth = MAX_JSON_DEPTH, maxArrayLength = MAX_ARRAY_LENGTH) {
+  const visit = (node, depth) => {
+    if (depth > maxDepth) return "MAX_DEPTH_EXCEEDED";
+    if (node === null || node === void 0 || typeof node !== "object") return null;
+    if (Array.isArray(node)) {
+      if (node.length > maxArrayLength) return "MAX_ARRAY_LENGTH_EXCEEDED";
+      for (let i = 0; i < node.length; i += 1) {
+        const err2 = visit(node[i], depth + 1);
+        if (err2) return err2;
+      }
+      return null;
+    }
+    const keys = Object.keys(node);
+    if (keys.length > 100) return "TOO_MANY_KEYS";
+    for (const key of keys) {
+      if (DANGEROUS_KEYS.has(key)) return "FORBIDDEN_KEY";
+      if (key.length > 120) return "KEY_TOO_LONG";
+      const err2 = visit(node[key], depth + 1);
+      if (err2) return err2;
+    }
+    return null;
+  };
+  const err = visit(value, 0);
+  if (err) return { ok: false, reason: err };
+  return { ok: true };
+}
+function computeOriginProof(params) {
+  const tsSec = Math.floor(params.timestampMs / 1e3);
+  const sig = crypto6.createHmac("sha256", params.secretKey).update(`tm-origin-v1:${params.method.toUpperCase()}:${params.path.slice(0, 120)}:${tsSec}`).digest("base64url").slice(0, 22);
+  return `v1.${tsSec}.${sig}`;
+}
+var SecurityShield = class {
+  constructor() {
+    this.rateBuckets = /* @__PURE__ */ new Map();
+    this.strikes = /* @__PURE__ */ new Map();
+    this.jailedUntil = /* @__PURE__ */ new Map();
+    this.authFailures = /* @__PURE__ */ new Map();
+    this.recentEvents = [];
+    this.blockedProbes = 0;
+    this.rateLimitedCount = 0;
+    this.bruteForceLockouts = 0;
+    this.payloadRejections = 0;
+    this.queryBlocks = 0;
+    this.startedAtIso = (/* @__PURE__ */ new Date()).toISOString();
+  }
+  recordEvent(kind, actorHash, target, nowMs) {
+    this.recentEvents.unshift({
+      id: crypto6.randomUUID(),
+      kind,
+      actorHash,
+      target: target.slice(0, 96),
+      timestamp: new Date(nowMs).toISOString()
+    });
+    if (this.recentEvents.length > MAX_SECURITY_EVENTS) {
+      this.recentEvents.length = MAX_SECURITY_EVENTS;
+    }
+  }
+  pruneMaps(nowMs) {
+    for (const [k, until] of this.jailedUntil.entries()) {
+      if (until <= nowMs) this.jailedUntil.delete(k);
+    }
+    for (const [k, st] of this.strikes.entries()) {
+      if (nowMs - st.firstAtMs > STRIKE_WINDOW_MS) this.strikes.delete(k);
+    }
+    for (const [k, st] of this.authFailures.entries()) {
+      if (st.lockedUntilMs <= nowMs && nowMs - st.firstAtMs > AUTH_FAILURE_WINDOW_MS) {
+        this.authFailures.delete(k);
+      }
+    }
+    if (this.rateBuckets.size > MAX_BUCKETS) {
+      const dropCount = this.rateBuckets.size - Math.floor(MAX_BUCKETS * 0.75);
+      let dropped = 0;
+      for (const k of this.rateBuckets.keys()) {
+        this.rateBuckets.delete(k);
+        dropped += 1;
+        if (dropped >= dropCount) break;
+      }
+    }
+  }
+  isJailed(rawIp, nowMs = Date.now()) {
+    const actorHash = hashActor(rawIp);
+    const until = this.jailedUntil.get(actorHash);
+    if (!until || until <= nowMs) {
+      if (until) this.jailedUntil.delete(actorHash);
+      return { jailed: false, retryAfterSec: 0 };
+    }
+    return { jailed: true, retryAfterSec: Math.max(1, Math.ceil((until - nowMs) / 1e3)) };
+  }
+  addStrike(rawIp, kind, target, weight = 1, nowMs = Date.now()) {
+    const actorHash = hashActor(rawIp);
+    if (kind === "PROBE_BLOCKED") this.blockedProbes += 1;
+    else if (kind === "RATE_LIMITED") this.rateLimitedCount += 1;
+    else if (kind === "PAYLOAD_REJECTED") this.payloadRejections += 1;
+    else if (kind === "QUERY_BLOCKED") this.queryBlocks += 1;
+    this.recordEvent(kind, actorHash, target, nowMs);
+    const prev = this.strikes.get(actorHash);
+    const current = !prev || nowMs - prev.firstAtMs > STRIKE_WINDOW_MS ? { count: weight, firstAtMs: nowMs } : { count: prev.count + weight, firstAtMs: prev.firstAtMs };
+    this.strikes.set(actorHash, current);
+    this.pruneMaps(nowMs);
+    if (current.count >= JAIL_STRIKE_THRESHOLD) {
+      this.jailedUntil.set(actorHash, nowMs + JAIL_DURATION_MS);
+      this.strikes.delete(actorHash);
+      this.recordEvent("IP_JAILED", actorHash, target, nowMs);
+      return true;
+    }
+    return false;
+  }
+  checkRateLimit(bucketKey, maxHits, windowMs, nowMs = Date.now()) {
+    const existing = this.rateBuckets.get(bucketKey);
+    const fresh = existing ? existing.filter((t) => nowMs - t < windowMs) : [];
+    const oldest = fresh[0] ?? nowMs;
+    const resetAtMs = oldest + windowMs;
+    if (fresh.length >= maxHits) {
+      this.rateBuckets.set(bucketKey, fresh);
+      return {
+        allowed: false,
+        limit: maxHits,
+        remaining: 0,
+        resetAtMs,
+        retryAfterSec: Math.max(1, Math.ceil((resetAtMs - nowMs) / 1e3))
+      };
+    }
+    fresh.push(nowMs);
+    this.rateBuckets.set(bucketKey, fresh);
+    if (this.rateBuckets.size > MAX_BUCKETS) {
+      this.pruneMaps(nowMs);
+    }
+    return {
+      allowed: true,
+      limit: maxHits,
+      remaining: Math.max(0, maxHits - fresh.length),
+      resetAtMs,
+      retryAfterSec: 0
+    };
+  }
+  checkAuthLockout(rawIp, email, nowMs = Date.now()) {
+    const key = hashActor(`auth:${rawIp}:${email.trim().toLowerCase()}`);
+    const st = this.authFailures.get(key);
+    if (!st || st.lockedUntilMs <= nowMs) {
+      return { locked: false, retryAfterSec: 0 };
+    }
+    return {
+      locked: true,
+      retryAfterSec: Math.max(1, Math.ceil((st.lockedUntilMs - nowMs) / 1e3))
+    };
+  }
+  recordAuthFailure(rawIp, email, nowMs = Date.now()) {
+    const key = hashActor(`auth:${rawIp}:${email.trim().toLowerCase()}`);
+    const prev = this.authFailures.get(key);
+    const nextCount = !prev || nowMs - prev.firstAtMs > AUTH_FAILURE_WINDOW_MS ? 1 : prev.count + 1;
+    const firstAtMs = !prev || nowMs - prev.firstAtMs > AUTH_FAILURE_WINDOW_MS ? nowMs : prev.firstAtMs;
+    let lockedUntilMs = prev && prev.lockedUntilMs > nowMs ? prev.lockedUntilMs : 0;
+    if (nextCount >= 8) {
+      lockedUntilMs = nowMs + AUTH_LOCKOUT_LONG_MS;
+      this.bruteForceLockouts += 1;
+      this.recordEvent("BRUTE_FORCE_LOCKED", key, "/api/auth/login", nowMs);
+    } else if (nextCount >= 5) {
+      lockedUntilMs = nowMs + AUTH_LOCKOUT_SHORT_MS;
+      this.bruteForceLockouts += 1;
+      this.recordEvent("BRUTE_FORCE_LOCKED", key, "/api/auth/login", nowMs);
+    }
+    this.authFailures.set(key, { count: nextCount, firstAtMs, lockedUntilMs });
+    this.pruneMaps(nowMs);
+    if (lockedUntilMs > nowMs) {
+      return { locked: true, retryAfterSec: Math.max(1, Math.ceil((lockedUntilMs - nowMs) / 1e3)) };
+    }
+    return { locked: false, retryAfterSec: 0 };
+  }
+  clearAuthFailures(rawIp, email) {
+    const key = hashActor(`auth:${rawIp}:${email.trim().toLowerCase()}`);
+    this.authFailures.delete(key);
+  }
+  getSnapshot(nowMs = Date.now()) {
+    this.pruneMaps(nowMs);
+    return {
+      status: "active",
+      distributedRateLimit: Boolean(getPersistentKvConfig()),
+      blockedProbes: this.blockedProbes,
+      rateLimitedCount: this.rateLimitedCount,
+      bruteForceLockouts: this.bruteForceLockouts,
+      payloadRejections: this.payloadRejections,
+      queryBlocks: this.queryBlocks,
+      activeJailedClients: this.jailedUntil.size,
+      recentEvents: this.recentEvents.slice(0, 20),
+      uptimeSince: this.startedAtIso
+    };
+  }
+};
+async function checkDistributedKvRateLimit(params) {
+  const cfg = getPersistentKvConfig();
+  if (!cfg) return null;
+  const fetchFn = params.fetchFn ?? fetch;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1200);
+    const redisKey = `tm:rl:${params.key}`;
+    const res = await fetchFn(`${cfg.url}/pipeline`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify([
+        ["INCR", redisKey],
+        ["EXPIRE", redisKey, params.windowSec, "NX"]
+      ]),
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!Array.isArray(data)) return null;
+    const count = Number(data[0]?.result);
+    if (!Number.isFinite(count)) return null;
+    return count <= params.limit;
+  } catch {
+    return null;
+  }
+}
+function createShieldMiddleware(shield) {
   return (req, res, next) => {
-    const key = `${req.ip || "unknown"}:${req.path}`;
-    const now = Date.now();
-    const hits = (rateBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
-    if (hits.length >= maxHits) {
+    const rawIp = extractClientIp(req);
+    const rawUrl = req.originalUrl || req.url || "/";
+    const jail = shield.isJailed(rawIp);
+    if (jail.jailed) {
+      res.setHeader("Retry-After", String(jail.retryAfterSec));
+      res.status(429).json({
+        error: "TEMPORARILY_BLOCKED",
+        message: "\u0110\u1ECBa ch\u1EC9 truy c\u1EADp t\u1EA1m th\u1EDDi b\u1ECB h\u1EA1n ch\u1EBF do ph\xE1t hi\u1EC7n l\u01B0u l\u01B0\u1EE3ng b\u1EA5t th\u01B0\u1EDDng."
+      });
+      return;
+    }
+    if (isExploitProbePath(rawUrl)) {
+      shield.addStrike(rawIp, "PROBE_BLOCKED", rawUrl.split("?")[0] || "/", 2);
+      res.status(403).json({
+        error: "FORBIDDEN_REQUEST",
+        message: "Y\xEAu c\u1EA7u b\u1ECB t\u1EEB ch\u1ED1i b\u1EDFi h\u1EC7 th\u1ED1ng b\u1EA3o v\u1EC7."
+      });
+      return;
+    }
+    if (hasSuspiciousQuery(rawUrl)) {
+      shield.addStrike(rawIp, "QUERY_BLOCKED", req.path || "/", 2);
+      res.status(400).json({
+        error: "INVALID_QUERY",
+        message: "Tham s\u1ED1 truy v\u1EA5n kh\xF4ng h\u1EE3p l\u1EC7."
+      });
+      return;
+    }
+    if (rawUrl.startsWith("/api/")) {
+      const actor = hashActor(rawIp);
+      const check = shield.checkRateLimit(`global:${actor}`, 240, 6e4);
+      res.setHeader("RateLimit-Limit", String(check.limit));
+      res.setHeader("RateLimit-Remaining", String(check.remaining));
+      res.setHeader("RateLimit-Reset", String(Math.ceil(check.resetAtMs / 1e3)));
+      if (!check.allowed) {
+        shield.addStrike(rawIp, "RATE_LIMITED", req.path || "/api/", 1);
+        res.setHeader("Retry-After", String(check.retryAfterSec));
+        res.status(429).json({
+          error: "RATE_LIMITED",
+          message: "L\u01B0u l\u01B0\u1EE3ng v\u01B0\u1EE3t gi\u1EDBi h\u1EA1n an to\xE0n. Vui l\xF2ng th\u1EED l\u1EA1i sau \xEDt ph\xFAt."
+        });
+        return;
+      }
+    }
+    next();
+  };
+}
+function createPayloadGuardMiddleware(shield) {
+  return (req, res, next) => {
+    if (req.body && typeof req.body === "object") {
+      const check = validateSafePayload(req.body);
+      if (!check.ok) {
+        const rawIp = extractClientIp(req);
+        shield.addStrike(rawIp, "PAYLOAD_REJECTED", `${req.path}:${check.reason}`, 2);
+        res.status(400).json({
+          error: "INVALID_PAYLOAD",
+          message: "D\u1EEF li\u1EC7u g\u1EEDi l\xEAn kh\xF4ng \u0111\xFAng c\u1EA5u tr\xFAc an to\xE0n."
+        });
+        return;
+      }
+    }
+    next();
+  };
+}
+function createRouteRateLimit(shield, maxHits, windowMs, opts) {
+  return async (req, res, next) => {
+    const rawIp = extractClientIp(req);
+    const routePattern = req.route?.path ? String(req.route.path) : req.path;
+    const key = `${hashActor(rawIp)}:${req.method}:${req.baseUrl}${routePattern}`;
+    const check = shield.checkRateLimit(key, maxHits, windowMs);
+    res.setHeader("RateLimit-Limit", String(check.limit));
+    res.setHeader("RateLimit-Remaining", String(check.remaining));
+    res.setHeader("RateLimit-Reset", String(Math.ceil(check.resetAtMs / 1e3)));
+    if (!check.allowed) {
+      shield.addStrike(rawIp, "RATE_LIMITED", `${req.method} ${req.path}`, 1);
+      res.setHeader("Retry-After", String(check.retryAfterSec));
       res.status(429).json({
         error: "RATE_LIMITED",
         message: "Qu\xE1 nhi\u1EC1u y\xEAu c\u1EA7u trong th\u1EDDi gian ng\u1EAFn. Vui l\xF2ng th\u1EED l\u1EA1i sau \xEDt ph\xFAt."
       });
       return;
     }
-    hits.push(now);
-    rateBuckets.set(key, hits);
-    if (rateBuckets.size > 2e3) {
-      for (const [bucketKey, timestamps] of rateBuckets.entries()) {
-        if (timestamps.length === 0 || now - timestamps[timestamps.length - 1] > windowMs) {
-          rateBuckets.delete(bucketKey);
-        }
+    if (opts?.distributed) {
+      const kvAllowed = await checkDistributedKvRateLimit({
+        key,
+        limit: maxHits,
+        windowSec: Math.max(10, Math.ceil(windowMs / 1e3))
+      });
+      if (kvAllowed === false) {
+        shield.addStrike(rawIp, "RATE_LIMITED", `${req.method} ${req.path}`, 1);
+        res.setHeader("Retry-After", String(Math.max(5, Math.ceil(windowMs / 2e3))));
+        res.status(429).json({
+          error: "RATE_LIMITED",
+          message: "Qu\xE1 nhi\u1EC1u y\xEAu c\u1EA7u trong th\u1EDDi gian ng\u1EAFn. Vui l\xF2ng th\u1EED l\u1EA1i sau \xEDt ph\xFAt."
+        });
+        return;
       }
     }
     next();
   };
+}
+
+// server/createApp.ts
+var securityShield = new SecurityShield();
+function rateLimit(maxHits, windowMs, distributed = false) {
+  return createRouteRateLimit(securityShield, maxHits, windowMs, { distributed });
 }
 function extractBearer(req) {
   const header = req.headers.authorization;
   if (!header || !header.startsWith("Bearer ")) return void 0;
   return header.slice(7).trim();
 }
-function requireAuth(req, res, next) {
-  const token = extractBearer(req);
-  const user = getUserByToken(token);
-  if (!user) {
+async function requireAuth(req, res, next) {
+  try {
+    const token = extractBearer(req);
+    if (!token || isTokenRevoked(token)) {
+      res.status(401).json({
+        error: "UNAUTHORIZED",
+        message: "Phi\xEAn \u0111\u0103ng nh\u1EADp kh\xF4ng h\u1EE3p l\u1EC7 ho\u1EB7c \u0111\xE3 h\u1EBFt h\u1EA1n."
+      });
+      return;
+    }
+    let user = getUserByToken(token);
+    if (!user && looksLikeJwt(token)) {
+      const fb = readFirebaseConfig();
+      if (fb?.projectId) {
+        const claims = await verifyFirebaseIdTokenRS256(token, fb.projectId);
+        if (claims) {
+          try {
+            user = getOrCreateVerifiedGoogleUser({
+              email: claims.email,
+              fullName: claims.fullName,
+              googleSub: claims.googleSub,
+              avatarUrl: claims.avatarUrl,
+              emailVerified: claims.emailVerified
+            });
+          } catch (e) {
+            if (e.message === "ACCOUNT_SUSPENDED") {
+              res.status(403).json({
+                error: "ACCOUNT_SUSPENDED",
+                message: "T\xE0i kho\u1EA3n n\xE0y \u0111ang t\u1EA1m b\u1ECB kh\xF3a b\u1EDFi Qu\u1EA3n tr\u1ECB h\u1EC7 th\u1ED1ng."
+              });
+              return;
+            }
+            throw e;
+          }
+        }
+      }
+    }
+    if (!user) {
+      res.status(401).json({
+        error: "UNAUTHORIZED",
+        message: "Phi\xEAn \u0111\u0103ng nh\u1EADp kh\xF4ng h\u1EE3p l\u1EC7 ho\u1EB7c \u0111\xE3 h\u1EBFt h\u1EA1n."
+      });
+      return;
+    }
+    req.authUser = user;
+    req.authToken = token;
+    next();
+  } catch (err) {
+    console.error("Auth middleware error:", err);
     res.status(401).json({
       error: "UNAUTHORIZED",
       message: "Phi\xEAn \u0111\u0103ng nh\u1EADp kh\xF4ng h\u1EE3p l\u1EC7 ho\u1EB7c \u0111\xE3 h\u1EBFt h\u1EA1n."
     });
-    return;
   }
-  req.authUser = user;
-  req.authToken = token;
-  next();
 }
 function requireAdmin(req, res, next) {
   if (!req.authUser || !isSystemAdmin(req.authUser)) {
@@ -3639,74 +6167,96 @@ function readFirebaseConfig() {
     return null;
   }
 }
-var registerSchema = z2.object({
-  email: z2.string().email().max(160),
-  password: z2.string().min(8).max(128),
-  fullName: z2.string().min(2).max(120),
-  consentAccepted: z2.literal(true)
+var registerSchema = z3.object({
+  email: z3.string().email().max(160),
+  password: z3.string().min(8).max(128),
+  fullName: z3.string().min(2).max(120),
+  consentAccepted: z3.literal(true)
 });
-var loginSchema = z2.object({
-  email: z2.string().email().max(160),
-  password: z2.string().min(1).max(128)
+var loginSchema = z3.object({
+  email: z3.string().email().max(160),
+  password: z3.string().min(1).max(128)
 });
-var googleAuthSchema = z2.object({
-  idToken: z2.string().min(20).max(4096)
+var googleAuthSchema = z3.object({
+  idToken: z3.string().min(20).max(4096)
 });
-var birthProfileSchema = z2.object({
-  label: z2.string().min(1).max(80).default("H\u1ED3 s\u01A1 ch\xEDnh"),
-  fullName: z2.string().min(1).max(120),
-  inputType: z2.enum(["solar", "lunar"]),
-  year: z2.number().int().min(1900).max(2100),
-  month: z2.number().int().min(1).max(12),
-  day: z2.number().int().min(1).max(31),
-  hour: z2.number().int().min(0).max(23),
-  minute: z2.number().int().min(0).max(59),
-  isLunarLeapMonth: z2.boolean().optional(),
-  timeCertainty: z2.enum(["exact", "approximate", "unknown"]),
-  genderConvention: z2.enum(["male", "female"]),
-  birthPlace: z2.string().min(1).max(160),
-  latitude: z2.number().min(-90).max(90),
-  longitude: z2.number().min(-180).max(180),
-  timezoneOffsetHours: z2.number().min(-12).max(14),
-  timezoneIana: z2.string().min(1).max(80),
-  currentGoals: z2.array(z2.string().max(200)).max(10)
+var birthProfileSchema = z3.object({
+  label: z3.string().min(1).max(80).default("H\u1ED3 s\u01A1 ch\xEDnh"),
+  fullName: z3.string().min(1).max(120),
+  inputType: z3.enum(["solar", "lunar"]),
+  year: z3.number().int().min(1900).max(2100),
+  month: z3.number().int().min(1).max(12),
+  day: z3.number().int().min(1).max(31),
+  hour: z3.number().int().min(0).max(23),
+  minute: z3.number().int().min(0).max(59),
+  isLunarLeapMonth: z3.boolean().optional(),
+  timeCertainty: z3.enum(["exact", "approximate", "unknown"]),
+  genderConvention: z3.enum(["male", "female"]),
+  birthPlace: z3.string().min(1).max(160),
+  latitude: z3.number().min(-90).max(90),
+  longitude: z3.number().min(-180).max(180),
+  timezoneOffsetHours: z3.number().min(-12).max(14),
+  timezoneIana: z3.string().min(1).max(80),
+  currentGoals: z3.array(z3.string().max(200)).max(10)
+}).refine(
+  (d) => {
+    if (d.inputType === "lunar") {
+      if (d.day < 1 || d.day > 30) return false;
+      try {
+        convertLunarToSolar(
+          d.day,
+          d.month,
+          d.year,
+          Boolean(d.isLunarLeapMonth),
+          d.timezoneOffsetHours
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    const isLeap = d.year % 4 === 0 && d.year % 100 !== 0 || d.year % 400 === 0;
+    const maxDays = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][d.month - 1] ?? 31;
+    return d.day >= 1 && d.day <= maxDays;
+  },
+  { message: "Ng\xE0y sinh ho\u1EB7c th\xE1ng nhu\u1EADn \xE2m l\u1ECBch kh\xF4ng h\u1EE3p l\u1EC7 cho n\u0103m \u0111\xE3 ch\u1ECDn." }
+);
+var bigFiveSchema = z3.object({
+  openness: z3.number().min(0).max(100),
+  conscientiousness: z3.number().min(0).max(100),
+  extraversion: z3.number().min(0).max(100),
+  agreeableness: z3.number().min(0).max(100),
+  neuroticism: z3.number().min(0).max(100),
+  itemCount: z3.number().int().min(5).max(120)
 });
-var bigFiveSchema = z2.object({
-  openness: z2.number().min(0).max(100),
-  conscientiousness: z2.number().min(0).max(100),
-  extraversion: z2.number().min(0).max(100),
-  agreeableness: z2.number().min(0).max(100),
-  neuroticism: z2.number().min(0).max(100),
-  itemCount: z2.number().int().min(5).max(120)
+var behaviorSchema = z3.object({
+  decisionStyle: z3.enum(["analytical", "intuitive", "balanced", "cautious"]),
+  financialHabit: z3.enum(["conservative", "balanced", "growth", "opportunistic"]),
+  disciplineScore: z3.number().int().min(1).max(10),
+  resilienceScore: z3.number().int().min(1).max(10),
+  primarySkills: z3.array(z3.string().max(80)).max(15),
+  socialBoundaryStyle: z3.enum(["open", "selective", "structured"])
 });
-var behaviorSchema = z2.object({
-  decisionStyle: z2.enum(["analytical", "intuitive", "balanced", "cautious"]),
-  financialHabit: z2.enum(["conservative", "balanced", "growth", "opportunistic"]),
-  disciplineScore: z2.number().int().min(1).max(10),
-  resilienceScore: z2.number().int().min(1).max(10),
-  primarySkills: z2.array(z2.string().max(80)).max(15),
-  socialBoundaryStyle: z2.enum(["open", "selective", "structured"])
+var scenarioSchema = z3.object({
+  label: z3.enum(["OPTIMISTIC", "BASELINE", "ADVERSE"]),
+  title: z3.string().min(1).max(120),
+  description: z3.string().min(1).max(500),
+  probabilityShare: z3.number().min(0).max(100),
+  triggers: z3.array(z3.string().max(160)).max(6)
 });
-var scenarioSchema = z2.object({
-  label: z2.enum(["OPTIMISTIC", "BASELINE", "ADVERSE"]),
-  title: z2.string().min(1).max(120),
-  description: z2.string().min(1).max(500),
-  probabilityShare: z2.number().min(0).max(100),
-  triggers: z2.array(z2.string().max(160)).max(6)
-});
-var predictionSchema = z2.object({
-  predictionCategory: z2.enum(["career", "finance", "learning", "habit", "relationship", "project", "other"]),
-  targetEvent: z2.string().min(8).max(400),
-  successDefinition: z2.string().min(5).max(400),
-  predictionProbability: z2.number().min(0.01).max(0.99),
-  baselineProbability: z2.number().min(0.01).max(0.99).default(0.5),
-  forecastHorizonDays: z2.number().int().min(1).max(1825),
-  targetDueDate: z2.string().min(8).max(32),
-  evidenceSnapshot: z2.string().min(3).max(800),
-  assumptions: z2.array(z2.string().max(240)).max(10),
-  uncertaintyFactors: z2.array(z2.string().max(240)).max(10),
-  verificationMethod: z2.string().min(3).max(240),
-  scenarios: z2.array(scenarioSchema).length(3).refine(
+var predictionSchema = z3.object({
+  predictionCategory: z3.enum(["career", "finance", "learning", "habit", "relationship", "project", "other"]),
+  targetEvent: z3.string().min(8).max(400),
+  successDefinition: z3.string().min(5).max(400),
+  predictionProbability: z3.number().min(0.01).max(0.99),
+  baselineProbability: z3.number().min(0.01).max(0.99).default(0.5),
+  forecastHorizonDays: z3.number().int().min(1).max(1825),
+  targetDueDate: z3.string().min(8).max(32).refine((v) => !Number.isNaN(Date.parse(v)), { message: "Ng\xE0y \u0111\xE1o h\u1EA1n d\u1EF1 b\xE1o kh\xF4ng h\u1EE3p l\u1EC7." }),
+  evidenceSnapshot: z3.string().min(3).max(800),
+  assumptions: z3.array(z3.string().max(240)).max(10),
+  uncertaintyFactors: z3.array(z3.string().max(240)).max(10),
+  verificationMethod: z3.string().min(3).max(240),
+  scenarios: z3.array(scenarioSchema).length(3).refine(
     (arr) => {
       const sum = arr.reduce((a, b) => a + b.probabilityShare, 0);
       return Math.abs(sum - 100) <= 1;
@@ -3714,55 +6264,66 @@ var predictionSchema = z2.object({
     { message: "T\u1ED5ng t\u1EF7 tr\u1ECDng 3 k\u1ECBch b\u1EA3n ph\u1EA3i b\u1EB1ng 100%." }
   )
 });
-var verifyOutcomeSchema = z2.object({
-  status: z2.enum(["SUCCEEDED", "FAILED", "INSUFFICIENT_DATA"]),
-  observedResult: z2.string().min(3).max(600),
-  verificationMethod: z2.string().min(2).max(200),
-  verifierNote: z2.string().max(500).default("")
+var verifyOutcomeSchema = z3.object({
+  status: z3.enum(["SUCCEEDED", "FAILED", "INSUFFICIENT_DATA"]),
+  observedResult: z3.string().min(3).max(600),
+  verificationMethod: z3.string().min(2).max(200),
+  verifierNote: z3.string().max(500).default("")
 });
-var councilSchema = z2.object({
-  question: z2.string().min(8).max(800),
-  domain: z2.string().min(2).max(120),
-  language: z2.enum(["vi", "en"]).default("vi"),
-  enginePreference: z2.enum(["auto", "local"]).default("auto"),
-  contextSnapshot: z2.record(z2.string(), z2.unknown()).default({})
+var councilSchema = z3.object({
+  question: z3.string().trim().min(8).max(800),
+  domain: z3.string().trim().min(2).max(120),
+  language: z3.enum(["vi", "en"]).default("vi"),
+  enginePreference: z3.enum(["auto", "local"]).default("auto")
 });
-var consentSchema = z2.object({
-  storeBirthData: z2.boolean(),
-  storeAssessmentData: z2.boolean(),
-  personalIntelligenceMemory: z2.boolean(),
-  aiCouncilProcessing: z2.boolean()
+var consentSchema = z3.object({
+  storeBirthData: z3.boolean(),
+  storeAssessmentData: z3.boolean(),
+  personalIntelligenceMemory: z3.boolean(),
+  aiCouncilProcessing: z3.boolean()
 });
-var visitTelemetrySchema = z2.object({
-  sessionId: z2.string().min(6).max(128),
-  screen: z2.string().min(1).max(40),
-  device: z2.enum(["mobile", "desktop", "tablet"]).default("desktop"),
-  lang: z2.enum(["vi", "en"]).default("vi"),
-  referrerHost: z2.string().max(120).optional().nullable()
+var visitTelemetrySchema = z3.object({
+  sessionId: z3.string().min(6).max(128),
+  screen: z3.string().min(1).max(40),
+  device: z3.enum(["mobile", "desktop", "tablet"]).default("desktop"),
+  lang: z3.enum(["vi", "en"]).default("vi"),
+  referrerHost: z3.string().max(120).optional().nullable()
 });
-var notificationPrefsSchema = z2.object({
-  pushEnabled: z2.boolean(),
-  predictionDue: z2.boolean(),
-  solarTerm: z2.boolean(),
-  calibrationCheck: z2.boolean(),
-  profileNudge: z2.boolean(),
-  adminAnnouncements: z2.boolean(),
-  quietHoursEnabled: z2.boolean(),
-  quietStartHour: z2.number().int().min(0).max(23),
-  quietEndHour: z2.number().int().min(0).max(23),
-  preferredHour: z2.number().int().min(0).max(23),
-  maxDailyAlerts: z2.number().int().min(1).max(5)
+var presenceHeartbeatSchema = z3.object({
+  sessionId: z3.string().min(6).max(128),
+  screen: z3.string().min(1).max(40),
+  device: z3.enum(["mobile", "desktop", "tablet"]).default("desktop"),
+  lang: z3.enum(["vi", "en"]).default("vi")
 });
-var pushSubscriptionSchema = z2.object({
-  endpoint: z2.string().url().max(2048),
-  expirationTime: z2.number().nullable().optional(),
-  keys: z2.object({
-    p256dh: z2.string().min(16).max(256),
-    auth: z2.string().min(8).max(128)
+var presenceLeaveSchema = z3.object({
+  sessionId: z3.string().min(6).max(128)
+});
+var notificationPrefsSchema = z3.object({
+  pushEnabled: z3.boolean(),
+  dailyBriefing: z3.boolean().default(true),
+  goldenWindow: z3.boolean().default(true),
+  streakSaver: z3.boolean().default(true),
+  predictionDue: z3.boolean(),
+  solarTerm: z3.boolean(),
+  calibrationCheck: z3.boolean(),
+  profileNudge: z3.boolean(),
+  adminAnnouncements: z3.boolean(),
+  quietHoursEnabled: z3.boolean(),
+  quietStartHour: z3.number().int().min(0).max(23),
+  quietEndHour: z3.number().int().min(0).max(23),
+  preferredHour: z3.number().int().min(0).max(23),
+  maxDailyAlerts: z3.number().int().min(1).max(8)
+});
+var pushSubscriptionSchema = z3.object({
+  endpoint: z3.string().url().max(2048),
+  expirationTime: z3.number().nullable().optional(),
+  keys: z3.object({
+    p256dh: z3.string().min(16).max(256),
+    auth: z3.string().min(8).max(128)
   })
 });
-var adminUserStatusSchema = z2.object({
-  status: z2.enum(["active", "suspended"])
+var adminUserStatusSchema = z3.object({
+  status: z3.enum(["active", "suspended"])
 });
 var ALLOWED_SCREENS = /* @__PURE__ */ new Set([
   "landing",
@@ -3789,25 +6350,67 @@ var ALLOWED_SCREENS = /* @__PURE__ */ new Set([
   "settings",
   "admin"
 ]);
-var adminBroadcastSchema = z2.object({
-  audience: z2.enum(["all", "pending_predictions", "missing_birth", "push_only", "single"]),
-  targetUserId: z2.string().max(120).optional(),
-  titleVi: z2.string().min(3).max(120),
-  bodyVi: z2.string().min(5).max(500),
-  titleEn: z2.string().max(120).optional(),
-  bodyEn: z2.string().max(500).optional(),
-  targetScreen: z2.string().default("dashboard"),
-  priority: z2.enum(["high", "normal", "low"]).default("normal")
+var adminBroadcastSchema = z3.object({
+  audience: z3.enum(["all", "pending_predictions", "missing_birth", "push_only", "single"]),
+  targetUserId: z3.string().max(120).optional(),
+  titleVi: z3.string().min(3).max(120),
+  bodyVi: z3.string().min(5).max(500),
+  titleEn: z3.string().max(120).optional(),
+  bodyEn: z3.string().max(500).optional(),
+  targetScreen: z3.string().default("dashboard"),
+  priority: z3.enum(["high", "normal", "low"]).default("normal")
+});
+var indexNowSubmitSchema = z3.object({
+  urls: z3.array(z3.string().url().max(512)).max(100).optional()
 });
 function createApiApp() {
   const app2 = express();
+  app2.disable("x-powered-by");
   app2.set("trust proxy", 1);
-  app2.use(express.json({ limit: "512kb" }));
-  app2.use((_req, res, next) => {
+  app2.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+    res.setHeader(
+      "Permissions-Policy",
+      "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), browsing-topics=()"
+    );
+    const isLocalHttp = req.hostname === "localhost" || req.hostname === "127.0.0.1" || process.env.NODE_ENV !== "production";
+    const cspDirectives = [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com https://www.google.com https://www.gstatic.com https://*.gstatic.com https://*.firebaseapp.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "img-src 'self' data: blob: https:",
+      "connect-src 'self' https://apis.google.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://content.googleapis.com https://clients6.google.com https://www.google.com https://*.googleapis.com https://*.gstatic.com https://*.firebaseio.com https://*.firebaseapp.com https://accounts.google.com https://fonts.googleapis.com https://fonts.gstatic.com ws: wss:",
+      "frame-src 'self' https://apis.google.com https://accounts.google.com https://www.google.com https://*.firebaseapp.com",
+      "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.run.app",
+      "form-action 'self' https://apis.google.com https://accounts.google.com https://www.google.com https://*.firebaseapp.com",
+      "worker-src 'self' blob:",
+      "manifest-src 'self'",
+      ...isLocalHttp ? [] : ["upgrade-insecure-requests"]
+    ];
+    res.setHeader("Content-Security-Policy", cspDirectives.join("; "));
+    if ((req.originalUrl || req.url || "").startsWith("/api/")) {
+      res.setHeader(
+        "X-TM-Origin-Proof",
+        computeOriginProof({
+          method: req.method,
+          path: req.path || "/api",
+          timestampMs: Date.now(),
+          secretKey: getOriginSigningKey()
+        })
+      );
+    }
     next();
   });
+  app2.use(createShieldMiddleware(securityShield));
+  app2.use(express.json({ limit: "100kb", strict: true }));
+  app2.use(express.text({ type: "text/plain", limit: "4kb" }));
+  app2.use(createPayloadGuardMiddleware(securityShield));
   app2.use((req, res, next) => {
     const accept = req.headers["accept-encoding"] || "";
     if (!accept.includes("gzip") || req.method === "HEAD") {
@@ -3848,21 +6451,23 @@ function createApiApp() {
       webPushConfigured: true,
       storageMode: IS_SERVERLESS ? "SERVERLESS_TMP_STORE" : "SERVER_JSON_STORE",
       schemaExportAvailable: fs2.existsSync(path2.resolve(process.cwd(), "database/supabase_schema.sql")),
-      authMode: hasStableSessionSecret() ? "STATELESS_HMAC_SHA256" : "SESSION_BEARER_MEMORY",
+      authMode: hasStableSessionSecret() ? "STATELESS_HMAC_SHA256" : fb?.projectId ? "STATELESS_FIREBASE_RS256" : "SESSION_BEARER_MEMORY",
       version: "1.3.0",
       modelName: aiStatus.modelName
     });
   });
-  app2.get("/api/schema/supabase", (_req, res) => {
+  app2.get("/api/schema/supabase", requireAuth, requireAdmin, (_req, res) => {
     const schemaPath = path2.resolve(process.cwd(), "database/supabase_schema.sql");
     if (!fs2.existsSync(schemaPath)) {
       res.status(404).json({ error: "NOT_FOUND", message: "Schema file missing." });
       return;
     }
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="supabase_schema.sql"');
+    res.setHeader("Cache-Control", "no-store");
     res.send(fs2.readFileSync(schemaPath, "utf-8"));
   });
-  app2.post("/api/auth/register", rateLimit(15, 6e4), (req, res) => {
+  app2.post("/api/auth/register", rateLimit(10, 6e4, true), (req, res) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -3895,18 +6500,33 @@ function createApiApp() {
       res.status(500).json({ error: "INTERNAL_ERROR", message: "Kh\xF4ng th\u1EC3 t\u1EA1o t\xE0i kho\u1EA3n." });
     }
   });
-  app2.post("/api/auth/login", rateLimit(20, 6e4), (req, res) => {
+  app2.post("/api/auth/login", rateLimit(15, 6e4, true), (req, res) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "VALIDATION_ERROR", message: "Email ho\u1EB7c m\u1EADt kh\u1EA9u kh\xF4ng h\u1EE3p l\u1EC7." });
       return;
     }
+    const clientIp = extractClientIp(req);
+    const lockout = securityShield.checkAuthLockout(clientIp, parsed.data.email);
+    if (lockout.locked) {
+      res.setHeader("Retry-After", String(lockout.retryAfterSec));
+      res.status(429).json({
+        error: "ACCOUNT_TEMPORARILY_LOCKED",
+        message: "T\xE0i kho\u1EA3n t\u1EA1m kh\xF3a b\u1EA3o v\u1EC7 do nh\u1EADp sai nhi\u1EC1u l\u1EA7n. Vui l\xF2ng th\u1EED l\u1EA1i sau \xEDt ph\xFAt."
+      });
+      return;
+    }
     try {
       const result = loginUser(parsed.data.email, parsed.data.password);
       if (!result) {
+        const nextLock = securityShield.recordAuthFailure(clientIp, parsed.data.email);
+        if (nextLock.locked) {
+          res.setHeader("Retry-After", String(nextLock.retryAfterSec));
+        }
         res.status(401).json({ error: "INVALID_CREDENTIALS", message: "Email ho\u1EB7c m\u1EADt kh\u1EA9u kh\xF4ng ch\xEDnh x\xE1c." });
         return;
       }
+      securityShield.clearAuthFailures(clientIp, parsed.data.email);
       res.json(result);
     } catch (e) {
       if (e.message === "ACCOUNT_SUSPENDED") {
@@ -3919,7 +6539,7 @@ function createApiApp() {
       res.status(500).json({ error: "INTERNAL_ERROR", message: "Kh\xF4ng th\u1EC3 \u0111\u0103ng nh\u1EADp." });
     }
   });
-  app2.post("/api/auth/google", rateLimit(20, 6e4), async (req, res) => {
+  app2.post("/api/auth/google", rateLimit(20, 6e4, true), async (req, res) => {
     const fb = readFirebaseConfig();
     if (!fb?.apiKey || !fb?.oAuthClientId) {
       res.status(503).json({
@@ -3937,18 +6557,29 @@ function createApiApp() {
       return;
     }
     try {
-      const verifyRes = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fb.apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ idToken: parsed.data.idToken })
-        }
-      );
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1e4);
+      let verifyRes;
+      try {
+        verifyRes = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fb.apiKey)}`,
+          {
+            method: "POST",
+            signal: controller.signal,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ idToken: parsed.data.idToken })
+          }
+        );
+      } finally {
+        clearTimeout(timer);
+      }
       if (!verifyRes.ok) {
+        const errPayload = await verifyRes.json().catch(() => null);
+        const reason = String(errPayload?.error?.message || `HTTP_${verifyRes.status}`);
+        console.warn("Google token lookup rejected:", reason);
         res.status(401).json({
           error: "INVALID_GOOGLE_TOKEN",
-          message: "Phi\xEAn x\xE1c th\u1EF1c Google kh\xF4ng h\u1EE3p l\u1EC7 ho\u1EB7c \u0111\xE3 h\u1EBFt h\u1EA1n."
+          message: `Phi\xEAn x\xE1c th\u1EF1c Google kh\xF4ng h\u1EE3p l\u1EC7 ho\u1EB7c \u0111\xE3 h\u1EBFt h\u1EA1n (${reason.slice(0, 60)}). Vui l\xF2ng th\u1EED \u0111\u0103ng nh\u1EADp l\u1EA1i.`
         });
         return;
       }
@@ -3976,7 +6607,18 @@ function createApiApp() {
         avatarUrl: gUser.photoUrl || googleProvider.photoUrl,
         emailVerified: true
       });
-      res.json(result);
+      if (!hasStableSessionSecret()) {
+        res.json({
+          ...result,
+          token: parsed.data.idToken,
+          authStrategy: "firebase-rs256"
+        });
+        return;
+      }
+      res.json({
+        ...result,
+        authStrategy: "hmac-tm1"
+      });
     } catch (err) {
       if (err.message === "ACCOUNT_SUSPENDED") {
         res.status(403).json({
@@ -4103,7 +6745,7 @@ function createApiApp() {
       message: "Kh\xF4ng \u0111\u01B0\u1EE3c ph\xE9p x\xF3a d\u1EF1 b\xE1o (bao g\u1ED3m c\u1EA3 d\u1EF1 b\xE1o sai) kh\u1ECFi S\u1ED5 c\xE1i ki\u1EC3m ch\u1EE9ng."
     });
   });
-  app2.post("/api/council/analyze", requireAuth, rateLimit(15, 6e4), async (req, res) => {
+  app2.post("/api/council/analyze", requireAuth, rateLimit(15, 6e4, true), async (req, res) => {
     const parsed = councilSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "VALIDATION_ERROR", message: "C\xE2u h\u1ECFi t\u1ED1i thi\u1EC3u 8 k\xFD t\u1EF1." });
@@ -4117,7 +6759,7 @@ function createApiApp() {
         question: parsed.data.question,
         domain: parsed.data.domain,
         language: parsed.data.language,
-        contextSnapshot: parsed.data.contextSnapshot,
+        contextSnapshot: {},
         enginePreference: parsed.data.enginePreference,
         hasExternalAiConsent,
         workspace
@@ -4150,7 +6792,11 @@ function createApiApp() {
     deleteUserData(req.authUser.id);
     res.json({ ok: true });
   });
-  app2.post("/api/telemetry/visit", rateLimit(120, 6e4), (req, res) => {
+  app2.post("/api/telemetry/visit", rateLimit(120, 6e4), async (req, res) => {
+    if (isKnownCrawlerUserAgent(req.headers["user-agent"])) {
+      res.status(204).end();
+      return;
+    }
     const parsed = visitTelemetrySchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "VALIDATION_ERROR" });
@@ -4158,7 +6804,7 @@ function createApiApp() {
     }
     const maybeUser = getUserByToken(extractBearer(req));
     const safeScreen = ALLOWED_SCREENS.has(parsed.data.screen) ? parsed.data.screen : "dashboard";
-    recordVisitEvent({
+    const localResult = recordVisitEvent({
       sessionId: parsed.data.sessionId,
       userId: maybeUser?.id ?? null,
       screen: safeScreen,
@@ -4166,7 +6812,59 @@ function createApiApp() {
       lang: parsed.data.lang,
       referrerHost: parsed.data.referrerHost ?? null
     });
+    const kvResult = await recordKvVisit({
+      sessionId: parsed.data.sessionId,
+      seedLifetime: localResult.stats.totalVisits
+    });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ stats: kvResult?.stats ?? localResult.stats });
+  });
+  app2.post("/api/telemetry/heartbeat", rateLimit(120, 6e4), async (req, res) => {
+    if (isKnownCrawlerUserAgent(req.headers["user-agent"])) {
+      res.status(204).end();
+      return;
+    }
+    const parsed = presenceHeartbeatSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "VALIDATION_ERROR" });
+      return;
+    }
+    const maybeUser = getUserByToken(extractBearer(req));
+    const safeScreen = ALLOWED_SCREENS.has(parsed.data.screen) ? parsed.data.screen : "landing";
+    const localStats = touchPresence({
+      sessionId: parsed.data.sessionId,
+      screen: safeScreen,
+      device: parsed.data.device,
+      lang: parsed.data.lang,
+      userId: maybeUser?.id ?? null
+    });
+    const kvStats = await touchKvPresence({ sessionId: parsed.data.sessionId });
+    res.setHeader("Cache-Control", "no-store");
+    res.json(kvStats ?? localStats);
+  });
+  app2.post("/api/telemetry/leave", rateLimit(120, 6e4), async (req, res) => {
+    let rawBody = req.body;
+    if (typeof rawBody === "string") {
+      try {
+        rawBody = JSON.parse(rawBody);
+      } catch {
+        res.status(204).end();
+        return;
+      }
+    }
+    const parsed = presenceLeaveSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      res.status(204).end();
+      return;
+    }
+    leavePresence(parsed.data.sessionId);
+    await leaveKvPresence({ sessionId: parsed.data.sessionId });
     res.status(204).end();
+  });
+  app2.get("/api/stats/live", rateLimit(180, 6e4), async (_req, res) => {
+    const kvStats = await readKvLiveStats();
+    res.setHeader("Cache-Control", "no-store");
+    res.json(kvStats ?? getPublicLiveStats());
   });
   app2.get("/api/notifications", requireAuth, (req, res) => {
     const notifications = getUserNotifications(req.authUser.id);
@@ -4180,11 +6878,21 @@ function createApiApp() {
     });
   });
   app2.post("/api/notifications/sync", requireAuth, rateLimit(20, 6e4), async (req, res) => {
-    const { created, notifications } = syncUserSmartNotifications(req.authUser.id);
+    const clientHourRaw = Number(req.body?.localHour);
+    const localHour = Number.isFinite(clientHourRaw) ? Math.max(0, Math.min(23, Math.floor(clientHourRaw))) : (/* @__PURE__ */ new Date()).getHours();
+    const checkedInToday = typeof req.body?.checkedInToday === "boolean" ? req.body.checkedInToday : void 0;
+    const currentStreakRaw = Number(req.body?.currentStreak);
+    const currentStreak = Number.isFinite(currentStreakRaw) ? Math.max(0, Math.min(999, Math.floor(currentStreakRaw))) : void 0;
+    const rawMirrorStatus = req.body?.decisionMirrorStatus;
+    const decisionMirrorStatus = rawMirrorStatus === "none" || rawMirrorStatus === "locked_pending_review" || rawMirrorStatus === "reviewed" ? rawMirrorStatus : void 0;
+    const { created, notifications } = syncUserSmartNotifications(req.authUser.id, {
+      localHour,
+      checkedInToday,
+      currentStreak,
+      decisionMirrorStatus
+    });
     const prefs = getUserNotificationPrefs(req.authUser.id);
     const subs = getUserPushSubscriptions(req.authUser.id);
-    const clientHourRaw = Number(req.body?.localHour);
-    const localHour = Number.isFinite(clientHourRaw) ? clientHourRaw : (/* @__PURE__ */ new Date()).getHours();
     const canPushNow = prefs.pushEnabled && subs.length > 0 && !isWithinQuietHours(localHour, prefs);
     let pushAttempted = 0;
     let pushDelivered = 0;
@@ -4208,7 +6916,9 @@ function createApiApp() {
       pushAttempted,
       pushDelivered,
       notifications,
-      unreadCount: notifications.filter((n) => !n.readAt).length
+      unreadCount: notifications.filter((n) => !n.readAt).length,
+      preferences: prefs,
+      pushSubscribed: subs.length > 0
     });
   });
   app2.post("/api/notifications/:id/read", requireAuth, (req, res) => {
@@ -4224,8 +6934,8 @@ function createApiApp() {
     res.json({ updated: count });
   });
   app2.delete("/api/notifications/:id", requireAuth, (req, res) => {
-    const ok = dismissNotification(req.authUser.id, String(req.params.id));
-    if (!ok) {
+    const ok2 = dismissNotification(req.authUser.id, String(req.params.id));
+    if (!ok2) {
       res.status(404).json({ error: "NOT_FOUND", message: "Kh\xF4ng t\xECm th\u1EA5y th\xF4ng b\xE1o." });
       return;
     }
@@ -4302,6 +7012,10 @@ function createApiApp() {
     const vapid = getVapidPublicInfo();
     const aiStatus = getAiGatewayStatus();
     res.json(getAdminOverview(vapid.mode, aiStatus.geminiConfigured || aiStatus.openaiCompatConfigured));
+  });
+  app2.get("/api/admin/security", requireAuth, requireAdmin, (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(securityShield.getSnapshot());
   });
   app2.get("/api/admin/users", requireAuth, requireAdmin, (req, res) => {
     const search = typeof req.query.q === "string" ? req.query.q : "";
@@ -4413,6 +7127,110 @@ function createApiApp() {
       pushTargets: pushTargets.length,
       pushDelivered
     });
+  });
+  app2.get("/api/seo/indexnow-status", requireAuth, requireAdmin, (_req, res) => {
+    const cfg = resolveIndexNowConfig();
+    res.json({
+      configured: true,
+      host: cfg.host,
+      keyLocation: cfg.keyLocation,
+      urlCount: CORE_INDEXNOW_URLS.length
+    });
+  });
+  app2.post("/api/seo/indexnow", requireAuth, requireAdmin, rateLimit(6, 6e4), async (req, res) => {
+    const parsed = indexNowSubmitSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "VALIDATION_ERROR",
+        message: "Danh s\xE1ch URL g\u1EEDi t\u1EDBi IndexNow ch\u01B0a h\u1EE3p l\u1EC7."
+      });
+      return;
+    }
+    const result = await submitIndexNow(parsed.data.urls);
+    res.status(result.ok ? 200 : 502).json(result);
+  });
+  const setMcpCors = (res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Accept, Mcp-Session-Id");
+  };
+  app2.options("/api/mcp", (_req, res) => {
+    setMcpCors(res);
+    res.status(204).end();
+  });
+  app2.get("/.well-known/mcp.json", (_req, res) => {
+    setMcpCors(res);
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.json({
+      schema_version: MCP_PROTOCOL_VERSION,
+      name: MCP_SERVER_INFO.name,
+      display_name: MCP_SERVER_INFO.title,
+      description: "Public read-only MCP server providing deterministic Daily Cosmic Pulse, Four Pillars (B\xE1t T\u1EF1), Pythagorean Numerology, and ODF module discovery founded by Gi\xE1o S\u01B0 \u2013 Prof.TOAN.",
+      author: MCP_SERVER_INFO.founder,
+      homepage: MCP_SERVER_INFO.websiteUrl,
+      documentation: "https://thienmenhai.vercel.app/llms-full.txt",
+      transport: {
+        type: "streamable-http",
+        endpoint: "https://thienmenhai.vercel.app/api/mcp",
+        methods: ["POST", "GET"]
+      },
+      authentication: { type: "none", note: "Stateless, deterministic, read-only public tools." },
+      capabilities: { tools: true, resources: true, prompts: true },
+      tools: MCP_TOOLS.map((t) => ({ name: t.name, description: t.description }))
+    });
+  });
+  app2.get("/api/mcp", (_req, res) => {
+    setMcpCors(res);
+    res.json({
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      serverInfo: MCP_SERVER_INFO,
+      readOnly: true,
+      tools: MCP_TOOLS.map((t) => ({ name: t.name, description: t.description })),
+      resources: MCP_RESOURCES.map((r) => ({ uri: r.uri, name: r.name })),
+      manifest: "/.well-known/mcp.json",
+      docs: "/llms-full.txt"
+    });
+  });
+  app2.post("/api/mcp", rateLimit(60, 6e4, true), (req, res) => {
+    setMcpCors(res);
+    const body = req.body;
+    if (Array.isArray(body)) {
+      if (body.length === 0 || body.length > 20) {
+        res.status(400).json({
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32600, message: "Batch size must be between 1 and 20." }
+        });
+        return;
+      }
+      const replies = body.map((item) => handleMcpRequest(item)).filter((r) => r !== null);
+      if (replies.length === 0) {
+        res.status(202).end();
+        return;
+      }
+      res.json(replies);
+      return;
+    }
+    const reply = handleMcpRequest(body);
+    if (reply === null) {
+      res.status(202).end();
+      return;
+    }
+    res.json(reply);
+  });
+  app2.use((err, _req, res, _next) => {
+    if (err && typeof err === "object" && "type" in err && err.type === "entity.parse.failed") {
+      res.status(400).json({ error: "INVALID_JSON", message: "D\u1EEF li\u1EC7u g\u1EEDi l\xEAn kh\xF4ng \u0111\xFAng \u0111\u1ECBnh d\u1EA1ng JSON." });
+      return;
+    }
+    if (err && typeof err === "object" && "type" in err && err.type === "entity.too.large") {
+      res.status(413).json({ error: "PAYLOAD_TOO_LARGE", message: "Dung l\u01B0\u1EE3ng d\u1EEF li\u1EC7u g\u1EEDi l\xEAn v\u01B0\u1EE3t qu\xE1 gi\u1EDBi h\u1EA1n." });
+      return;
+    }
+    console.error("Unhandled API error:", err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: "INTERNAL_ERROR", message: "\u0110\xE3 x\u1EA3y ra l\u1ED7i m\xE1y ch\u1EE7." });
+    }
   });
   return app2;
 }

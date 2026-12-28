@@ -165,7 +165,9 @@ function computeGeocentricLon(planetKey: string, d: number): number {
   if (planetKey === 'sun') return computeSunLongitude(d);
   if (planetKey === 'moon') return computeMoonLongitude(d);
   const el = PLANET_ELEMS[planetKey];
-  const p = helioXY(el, d);
+  // Paul Schlyter orbital elements use epoch 1999 Dec 31.0 UT (JD 2451543.5 = J2000.0 - 1.5d)
+  const dElem = planetKey === 'pluto' ? d : d + 1.5;
+  const p = helioXY(el, dElem);
   const e = earthHelioXY(d);
   return norm360(Math.atan2(p.y - e.y, p.x - e.x) * RAD);
 }

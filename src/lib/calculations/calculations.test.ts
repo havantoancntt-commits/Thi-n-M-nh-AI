@@ -167,3 +167,83 @@ test('Numerology & Bát Trạch calculate deterministically and do not fabricate
   assert.equal(bt.favorableDirections.length, 4);
   assert.equal(bt.cautionDirections.length, 4);
 });
+
+test('Regression: Bát Tự Lập Xuân boundary uses exact birth clock hour/minute', () => {
+  // 2024 Lập Xuân occurred at ~15:27 UTC+7 on Feb 4, 2024
+  const afterLapXuan = calculateBatTu({
+    ...sampleProfile,
+    year: 2024,
+    month: 2,
+    day: 4,
+    hour: 18,
+    minute: 0,
+  }, 2026);
+  assert.equal(afterLapXuan.pillars[0].canChi, 'Giáp Thìn');
+  assert.equal(afterLapXuan.pillars[1].canChi, 'Bính Dần');
+
+  const beforeLapXuan = calculateBatTu({
+    ...sampleProfile,
+    year: 2024,
+    month: 2,
+    day: 4,
+    hour: 6,
+    minute: 0,
+  }, 2026);
+  assert.equal(beforeLapXuan.pillars[0].canChi, 'Quý Mão');
+  assert.equal(beforeLapXuan.pillars[1].canChi, 'Ất Sửu');
+});
+
+test('Regression: Tử Vi Ngũ Hành Cục matches classical Nạp Âm of Cung Mệnh', () => {
+  // Giáp Tý year (2024? no, 1984 = Giáp Tý), lunar month 1, hour Tý (0):
+  // Mệnh at Dần (2), stem Bính (2) -> Bính Dần = Lư Trung Hỏa -> Hỏa Lục Cục (6)
+  const tv = calculateTuVi({
+    ...sampleProfile,
+    inputType: 'lunar',
+    year: 1984,
+    month: 1,
+    day: 1,
+    hour: 0,
+    minute: 0,
+  }, 2026);
+  assert.equal(tv.menhBranchName, 'Dần');
+  assert.equal(tv.cucName, 'Hỏa Lục Cục');
+  assert.equal(tv.cucNumber, 6);
+});
+
+test('Regression: Western Astrology Schlyter epoch keeps J2000.0 inner planets within 0.3°', () => {
+  const j2000 = calculateNatalChart(
+    {
+      ...sampleProfile,
+      year: 2000,
+      month: 1,
+      day: 1,
+      hour: 12,
+      minute: 0,
+      timezoneOffsetHours: 0,
+      latitude: 51.4779,
+      longitude: 0,
+    },
+    new Date('2000-01-01T12:00:00Z')
+  );
+  const byId = new Map(j2000.planets.map((p) => [p.id, p.longitude]));
+  const errDeg = (a: number, b: number) => Math.abs((((a - b) + 540) % 360) - 180);
+  assert.ok(errDeg(byId.get('mercury')!, 271.8) < 0.3);
+  assert.ok(errDeg(byId.get('venus')!, 241.6) < 0.25);
+  assert.ok(errDeg(byId.get('mars')!, 327.9) < 0.25);
+  assert.ok(errDeg(byId.get('jupiter')!, 25.2) < 0.3);
+});
+
+test('Regression: Bát Trạch uses Lunar birth year for solar dates before Tết', () => {
+  // 1990-01-15 solar is still lunar year 1989 (Kỷ Tỵ), NOT 1990 (Canh Ngọ)
+  const malePreTet = calculateBatTrach({
+    ...sampleProfile,
+    inputType: 'solar',
+    year: 1990,
+    month: 1,
+    day: 15,
+    genderConvention: 'male',
+  });
+  // Male 1989 -> 10 - reduce(89=17=8) = 2 (Khôn, Tây Tứ Mệnh)
+  assert.equal(malePreTet.quaiSo, 2);
+  assert.equal(malePreTet.group, 'Tây Tứ Mệnh');
+});
