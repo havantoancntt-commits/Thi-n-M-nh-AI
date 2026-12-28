@@ -393,7 +393,11 @@ export function DecisionMirrorWidget({
                       >
                         <span className="flex w-full items-center justify-between gap-2 text-xs font-semibold">
                           <span>
-                            {isVi ? `Giờ ${w.branchVi}` : `${w.branchEn} Window`}
+                            {isVi
+                              ? /^giờ\s/i.test(w.branchVi)
+                                ? w.branchVi
+                                : `Giờ ${w.branchVi}`
+                              : `${w.branchEn} Window`}
                           </span>
                           <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums">
                             <Clock className="h-3 w-3" aria-hidden="true" />

@@ -24,6 +24,7 @@ import { AnimatedNumber } from '../ui/SmartEffects';
 import { MeridianHeaderLine, SacredMandala } from '../ui/SacredEffects';
 import { DailyPulseWidget } from '../ui/DailyPulseWidget';
 import { DecisionMirrorWidget } from '../ui/DecisionMirrorWidget';
+import { EveningReflectionWidget } from '../ui/EveningReflectionWidget';
 import type { ShareCardVariant } from '../../lib/share/destinyCard';
 
 const CITY_PRESETS = [
@@ -131,6 +132,15 @@ export function DashboardScreen({
 
       {/* Proprietary 24h Decision Mirror & Personal Calibration Loop */}
       <DecisionMirrorWidget
+        lang={lang}
+        user={user}
+        birth={birth}
+        batTu={batTu}
+        natal={natal}
+      />
+
+      {/* 30-Second Evening Reflection, Graceful Streak & Daily Wisdom Card */}
+      <EveningReflectionWidget
         lang={lang}
         user={user}
         birth={birth}
