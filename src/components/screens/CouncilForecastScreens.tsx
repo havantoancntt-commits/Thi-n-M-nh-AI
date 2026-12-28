@@ -20,6 +20,7 @@ import { CalibrationChartSVG } from '../charts/CosmicCharts';
 import { EpistemicText, Panel, SectionHeader } from '../ui/Primitives';
 import { PWASettingsCard } from '../ui/PWAExperience';
 import { DisplayPreferencesPanel } from '../ui/AccessibilityControl';
+import { LanguageSwitcher } from '../ui/LanguageSwitcher';
 import { SocialChannels } from '../ui/SocialChannels';
 import { SupportPanel } from '../ui/SupportDonate';
 import { runLocalExpertCouncil } from '../../lib/council/localExpertEngine';
@@ -922,6 +923,7 @@ export function SettingsScreen({
   token,
   configStatus,
   onToggleLang,
+  onSelectLang,
   onConsentUpdate,
   onDeleteAccount,
   onLogout,
@@ -933,6 +935,7 @@ export function SettingsScreen({
   token: string | null;
   configStatus: AppConfigStatus | null;
   onToggleLang: () => void;
+  onSelectLang?: (next: Language) => void;
   onConsentUpdate: (c: Omit<UserConsent, 'updatedAt'>) => Promise<void>;
   onDeleteAccount: () => Promise<void>;
   onLogout: () => void;
@@ -940,6 +943,10 @@ export function SettingsScreen({
   onOpenLegal: (tab?: 'terms' | 'privacy' | 'donation') => void;
 }) {
   const isVi = lang === 'vi';
+  const handleSelectLang = (next: Language) => {
+    if (onSelectLang) onSelectLang(next);
+    else if (next !== lang) onToggleLang();
+  };
   const [consent, setConsent] = useState<Omit<UserConsent, 'updatedAt'>>({
     storeBirthData: Boolean(user?.consent.storeBirthData),
     storeAssessmentData: Boolean(user?.consent.storeAssessmentData),
@@ -1044,12 +1051,10 @@ export function SettingsScreen({
                 </p>
               )}
             </div>
-            <div className="flex justify-between">
-              <dt className="text-slate-400">Ngôn ngữ giao diện</dt>
+            <div className="space-y-2.5 pt-1">
+              <dt className="text-slate-400">{isVi ? 'Ngôn ngữ giao diện' : 'Display language'}</dt>
               <dd>
-                <button type="button" onClick={onToggleLang} className="text-[#E5C76B] underline cursor-pointer">
-                  {lang === 'vi' ? 'Tiếng Việt (Đổi sang EN)' : 'English (Switch to VI)'}
-                </button>
+                <LanguageSwitcher lang={lang} onSelectLang={handleSelectLang} variant="panel" />
               </dd>
             </div>
           </dl>

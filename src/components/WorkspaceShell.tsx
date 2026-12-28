@@ -73,6 +73,7 @@ import {
 import { NotificationCenterDrawer } from './ui/NotificationCenter';
 import { DailyBriefingBanner } from './ui/DailyBriefingBanner';
 import { AccessibilityQuickButton } from './ui/AccessibilityControl';
+import { LanguageSwitcher } from './ui/LanguageSwitcher';
 import { SocialChannels } from './ui/SocialChannels';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
@@ -164,6 +165,7 @@ const NAV_ICONS: Partial<Record<ScreenId, React.ReactNode>> = {
 export default function WorkspaceShell({
   lang,
   onToggleLang,
+  onSelectLang,
   user,
   token,
   screen,
@@ -189,6 +191,7 @@ export default function WorkspaceShell({
 }: {
   lang: Language;
   onToggleLang: () => void;
+  onSelectLang?: (next: Language) => void;
   user: UserAccount | null;
   token: string | null;
   screen: ScreenId;
@@ -230,6 +233,10 @@ export default function WorkspaceShell({
   onOpenSupport: () => void;
   onOpenLegal: (tab?: LegalTab) => void;
 }) {
+  const handleSelectLang = (next: Language) => {
+    if (onSelectLang) onSelectLang(next);
+    else if (next !== lang) onToggleLang();
+  };
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -604,6 +611,7 @@ export default function WorkspaceShell({
             token={token}
             configStatus={configStatus}
             onToggleLang={onToggleLang}
+            onSelectLang={handleSelectLang}
             onConsentUpdate={onConsentUpdate}
             onDeleteAccount={onDeleteAccount}
             onLogout={onLogout}
@@ -758,16 +766,10 @@ export default function WorkspaceShell({
 
           <div className="flex flex-col gap-2 border-t border-[#F5F2EA]/5 pt-2">
             <SocialChannels lang={lang} variant="compact" />
+            <LanguageSwitcher lang={lang} onSelectLang={handleSelectLang} variant="sidebar" popoverAlign="left" popoverSide="top" />
             <AccessibilityQuickButton lang={lang} variant="sidebar" popoverAlign="left" popoverSide="top" />
             <div className="flex items-center justify-between gap-2">
               <SacredAudioToggle lang={lang} compact />
-              <button
-                type="button"
-                onClick={onToggleLang}
-                className="shrink-0 font-medium text-[#E5C76B] hover:underline cursor-pointer"
-              >
-                {lang === 'vi' ? 'EN' : 'VI'}
-              </button>
             </div>
           </div>
         </div>
@@ -907,6 +909,7 @@ export default function WorkspaceShell({
                   <span>{lang === 'vi' ? 'Tìm nhanh module…' : 'Jump to module…'}</span>
                 </button>
                 <SacredAudioToggle lang={lang} compact />
+                <LanguageSwitcher lang={lang} onSelectLang={handleSelectLang} variant="drawer" popoverAlign="left" />
                 <AccessibilityQuickButton lang={lang} variant="drawer" />
               </div>
               {sidebarGroupsVisible.map((grp) => (
@@ -959,14 +962,6 @@ export default function WorkspaceShell({
                   <span>{lang === 'vi' ? 'Pháp lý & Bảo vệ dữ liệu' : 'Legal & Privacy'}</span>
                 </button>
                 <SocialChannels lang={lang} variant="compact" />
-                <button
-                  type="button"
-                  onClick={onToggleLang}
-                  className="flex min-h-[40px] w-full items-center justify-between rounded-xl px-3 text-left text-xs text-slate-300 hover:bg-[#F5F2EA]/5 cursor-pointer"
-                >
-                  <span>{lang === 'vi' ? 'Ngôn ngữ' : 'Language'}</span>
-                  <span className="font-semibold text-[#E5C76B]">{lang === 'vi' ? 'Tiếng Việt' : 'English'}</span>
-                </button>
                 {user && (
                   <button
                     type="button"

@@ -387,14 +387,14 @@ export function createApiApp() {
       "default-src 'self'",
       "base-uri 'self'",
       "object-src 'none'",
-      "script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com https://www.gstatic.com",
+      "script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com https://www.google.com https://www.gstatic.com https://*.gstatic.com https://*.firebaseapp.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
       "img-src 'self' data: blob: https:",
-      "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://accounts.google.com https://fonts.googleapis.com https://fonts.gstatic.com ws: wss:",
-      "frame-src 'self' https://accounts.google.com https://gen-lang-client-0254016121.firebaseapp.com",
+      "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://content.googleapis.com https://clients6.google.com https://www.google.com https://*.googleapis.com https://*.gstatic.com https://*.firebaseio.com https://*.firebaseapp.com https://accounts.google.com https://fonts.googleapis.com https://fonts.gstatic.com ws: wss:",
+      "frame-src 'self' https://accounts.google.com https://www.google.com https://*.firebaseapp.com",
       "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.run.app",
-      "form-action 'self' https://accounts.google.com https://gen-lang-client-0254016121.firebaseapp.com",
+      "form-action 'self' https://accounts.google.com https://www.google.com https://*.firebaseapp.com",
       "worker-src 'self' blob:",
       "manifest-src 'self'",
       ...(isLocalHttp ? [] : ['upgrade-insecure-requests']),
@@ -599,9 +599,14 @@ export function createApiApp() {
       }
 
       if (!verifyRes.ok) {
+        const errPayload = (await verifyRes.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        const reason = String(errPayload?.error?.message || `HTTP_${verifyRes.status}`);
+        console.warn('Google token lookup rejected:', reason);
         res.status(401).json({
           error: 'INVALID_GOOGLE_TOKEN',
-          message: 'Phiên xác thực Google không hợp lệ hoặc đã hết hạn.',
+          message: `Phiên xác thực Google không hợp lệ hoặc đã hết hạn (${reason.slice(0, 60)}). Vui lòng thử đăng nhập lại.`,
         });
         return;
       }

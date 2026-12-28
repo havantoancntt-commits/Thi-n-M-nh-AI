@@ -9,9 +9,11 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
   browserLocalPersistence,
+  browserSessionPersistence,
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
+  inMemoryPersistence,
   onAuthStateChanged,
   setPersistence,
   signInWithPopup,
@@ -51,8 +53,19 @@ export const FIREBASE_AUTHORIZED_DOMAINS_URL = `https://console.firebase.google.
 
 const app = getApps().length > 0 ? getApp() : initializeApp(resolvedFirebaseConfig);
 const auth = getAuth(app);
-// Explicitly keep Google auth session across page refreshes & PWA relaunches (IndexedDB).
-void setPersistence(auth, browserLocalPersistence).catch(() => {});
+
+// Initialize persistence with safe fallback chain for strict mobile/private browsers (Samsung Internet, Safari ITP).
+let persistencePromise: Promise<void> | null = null;
+function ensurePersistenceReady(): Promise<void> {
+  if (!persistencePromise) {
+    persistencePromise = setPersistence(auth, browserLocalPersistence)
+      .catch(() => setPersistence(auth, browserSessionPersistence))
+      .catch(() => setPersistence(auth, inMemoryPersistence))
+      .catch(() => {});
+  }
+  return persistencePromise;
+}
+void ensurePersistenceReady();
 
 const provider = new GoogleAuthProvider();
 for (const scope of GOOGLE_SIGN_IN_SCOPES) {
@@ -78,7 +91,14 @@ export interface GoogleAuthErrorInfo {
   isUnauthorizedDomain: boolean;
   isPopupBlocked: boolean;
   isInAppBrowser: boolean;
+  shouldOfferRedirectFallback: boolean;
+  isSamsungInternet: boolean;
   authorizedDomainsUrl: string;
+}
+
+export function isSamsungInternetBrowser(ua?: string): boolean {
+  const source = ua ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  return /SamsungBrowser/i.test(source);
 }
 
 export function getCurrentHostname(): string {
@@ -222,13 +242,14 @@ export function initGoogleAuth(
 export async function signInWithGooglePopup(lang: Language = 'vi'): Promise<GoogleSignInResult> {
   isSigningIn = true;
   auth.languageCode = lang;
+  await ensurePersistenceReady();
   try {
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     const accessToken = credential?.accessToken ?? '';
     const idToken = await result.user.getIdToken();
     if (!idToken) {
-      throw new Error('MISSING_ID_TOKEN');
+      throw Object.assign(new Error('MISSING_ID_TOKEN'), { code: 'MISSING_ID_TOKEN' });
     }
     cachedAccessToken = accessToken || null;
     setPendingGoogleRedirect(false);
@@ -254,6 +275,7 @@ export async function startGoogleRedirectSignIn(lang: Language = 'vi'): Promise<
     });
   }
   auth.languageCode = lang;
+  await ensurePersistenceReady();
   setPendingGoogleRedirect(true);
   try {
     await signInWithRedirect(auth, provider);
@@ -271,6 +293,7 @@ export async function consumeGoogleRedirectResult(): Promise<GoogleSignInResult 
   if (!hasPendingGoogleRedirect()) return null;
   setPendingGoogleRedirect(false);
   isSigningIn = true;
+  await ensurePersistenceReady();
   try {
     const result = await getRedirectResult(auth);
     if (!result?.user) return null;
@@ -309,15 +332,31 @@ export function extractGoogleAuthErrorInfo(err: unknown, lang: Language): Google
   const isVi = lang === 'vi';
   const hostname = getCurrentHostname();
   const code =
-    typeof err === 'object' && err && 'code' in err ? String((err as { code?: unknown }).code) : '';
+    typeof err === 'object' && err && 'code' in err
+      ? String((err as { code?: unknown }).code)
+      : err instanceof Error && err.message
+        ? err.message.slice(0, 64)
+        : 'unknown';
   const inApp = Boolean(detectInAppBrowser());
+  const samsung = isSamsungInternetBrowser();
+  const redirectFallbackCodes = new Set([
+    'auth/popup-blocked',
+    'auth/internal-error',
+    'auth/web-storage-unsupported',
+    'auth/operation-not-supported-in-this-environment',
+    'auth/missing-initial-state',
+    'auth/popup-closed-by-user',
+    'auth/cancelled-popup-request',
+  ]);
 
-  const base = {
+  const base: Omit<GoogleAuthErrorInfo, 'message'> = {
     code,
     hostname,
     isUnauthorizedDomain: code === 'auth/unauthorized-domain',
     isPopupBlocked: code === 'auth/popup-blocked',
     isInAppBrowser: inApp || code === 'auth/web-storage-unsupported',
+    shouldOfferRedirectFallback: !inApp && redirectFallbackCodes.has(code),
+    isSamsungInternet: samsung,
     authorizedDomainsUrl: FIREBASE_AUTHORIZED_DOMAINS_URL,
   };
 
@@ -326,29 +365,56 @@ export function extractGoogleAuthErrorInfo(err: unknown, lang: Language): Google
       return {
         ...base,
         message: isVi
-          ? 'Bạn đã đóng cửa sổ đăng nhập Google trước khi hoàn tất. Vui lòng thử lại.'
-          : 'The Google sign-in window was closed before completing. Please try again.',
+          ? 'Cửa sổ đăng nhập Google đã đóng trước khi hoàn tất. Bạn có thể thử lại hoặc dùng đăng nhập toàn màn hình bên dưới.'
+          : 'The Google sign-in window closed before completing. Try again or use full-screen sign-in below.',
       };
     case 'auth/cancelled-popup-request':
       return {
         ...base,
         message: isVi
-          ? 'Yêu cầu đăng nhập trước đã bị hủy. Vui lòng nhấn đăng nhập lại.'
-          : 'The previous sign-in request was cancelled. Please click again.',
+          ? 'Yêu cầu đăng nhập trước đã bị hủy. Vui lòng nhấn thử lại hoặc chọn đăng nhập toàn màn hình.'
+          : 'The previous sign-in request was cancelled. Please retry or use full-screen sign-in.',
       };
     case 'auth/popup-blocked':
       return {
         ...base,
         message: isVi
-          ? 'Trình duyệt đã chặn cửa sổ bật lên (pop-up). Bạn có thể chuyển sang chế độ đăng nhập toàn màn hình bên dưới.'
-          : 'Your browser blocked the sign-in pop-up. Switch to full-screen redirect sign-in below.',
+          ? 'Trình duyệt đã chặn cửa sổ bật lên (pop-up). Chạm nút đăng nhập toàn màn hình bên dưới để vào bằng Gmail.'
+          : 'Your browser blocked the sign-in pop-up. Tap full-screen sign-in below to continue with Google.',
+      };
+    case 'auth/internal-error':
+      return {
+        ...base,
+        message: isVi
+          ? samsung
+            ? 'Trình duyệt Samsung Internet đã chặn phiên pop-up Google. Hãy bấm “Đăng nhập toàn màn hình” bên dưới hoặc mở bằng Chrome.'
+            : 'Kết nối cửa sổ pop-up Google bị trình duyệt chặn tạm thời. Hãy bấm “Đăng nhập toàn màn hình” bên dưới để hoàn tất.'
+          : samsung
+            ? 'Samsung Internet blocked the Google pop-up session. Tap “Full-screen sign-in” below or open in Chrome.'
+            : 'Your browser blocked the Google pop-up handshake. Tap “Full-screen sign-in” below to continue.',
+      };
+    case 'auth/web-storage-unsupported':
+    case 'auth/operation-not-supported-in-this-environment':
+    case 'auth/missing-initial-state':
+      return {
+        ...base,
+        message: isVi
+          ? 'Trình duyệt đang giới hạn bộ nhớ tạm/cookie cho cửa sổ pop-up. Hãy thử “Đăng nhập toàn màn hình” hoặc tắt chế độ ẩn danh.'
+          : 'Browser storage/cookies are restricted for pop-ups. Try full-screen sign-in or exit private browsing.',
       };
     case 'auth/network-request-failed':
       return {
         ...base,
         message: isVi
-          ? 'Không thể kết nối tới Google lúc này. Vui lòng kiểm tra kết nối mạng.'
-          : 'Network error while reaching Google. Please check your connection.',
+          ? 'Không thể kết nối tới máy chủ Google lúc này. Vui lòng kiểm tra kết nối mạng (Wi-Fi / 4G).'
+          : 'Network error while reaching Google. Please check your Wi-Fi or mobile connection.',
+      };
+    case 'auth/too-many-requests':
+      return {
+        ...base,
+        message: isVi
+          ? 'Bạn đã thử đăng nhập quá nhiều lần liên tiếp. Vui lòng đợi khoảng 1 phút rồi thử lại.'
+          : 'Too many sign-in attempts in a row. Please wait about a minute and try again.',
       };
     case 'auth/unauthorized-domain':
       return {
@@ -364,12 +430,35 @@ export function extractGoogleAuthErrorInfo(err: unknown, lang: Language): Google
           ? 'Phương thức đăng nhập Google chưa được kích hoạt trong dự án Firebase.'
           : 'Google sign-in is not enabled for this Firebase project yet.',
       };
-    default:
+    case 'auth/invalid-api-key':
+    case 'auth/auth-domain-config-required':
       return {
         ...base,
         message: isVi
-          ? 'Không thể hoàn tất đăng nhập Google. Vui lòng thử lại hoặc dùng Email & Mật khẩu.'
-          : 'Unable to complete Google sign-in. Please try again or use Email & Password.',
+          ? 'Cấu hình khóa xác thực Google chưa khớp với tên miền hiện tại.'
+          : 'Google authentication configuration does not match the current domain.',
+      };
+    case 'auth/user-disabled':
+      return {
+        ...base,
+        message: isVi
+          ? 'Tài khoản Google này hiện đang bị vô hiệu hóa.'
+          : 'This Google account is currently disabled.',
+      };
+    case 'auth/account-exists-with-different-credential':
+      return {
+        ...base,
+        message: isVi
+          ? 'Email này đã được đăng ký bằng phương thức khác. Vui lòng đăng nhập bằng Email & Mật khẩu.'
+          : 'An account already exists with this email using a different sign-in method.',
+      };
+    default:
+      return {
+        ...base,
+        shouldOfferRedirectFallback: !inApp,
+        message: isVi
+          ? `Không thể hoàn tất đăng nhập Google (${code}). Bạn có thể thử “Đăng nhập toàn màn hình” bên dưới hoặc dùng Email & Mật khẩu.`
+          : `Unable to complete Google sign-in (${code}). Try “Full-screen sign-in” below or use Email & Password.`,
       };
   }
 }

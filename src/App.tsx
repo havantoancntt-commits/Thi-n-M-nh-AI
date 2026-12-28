@@ -17,6 +17,7 @@ import { PWAUpdateToast } from './components/ui/PWAExperience';
 import { InAppBrowserGuide, openInAppBrowserGuide } from './components/ui/InAppBrowserGuide';
 import { detectInAppBrowserInfo } from './lib/pwa/pwaCore';
 import { applyDocumentSeo } from './lib/seo/seoMeta';
+import { LANGUAGE_STORAGE_KEY, detectPreferredLanguage } from './lib/i18n/languages';
 import type { LegalTab } from './components/ui/LegalModal';
 import { LandingScreen } from './components/screens/LandingScreen';
 import type { InstantBirthDraft } from './components/ui/InstantDestinyPreview';
@@ -97,16 +98,25 @@ function ScreenFallback({ lang, message }: { lang: Language; message?: string })
 }
 
 function detectInitialLang(): Language {
+  let saved: string | null = null;
   try {
-    const saved = window.localStorage.getItem('tm_lang');
-    if (saved === 'vi' || saved === 'en') return saved;
+    saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }
-  if (typeof navigator !== 'undefined' && navigator.language) {
-    return navigator.language.toLowerCase().startsWith('vi') ? 'vi' : 'en';
-  }
-  return 'vi';
+  const browserLanguages =
+    typeof navigator !== 'undefined'
+      ? navigator.languages && navigator.languages.length > 0
+        ? navigator.languages
+        : navigator.language
+          ? [navigator.language]
+          : []
+      : [];
+  return detectPreferredLanguage({
+    search: typeof window !== 'undefined' ? window.location.search : '',
+    saved,
+    browserLanguages,
+  });
 }
 
 export default function App() {
@@ -242,19 +252,31 @@ export default function App() {
           const restoreTarget = preferredScreen ?? readSavedScreen() ?? 'dashboard';
           await handleAuthenticated(data.user, data.token, restoreTarget);
         }
-      } catch {
-        // Keep session hint intact on transient offline/network error so reload retries automatically
+      } catch (err) {
+        let message =
+          lang === 'vi'
+            ? 'Chưa thể kết nối mạng để khôi phục phiên Gmail. Bạn có thể thử lại khi kết nối ổn định.'
+            : 'Unable to reach server to restore your Google session. Please retry when online.';
+        try {
+          const mod = await import('./lib/auth/googleAuth');
+          const code =
+            typeof err === 'object' && err && 'code' in err ? String((err as { code?: unknown }).code) : '';
+          if (code && code !== 'auth/network-request-failed') {
+            message = mod.extractGoogleAuthErrorInfo(err, lang).message;
+          }
+        } catch {
+          // keep fallback message
+        }
         setAuthNotice({
           tone: 'error',
           retryRestore: true,
-          message:
-            'Chưa thể kết nối mạng để khôi phục phiên Gmail. Bạn có thể thử lại khi kết nối ổn định.',
+          message,
         });
       } finally {
         setRestoringAuth(false);
       }
     },
-    [handleAuthenticated]
+    [handleAuthenticated, lang]
   );
 
   // Persist language choice and keep <html lang> accurate for global accessibility & SEO
@@ -312,7 +334,7 @@ export default function App() {
     // Privacy-safe visit event for landing
     import('./lib/notifications/pushClient')
       .then(({ trackVisitEvent }) => {
-        trackVisitEvent({ screen: qsScreen || 'landing', lang: 'vi', token: null });
+        trackVisitEvent({ screen: qsScreen || 'landing', lang: detectInitialLang(), token: null });
       })
       .catch(() => {});
 
@@ -719,6 +741,7 @@ export default function App() {
         <LandingScreen
           lang={lang}
           onToggleLang={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
+          onSelectLang={setLang}
           onStartFree={startGuestWorkspace}
           onStartWithBirth={startGuestWithBirth}
           onOpenAuth={openAuthScreen}
@@ -735,6 +758,7 @@ export default function App() {
       <Suspense fallback={<ScreenFallback lang={lang} />}>
         <AuthScreen
           lang={lang}
+          onSelectLang={setLang}
           onBack={() => setScreen('landing')}
           onAuthenticated={handleAuthenticated}
           onStartGuest={startGuestWorkspace}
@@ -750,6 +774,7 @@ export default function App() {
       <WorkspaceShell
         lang={lang}
         onToggleLang={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
+        onSelectLang={setLang}
         user={user}
         token={token}
         screen={screen}

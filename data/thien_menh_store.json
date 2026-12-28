@@ -484,6 +484,56 @@
   ],
   "visitEvents": [
     {
+      "id": "56fb6dd8-4bf1-433a-bfe3-a31a335510b1",
+      "sessionHash": "6303f25e36a9d240",
+      "userId": null,
+      "screen": "landing",
+      "device": "mobile",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-28T08:16:11.504Z"
+    },
+    {
+      "id": "d814a19a-aca7-406f-bbb2-4d0a5d560dd4",
+      "sessionHash": "6303f25e36a9d240",
+      "userId": null,
+      "screen": "landing",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-28T08:15:57.129Z"
+    },
+    {
+      "id": "9b2c9521-2291-485c-a69f-d24e1305b05f",
+      "sessionHash": "02d6e0432beedab3",
+      "userId": null,
+      "screen": "landing",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-28T08:12:57.073Z"
+    },
+    {
+      "id": "8058384b-2087-401e-bc17-40c95b474039",
+      "sessionHash": "02d6e0432beedab3",
+      "userId": null,
+      "screen": "landing",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-28T08:11:12.042Z"
+    },
+    {
+      "id": "50a83a90-d446-4200-82bd-df03011cae12",
+      "sessionHash": "02d6e0432beedab3",
+      "userId": null,
+      "screen": "landing",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-28T08:09:49.506Z"
+    },
+    {
       "id": "1be49aff-7c50-49e6-aa78-50863777f5bf",
       "sessionHash": "aa90dc05acde2fb3",
       "userId": null,
@@ -2052,11 +2102,11 @@
   ],
   "notificationPrefs": {},
   "pushSubscriptions": [],
-  "totalVisitsLifetime": 153,
+  "totalVisitsLifetime": 157,
   "dailyVisitCounts": {
     "2026-12-27": 59,
     "2026-12-26": 90,
-    "2026-12-28": 4
+    "2026-12-28": 6
   },
   "peakOnlineByDate": {
     "2026-12-27": 3,
@@ -2064,20 +2114,18 @@
   },
   "activePresence": [
     {
-      "sessionHash": "69b1aa2eb7495f4c",
+      "sessionHash": "6303f25e36a9d240",
       "screen": "landing",
       "device": "mobile",
-      "lang": "vi",
-      "authenticated": false,
-      "lastSeenMs": 1798421020381
-    },
-    {
-      "sessionHash": "aa90dc05acde2fb3",
-      "screen": "settings",
-      "device": "desktop",
       "lang": "en",
       "authenticated": false,
-      "lastSeenMs": 1798421029217
+      "lastSeenMs": 1798445771504
     }
-  ]
+  ],
+  "archivedVisitsBeforeWindow": 0,
+  "totalScreenViewsLifetime": 158,
+  "lastVisitCountedBySession": {
+    "02d6e0432beedab3": 1798445389506,
+    "6303f25e36a9d240": 1798445757129
+  }
 }

@@ -234,7 +234,7 @@ export function AccessibilityQuickButton({
             ? 'border-[#E5C76B]/60 bg-[#D4AF37]/15 text-[#F8E8B0]'
             : 'border-[#D4AF37]/25 bg-[#060913]/70 text-slate-200 hover:border-[#D4AF37]/50 hover:text-[#F8E8B0]'
         }`
-      : `flex min-h-[40px] items-center justify-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+      : `flex min-h-[38px] items-center justify-center gap-1 rounded-xl border px-2 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 sm:min-h-[40px] sm:px-2.5 ${
           isCustom
             ? 'border-[#E5C76B] bg-[#D4AF37]/18 text-[#F8E8B0]'
             : 'border-[#D4AF37]/30 bg-[#0A1020]/90 text-[#F5F2EA] hover:border-[#E5C76B]/60 hover:text-[#F8E8B0]'

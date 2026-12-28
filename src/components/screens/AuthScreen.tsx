@@ -28,15 +28,18 @@ import { StarfieldCanvas } from '../ui/SmartEffects';
 import { SacredMandala } from '../ui/SacredEffects';
 import { InAppBrowserMockToolbar, openInAppBrowserGuide } from '../ui/InAppBrowserGuide';
 import { detectInAppBrowserInfo, type InAppBrowserInfo } from '../../lib/pwa/pwaCore';
+import { LanguageSwitcher } from '../ui/LanguageSwitcher';
 
 export function AuthScreen({
   lang,
+  onSelectLang,
   onBack,
   onAuthenticated,
   onStartGuest,
   onOpenLegal,
 }: {
   lang: Language;
+  onSelectLang?: (next: Language) => void;
   onBack: () => void;
   onAuthenticated: (user: UserAccount, token: string) => void;
   onStartGuest: () => void;
@@ -95,13 +98,13 @@ export function AuthScreen({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.user || !data?.token) {
         setError(
-          data.message ||
+          data?.message ||
             (isVi
-              ? 'Không thể xác minh tài khoản Google.'
-              : 'Unable to verify Google account.')
+              ? `Không thể xác minh tài khoản Google (HTTP ${res.status}).`
+              : `Unable to verify Google account (HTTP ${res.status}).`)
         );
         setStatusNote('');
         return;
@@ -164,10 +167,10 @@ export function AuthScreen({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.user || !data?.token) {
         setError(
-          data.message ||
+          data?.message ||
             (isVi ? 'Không thể xác thực tài khoản.' : 'Authentication failed.')
         );
         return;
@@ -199,14 +202,19 @@ export function AuthScreen({
       />
 
       <div className="relative z-10 w-full max-w-5xl min-w-0 pb-10 sm:pb-0">
-        <button
-          type="button"
-          onClick={onBack}
-          className="mb-3 inline-flex min-h-[40px] items-center gap-2 rounded-lg px-1 text-xs font-medium text-slate-300 transition hover:text-[#E5C76B] sm:mb-5 cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{isVi ? 'Quay lại trang chủ' : 'Back to home'}</span>
-        </button>
+        <div className="mb-3 flex items-center justify-between gap-3 sm:mb-5">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg px-1 text-xs font-medium text-slate-300 transition hover:text-[#E5C76B] cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{isVi ? 'Quay lại trang chủ' : 'Back to home'}</span>
+          </button>
+          {onSelectLang && (
+            <LanguageSwitcher lang={lang} onSelectLang={onSelectLang} variant="header" popoverAlign="right" />
+          )}
+        </div>
 
         <div className="panel-luxury grid w-full min-w-0 overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#0A1020]/92 shadow-[0_24px_80px_rgba(0,0,0,0.62)] backdrop-blur-md sm:rounded-3xl lg:grid-cols-12">
           {/* Left Editorial Identity Panel (Desktop) */}
@@ -485,34 +493,45 @@ export function AuthScreen({
               </div>
             )}
 
-            {/* Standard Error Card (with Smart Redirect Fallback on popup-blocked) */}
+            {/* Standard Error Card (with Smart Full-Screen Redirect Fallback & Real Error Code) */}
             {error && !googleErrorInfo?.isUnauthorizedDomain && (
               <div
                 role="alert"
-                className="mt-3.5 space-y-2.5 rounded-xl border border-rose-500/40 bg-rose-950/40 p-3.5 text-xs text-rose-200"
+                className="mt-3.5 space-y-2.5 rounded-xl border border-rose-500/40 bg-rose-950/40 p-3.5 text-xs text-rose-100"
               >
-                <p>{error}</p>
-                <div className="flex flex-wrap gap-3">
-                  {googleErrorInfo?.isPopupBlocked && topLevel ? (
+                <p className="leading-relaxed">{error}</p>
+                {googleErrorInfo?.code && googleErrorInfo.code !== 'unknown' && (
+                  <p className="font-mono text-[10.5px] text-rose-300/80">
+                    {isVi ? `Mã chẩn đoán: ${googleErrorInfo.code}` : `Diagnostic code: ${googleErrorInfo.code}`}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                  {googleErrorInfo?.shouldOfferRedirectFallback && topLevel && (
                     <button
                       type="button"
                       onClick={handleGoogleRedirect}
                       disabled={busyGoogle}
-                      className="rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-semibold text-[#060913] hover:bg-[#E5C76B] cursor-pointer"
+                      className="min-h-[38px] rounded-lg bg-[#D4AF37] px-3.5 py-1.5 text-xs font-semibold text-[#060913] transition hover:bg-[#E5C76B] disabled:opacity-50 cursor-pointer"
                     >
-                      {isVi ? 'Đăng nhập toàn màn hình (không cần pop-up)' : 'Sign in via full-screen redirect'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleGoogleSignIn}
-                      disabled={busyGoogle}
-                      className="font-semibold text-[#E5C76B] underline underline-offset-4 hover:text-[#F5F2EA] cursor-pointer"
-                    >
-                      {isVi ? 'Thử đăng nhập Google lại' : 'Try Google sign-in again'}
+                      {isVi ? 'Đăng nhập toàn màn hình (Khuyên dùng trên điện thoại)' : 'Full-screen sign-in (Recommended on mobile)'}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={handleGoogleSignIn}
+                    disabled={busyGoogle}
+                    className="min-h-[38px] px-1 text-xs font-semibold text-[#E5C76B] underline underline-offset-4 hover:text-[#F5F2EA] disabled:opacity-50 cursor-pointer"
+                  >
+                    {isVi ? 'Thử đăng nhập pop-up lại' : 'Retry pop-up'}
+                  </button>
                 </div>
+                {googleErrorInfo?.isSamsungInternet && (
+                  <p className="border-t border-rose-400/20 pt-2 text-[11px] leading-relaxed text-amber-200/90">
+                    {isVi
+                      ? 'Mẹo cho Samsung Internet: chạm nút Đăng nhập toàn màn hình phía trên, hoặc mở trang bằng Google Chrome để đăng nhập Gmail ổn định nhất.'
+                      : 'Tip for Samsung Internet: tap Full-screen sign-in above, or open in Google Chrome for the smoothest Gmail sign-in.'}
+                  </p>
+                )}
               </div>
             )}
 

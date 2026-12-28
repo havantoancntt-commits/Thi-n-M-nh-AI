@@ -27,12 +27,14 @@ import { GoogleGIcon } from '../ui/GoogleBrand';
 import { InstantDestinyPreview, type InstantBirthDraft } from '../ui/InstantDestinyPreview';
 import { LiveStatsBar } from '../ui/LiveStatsBar';
 import { AccessibilityQuickButton } from '../ui/AccessibilityControl';
+import { LanguageSwitcher } from '../ui/LanguageSwitcher';
 import { SocialChannels } from '../ui/SocialChannels';
 import type { Language } from '../../lib/types';
 
 export function LandingScreen({
   lang,
   onToggleLang,
+  onSelectLang,
   onStartFree,
   onStartWithBirth,
   onOpenAuth,
@@ -41,6 +43,7 @@ export function LandingScreen({
 }: {
   lang: Language;
   onToggleLang: () => void;
+  onSelectLang?: (next: Language) => void;
   onStartFree: () => void;
   onStartWithBirth: (draft: InstantBirthDraft) => void;
   onOpenAuth: () => void;
@@ -48,6 +51,10 @@ export function LandingScreen({
   onOpenLegal: (tab?: 'terms' | 'privacy' | 'donation') => void;
 }) {
   const isVi = lang === 'vi';
+  const handleSelectLang = (next: Language) => {
+    if (onSelectLang) onSelectLang(next);
+    else if (next !== lang) onToggleLang();
+  };
 
   return (
     <div className="sacred-sky-canvas relative min-h-screen text-[#F5F2EA]">
@@ -55,12 +62,12 @@ export function LandingScreen({
       <ScrollProgressRail />
       {/* Strict 3-zone Top Bar Contract */}
       <header className="sticky top-0 z-30 border-b border-[#D4AF37]/15 bg-[#060913]/92 backdrop-blur-sm">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-6 sm:px-6 lg:px-8">
           <a
             href="#top"
-            className="flex items-baseline gap-2.5 whitespace-nowrap shrink-0 group"
+            className="flex min-w-0 shrink-0 items-baseline gap-2.5 whitespace-nowrap group"
           >
-            <span className="font-display text-2xl font-semibold tracking-tight text-[#F5F2EA] transition group-hover:text-[#E5C76B]">
+            <span className="font-display text-[17px] font-semibold leading-none tracking-tight text-[#F5F2EA] transition group-hover:text-[#E5C76B] sm:text-2xl">
               Thiên Mệnh AI
             </span>
             <span className="hidden font-mono text-[10px] tracking-[0.18em] text-[#D4AF37]/80 sm:inline">
@@ -89,15 +96,17 @@ export function LandingScreen({
             </a>
           </nav>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <LanguageSwitcher lang={lang} onSelectLang={handleSelectLang} variant="header" popoverAlign="right" />
             <AccessibilityQuickButton lang={lang} variant="header" popoverAlign="right" />
             <button
               type="button"
               onClick={onOpenAuth}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#E5E7EB]/90 bg-white px-3.5 py-2 text-xs font-semibold text-[#1F1F1F] transition duration-200 hover:bg-[#F8FAFC] hover:shadow-[0_0_20px_rgba(212,175,55,0.28)] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#E5E7EB]/90 bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-[#1F1F1F] transition duration-200 hover:bg-[#F8FAFC] hover:shadow-[0_0_20px_rgba(212,175,55,0.28)] active:scale-[0.98] whitespace-nowrap shrink-0 sm:min-h-[40px] sm:gap-2 sm:px-3.5 sm:py-2 sm:text-xs cursor-pointer"
             >
-              <GoogleGIcon className="h-4 w-4" />
-              <span>{isVi ? 'Đăng nhập Gmail' : 'Google Sign In'}</span>
+              <GoogleGIcon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+              <span className="sm:hidden">{isVi ? 'Đăng nhập' : 'Sign in'}</span>
+              <span className="hidden sm:inline">{isVi ? 'Đăng nhập Gmail' : 'Google Sign In'}</span>
             </button>
           </div>
         </div>
