@@ -423,15 +423,39 @@ export function AnimatedNumber({
   );
 }
 
-/** Floating brushed-gold Back-to-Top button positioned safely above mobile bottom tabs. */
+/** Floating brushed-gold Back-to-Top button positioned safely above mobile bottom tabs and hidden while typing. */
 export function BackToTopButton({ lang = 'vi' }: { lang?: Language }) {
   const [show, setShow] = useState(false);
 
   useEffect(() => {
-    const onScroll = () => setShow(window.scrollY > 420);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    const isEditableFocused = () => {
+      const el = document.activeElement;
+      if (!el) return false;
+      const tag = el.tagName.toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select' || (el as HTMLElement).isContentEditable;
+    };
+
+    const update = () => {
+      const isMobile = window.innerWidth < 1024;
+      const scrolledDown = window.scrollY > 420;
+      const distToBottom =
+        document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
+      const nearBottomMobile = isMobile && distToBottom < 140;
+      const typingMobile = isMobile && isEditableFocused();
+      setShow(scrolledDown && !nearBottomMobile && !typingMobile);
+    };
+
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update, { passive: true });
+    document.addEventListener('focusin', update);
+    document.addEventListener('focusout', update);
+    return () => {
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      document.removeEventListener('focusin', update);
+      document.removeEventListener('focusout', update);
+    };
   }, []);
 
   if (!show) return null;
@@ -441,7 +465,8 @@ export function BackToTopButton({ lang = 'vi' }: { lang?: Language }) {
       type="button"
       onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
       aria-label={lang === 'vi' ? 'Cuộn lên đầu trang' : 'Back to top'}
-      className="no-print animate-modal-pop fixed bottom-20 right-4 z-40 flex h-11 w-11 items-center justify-center rounded-full border border-[#D4AF37]/45 bg-[#0A1020]/90 text-[#E5C76B] shadow-[0_10px_28px_rgba(0,0,0,0.6)] backdrop-blur-md transition hover:scale-105 hover:border-[#E5C76B] hover:bg-[#D4AF37]/15 active:scale-95 lg:bottom-6 lg:right-6 cursor-pointer"
+      data-testid="back-to-top-btn"
+      className="no-print animate-modal-pop fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-2.5 z-30 flex h-10 w-10 items-center justify-center rounded-full border border-[#D4AF37]/40 bg-[#0A1020]/85 text-[#E5C76B] opacity-85 shadow-[0_8px_22px_rgba(0,0,0,0.5)] backdrop-blur-md transition hover:scale-105 hover:border-[#E5C76B] hover:opacity-100 active:scale-95 lg:bottom-6 lg:right-6 lg:h-11 lg:w-11 lg:opacity-95 cursor-pointer"
     >
       <ArrowUp className="h-4 w-4" aria-hidden="true" />
     </button>

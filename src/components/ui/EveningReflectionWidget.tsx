@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
+  CalendarPlus,
   Check,
   CheckCircle2,
   Copy,
@@ -32,6 +34,18 @@ import {
   type GuidanceMatch,
 } from '../../lib/calculations/eveningReflection';
 import { downloadWisdomCardPng } from '../../lib/share/wisdomCardImage';
+import {
+  computeRitualScheduleKey,
+  describeQuietHoursSuppression,
+  evaluateDueRitualReminder,
+  formatLocalDateIso,
+  generateRitualHabitICS,
+  loadRitualSchedule,
+  normalizeTimeHHMM,
+  saveRitualSchedule,
+  type DailyRitualSchedule,
+} from '../../lib/notifications/dailyRitualReminder';
+import { downloadIcsFile } from '../../lib/notifications/dailyBriefing';
 import { ReadAloudButton } from './ReadAloudButton';
 
 type RitualTab = 'reflect' | 'patterns' | 'wisdom';
@@ -119,6 +133,15 @@ export function EveningReflectionWidget({
   const [copiedWisdom, setCopiedWisdom] = useState(false);
   const [downloadedCard, setDownloadedCard] = useState(false);
 
+  // Morning (07:30) & Evening (21:00) ritual reminder schedule
+  const scheduleKey = useMemo(() => computeRitualScheduleKey(user?.id ?? null), [user?.id]);
+  const [schedule, setSchedule] = useState<DailyRitualSchedule>(() =>
+    loadRitualSchedule(scheduleKey)
+  );
+  const [reminderOpen, setReminderOpen] = useState(false);
+  const [reminderBanner, setReminderBanner] = useState<'morning' | 'evening' | null>(null);
+  const [reminderFeedback, setReminderFeedback] = useState<string | null>(null);
+
   useEffect(() => {
     setVoiceSupported(Boolean(getSpeechRecognitionCtor()));
     return () => {
@@ -132,9 +155,21 @@ export function EveningReflectionWidget({
 
   useEffect(() => {
     setEntries(loadReflectionEntries(storageKey));
+    setSchedule(loadRitualSchedule(scheduleKey));
     setEditing(false);
     setFormError(null);
-  }, [storageKey]);
+  }, [storageKey, scheduleKey]);
+
+  // Smooth-scroll directly to this section when opened via #evening-reflection reminder link
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.hash === '#evening-reflection') {
+      const el = document.getElementById('evening-reflection');
+      if (el) {
+        window.setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
+      }
+    }
+  }, []);
 
   const now = useMemo(() => new Date(), []);
   const todayIso = useMemo(() => toDateIsoLocal(now), [now]);
@@ -268,13 +303,158 @@ export function EveningReflectionWidget({
     Math.round((insights.totalEntries / REFLECTION_MIN_DAYS_FOR_PATTERNS) * 100)
   );
   const showForm = !todayEntry || editing;
+  const quietWarning = useMemo(
+    () => describeQuietHoursSuppression(schedule, lang),
+    [schedule, lang]
+  );
+
+  // Check every 60s if a morning/evening ritual reminder is due while app is open
+  useEffect(() => {
+    if (!schedule.enabled) {
+      setReminderBanner(null);
+      return;
+    }
+    const checkDue = () => {
+      const currentNow = new Date();
+      const due = evaluateDueRitualReminder({
+        now: currentNow,
+        schedule,
+        eveningCompletedToday: Boolean(todayEntry),
+      });
+      if (!due) return;
+
+      const dateStr = formatLocalDateIso(currentNow);
+      const nextSchedule: DailyRitualSchedule =
+        due === 'morning'
+          ? { ...schedule, lastMorningSentDate: dateStr }
+          : { ...schedule, lastEveningSentDate: dateStr };
+      setSchedule(nextSchedule);
+      saveRitualSchedule(scheduleKey, nextSchedule);
+      setReminderBanner(due);
+
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        window.Notification.permission === 'granted'
+      ) {
+        try {
+          new window.Notification(
+            due === 'morning'
+              ? isVi
+                ? 'Chào buổi sáng — Bản tin Thiên Mệnh'
+                : 'Good morning — Daily Briefing'
+              : isVi
+              ? 'Tới giờ Khép ngày 30 giây'
+              : 'Time for your 30s Evening Reflection',
+            {
+              body:
+                due === 'morning'
+                  ? isVi
+                    ? 'Xem Giờ Vàng và lời khuyên ngắn cho hôm nay.'
+                    : 'Check your Golden Hours and daily focus tip.'
+                  : isVi
+                  ? 'Dành 30 giây lưu tâm trạng & điều biết ơn để giữ Chuỗi Bình An.'
+                  : 'Log mood & gratitude to keep your Graceful Streak alive.',
+              icon: '/pwa-192x192.png',
+            }
+          );
+        } catch {
+          // ignore notification API errors in restricted contexts
+        }
+      }
+    };
+    checkDue();
+    const id = window.setInterval(checkDue, 60_000);
+    return () => window.clearInterval(id);
+  }, [schedule, todayEntry, scheduleKey, isVi]);
+
+  const handleToggleReminder = async () => {
+    const nextEnabled = !schedule.enabled;
+    const next: DailyRitualSchedule = { ...schedule, enabled: nextEnabled };
+    setSchedule(next);
+    saveRitualSchedule(scheduleKey, next);
+    setReminderFeedback(null);
+
+    if (nextEnabled) {
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        window.Notification.permission === 'default'
+      ) {
+        try {
+          await window.Notification.requestPermission();
+        } catch {
+          // permission prompt may be blocked; in-app + .ics still work
+        }
+      }
+      setReminderFeedback(
+        isVi
+          ? `Đã bật nhắc lúc ${next.morningTime} sáng & ${next.eveningTime} tối (tự nghỉ ${String(next.quietStartHour).padStart(2, '0')}:00–${String(next.quietEndHour).padStart(2, '0')}:00).`
+          : `Reminders active for ${next.morningTime} & ${next.eveningTime} (quiet ${String(next.quietStartHour).padStart(2, '0')}:00–${String(next.quietEndHour).padStart(2, '0')}:00).`
+      );
+    } else {
+      setReminderBanner(null);
+      setReminderFeedback(isVi ? 'Đã tạm tắt nhắc lịch Sáng & Tối.' : 'Daily reminders paused.');
+    }
+  };
+
+  const handleUpdateReminderTime = (field: 'morningTime' | 'eveningTime', value: string) => {
+    const fallback = field === 'morningTime' ? '07:30' : '21:00';
+    const next: DailyRitualSchedule = {
+      ...schedule,
+      [field]: normalizeTimeHHMM(value, fallback),
+      lastMorningSentDate: field === 'morningTime' ? null : schedule.lastMorningSentDate,
+      lastEveningSentDate: field === 'eveningTime' ? null : schedule.lastEveningSentDate,
+    };
+    setSchedule(next);
+    saveRitualSchedule(scheduleKey, next);
+    setReminderFeedback(null);
+  };
+
+  const handleDownloadHabitIcs = () => {
+    const ics = generateRitualHabitICS(schedule, lang, new Date());
+    downloadIcsFile('thien-menh-nhac-sang-toi.ics', ics);
+    setReminderFeedback(
+      isVi
+        ? 'Đã tải lịch lặp hàng ngày (.ics) — mở tệp để thêm vào Lịch điện thoại (iOS/Android).'
+        : 'Downloaded recurring daily calendar (.ics) — open to add to your phone calendar.'
+    );
+  };
 
   return (
     <section
+      id="evening-reflection"
       data-testid="evening-reflection-widget"
       aria-label={isVi ? 'Khép ngày 30 giây và Tự học nhịp mệnh' : '30-Second Evening Reflection'}
-      className="panel-luxury relative space-y-5 overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-gradient-to-br from-[#0A1020] via-[#080D1A] to-[#060913] p-5 sm:p-6"
+      className="panel-luxury relative space-y-5 overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-gradient-to-br from-[#0A1020] via-[#080D1A] to-[#060913] p-5 sm:p-6 scroll-mt-20"
     >
+      {/* Active in-app due reminder banner */}
+      {reminderBanner && (
+        <div
+          data-testid="ritual-due-banner"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5C76B]/40 bg-[#D4AF37]/12 px-4 py-2.5 text-xs text-[#F8E8B0]"
+        >
+          <span>
+            {reminderBanner === 'morning'
+              ? isVi
+                ? 'Chào buổi sáng! Hãy xem lại Giờ Vàng hôm nay và chọn 1 việc trọng tâm.'
+                : 'Good morning! Review today’s Golden Windows and pick one key focus.'
+              : isVi
+              ? 'Đã tới giờ Khép ngày 30 giây — ghi lại 1 dòng biết ơn để giữ Chuỗi Bình An.'
+              : 'Time for your 30-second evening reflection to preserve your Graceful Streak.'}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setReminderBanner(null);
+              if (reminderBanner === 'evening') setTab('reflect');
+            }}
+            className="font-semibold text-[#F8E8B0] underline underline-offset-4 hover:text-white cursor-pointer whitespace-nowrap"
+          >
+            {isVi ? 'Đã hiểu' : 'Got it'}
+          </button>
+        </div>
+      )}
       {/* Header Row */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="space-y-1">
@@ -343,6 +523,137 @@ export function EveningReflectionWidget({
             </button>
           ))}
         </div>
+      </div>
+
+      {/* Compact Daily Reminder Controls (Morning 07:30 & Evening 21:00) */}
+      <div className="space-y-3 rounded-xl border border-[#D4AF37]/15 bg-[#060913]/65 px-3.5 py-2.5">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-2 text-xs">
+            <Bell
+              className={`h-3.5 w-3.5 shrink-0 ${
+                schedule.enabled ? 'text-[#E5C76B]' : 'text-slate-400'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="leading-snug text-slate-300">
+              {schedule.enabled
+                ? isVi
+                  ? `Đang nhắc: ${schedule.morningTime} sáng · ${schedule.eveningTime} tối`
+                  : `Daily reminders on: ${schedule.morningTime} · ${schedule.eveningTime}`
+                : isVi
+                ? `Nhắc nhẹ Sáng (${schedule.morningTime}) & Tối (${schedule.eveningTime}) — tự nghỉ giờ yên lặng`
+                : `Gentle reminders: ${schedule.morningTime} & ${schedule.eveningTime} — quiet hours respected`}
+            </span>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="ritual-reminder-toggle"
+              aria-pressed={schedule.enabled}
+              onClick={handleToggleReminder}
+              className={`inline-flex min-h-[38px] items-center justify-center rounded-lg border px-3 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                schedule.enabled
+                  ? 'border-[#E5C76B] bg-[#D4AF37] text-[#060913]'
+                  : 'border-[#D4AF37]/30 bg-[#0A1020] text-[#E5C76B] hover:border-[#E5C76B]/60'
+              }`}
+            >
+              {schedule.enabled
+                ? isVi
+                  ? 'Đang bật'
+                  : 'Enabled'
+                : isVi
+                ? 'Bật nhắc lịch'
+                : 'Enable'}
+            </button>
+            <button
+              type="button"
+              data-testid="ritual-reminder-config-btn"
+              aria-expanded={reminderOpen}
+              onClick={() => setReminderOpen((prev) => !prev)}
+              className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#F5F2EA]/15 bg-[#0A1020] px-3 text-xs font-medium text-slate-200 transition hover:border-[#D4AF37]/40 hover:text-[#F8E8B0] cursor-pointer whitespace-nowrap"
+            >
+              {reminderOpen
+                ? isVi
+                  ? 'Thu gọn'
+                  : 'Hide'
+                : isVi
+                ? 'Chỉnh giờ & Lịch'
+                : 'Time & Calendar'}
+            </button>
+          </div>
+        </div>
+
+        {reminderOpen && (
+          <div
+            data-testid="ritual-reminder-panel"
+            className="space-y-3 border-t border-[#F5F2EA]/10 pt-3"
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end">
+              <label className="space-y-1 text-xs text-slate-300">
+                <span className="block font-medium text-[#E5C76B]">
+                  {isVi ? 'Nhắc buổi sáng' : 'Morning reminder'}
+                </span>
+                <input
+                  type="time"
+                  data-testid="ritual-morning-time"
+                  value={schedule.morningTime}
+                  onChange={(e) => handleUpdateReminderTime('morningTime', e.target.value)}
+                  className="min-h-[42px] w-full rounded-lg border border-[#F5F2EA]/15 bg-[#060913] px-3 font-mono text-sm tabular-nums text-[#F5F2EA] focus:border-[#E5C76B] focus:outline-none [color-scheme:dark]"
+                />
+              </label>
+
+              <label className="space-y-1 text-xs text-slate-300">
+                <span className="block font-medium text-[#E5C76B]">
+                  {isVi ? 'Nhắc khép ngày tối' : 'Evening reminder'}
+                </span>
+                <input
+                  type="time"
+                  data-testid="ritual-evening-time"
+                  value={schedule.eveningTime}
+                  onChange={(e) => handleUpdateReminderTime('eveningTime', e.target.value)}
+                  className="min-h-[42px] w-full rounded-lg border border-[#F5F2EA]/15 bg-[#060913] px-3 font-mono text-sm tabular-nums text-[#F5F2EA] focus:border-[#E5C76B] focus:outline-none [color-scheme:dark]"
+                />
+              </label>
+
+              <button
+                type="button"
+                data-testid="ritual-download-ics-btn"
+                onClick={handleDownloadHabitIcs}
+                className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-3 text-xs font-medium text-[#F8E8B0] transition hover:bg-[#D4AF37]/20 cursor-pointer whitespace-nowrap"
+              >
+                <CalendarPlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{isVi ? 'Tải lịch lặp (.ics)' : 'Add to Calendar (.ics)'}</span>
+              </button>
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-slate-400">
+              {isVi
+                ? `Tự tôn trọng giờ yên lặng (${String(schedule.quietStartHour).padStart(2, '0')}:00–${String(schedule.quietEndHour).padStart(2, '0')}:00), tự bỏ qua nhắc tối nếu hôm nay bạn đã khép ngày. Tải tệp .ics để điện thoại (iOS/Android) báo đúng giờ cả khi tắt trình duyệt.`
+                : `Respects quiet hours (${String(schedule.quietStartHour).padStart(2, '0')}:00–${String(schedule.quietEndHour).padStart(2, '0')}:00) and skips evening alerts once logged today. Export .ics for native OS reminders even when the tab is closed.`}
+            </p>
+
+            {quietWarning && (
+              <p
+                role="status"
+                data-testid="ritual-quiet-warning"
+                className="text-xs leading-relaxed text-amber-300"
+              >
+                {quietWarning}
+              </p>
+            )}
+          </div>
+        )}
+
+        {reminderFeedback && (
+          <p
+            role="status"
+            data-testid="ritual-reminder-feedback"
+            className="text-xs leading-relaxed text-emerald-300"
+          >
+            {reminderFeedback}
+          </p>
+        )}
       </div>
 
       {/* TAB 1: 30-SECOND EVENING REFLECTION */}

@@ -20,7 +20,7 @@
         "updatedAt": "2026-12-25T03:37:41.053Z"
       },
       "status": "active",
-      "lastActiveAt": "2026-12-26T12:11:26.340Z"
+      "lastActiveAt": "2026-12-28T09:57:33.150Z"
     }
   ],
   "sessions": [
@@ -41,6 +41,12 @@
       "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
       "createdAt": "2026-12-26T12:08:13.704Z",
       "expiresAt": "2027-01-02T12:08:13.705Z"
+    },
+    {
+      "tokenHash": "90ea0ab68a0c775f9a79ffd8367d01b6a4acf912f59e04f45114e7a2f9b8505e",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "createdAt": "2026-12-28T09:57:33.150Z",
+      "expiresAt": "2027-01-04T09:57:33.150Z"
     }
   ],
   "revokedTokenIds": [
@@ -356,6 +362,15 @@
   ],
   "auditLogs": [
     {
+      "id": "d7c3d044-d251-462b-b12c-6285f7bea9c8",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "action": "USER_GOOGLE_LOGIN",
+      "entityType": "user",
+      "entityId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "summary": "Đăng nhập trực tiếp bằng Google (Gmail) đã xác thực.",
+      "timestamp": "2026-12-28T09:57:33.150Z"
+    },
+    {
       "id": "8ddbdc2c-0964-40f8-a759-505de9d28280",
       "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
       "action": "USER_GOOGLE_LOGIN",
@@ -483,6 +498,366 @@
     }
   ],
   "visitEvents": [
+    {
+      "id": "7352c41b-0795-4622-893f-3607a3f1af52",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:04:34.183Z"
+    },
+    {
+      "id": "f9177997-f341-45d0-af60-cda869bd35c4",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:04:18.852Z"
+    },
+    {
+      "id": "aeced15a-3731-4a8f-8381-f4b00bf43163",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "forecast",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:04:11.254Z"
+    },
+    {
+      "id": "18d0b690-a86e-4569-868f-6882748b87b3",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:04:02.055Z"
+    },
+    {
+      "id": "b905a2b6-d722-4bcb-89c2-69af47ce8cab",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:03:57.934Z"
+    },
+    {
+      "id": "87a4152c-f913-43c4-8d89-291ad71e2c99",
+      "sessionHash": "99dbfbb8cd9c6c7b",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-28T10:03:39.514Z"
+    },
+    {
+      "id": "2fd7fb9b-38b4-4814-a24f-48b8e77b0b52",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:03:33.397Z"
+    },
+    {
+      "id": "5e948d56-bb56-433a-a7a6-42191f87b105",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:03:31.676Z"
+    },
+    {
+      "id": "1c41d7c4-ef79-474b-bb7e-14800943494b",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:03:29.549Z"
+    },
+    {
+      "id": "2728f336-b977-4b8b-96be-851a36aa0543",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:03:26.055Z"
+    },
+    {
+      "id": "0d958054-67fb-4626-8f06-f72b03d71330",
+      "sessionHash": "99dbfbb8cd9c6c7b",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "127.0.0.1",
+      "timestamp": "2026-12-28T10:03:24.135Z"
+    },
+    {
+      "id": "d4ba8292-487d-411e-ac03-22ade7ce1541",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:02:44.667Z"
+    },
+    {
+      "id": "31b8f624-4a87-4ee8-bf3f-05acee1b3161",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "profile",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:02:43.141Z"
+    },
+    {
+      "id": "8c25f90b-0bd9-4a63-81f6-95544b829d28",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:02:41.660Z"
+    },
+    {
+      "id": "40f97163-2c05-4f9b-9139-c4a42088fda9",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:02:35.274Z"
+    },
+    {
+      "id": "ce9495ff-40e7-4745-adb4-c0ca61bb5f0f",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:02:33.848Z"
+    },
+    {
+      "id": "b5c7c150-28cb-4fc1-a007-95809a94edad",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:02:25.138Z"
+    },
+    {
+      "id": "284dcb19-59bd-4b10-9984-9eb6db465b95",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:02:20.628Z"
+    },
+    {
+      "id": "df7bd0a9-031c-4a64-9f2e-8357b1ac39c8",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "report",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:01:45.820Z"
+    },
+    {
+      "id": "242d7aee-a539-4811-9cfa-ddaaa73b9808",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:01:28.031Z"
+    },
+    {
+      "id": "a1d30de0-bb8e-424a-a436-87fdd42a08ef",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:01:24.414Z"
+    },
+    {
+      "id": "0f1a1b02-b025-45da-b4f5-5983066fdde5",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:01:17.432Z"
+    },
+    {
+      "id": "333d8c80-031e-4303-9516-a9e85bac7a99",
+      "sessionHash": "99dbfbb8cd9c6c7b",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-28T10:01:16.348Z"
+    },
+    {
+      "id": "5000b467-f129-44da-8045-1d554ace1765",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:01:09.947Z"
+    },
+    {
+      "id": "f556e245-547a-4978-a716-761d41c9a26b",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:01:05.370Z"
+    },
+    {
+      "id": "1b4cd75e-684b-4cb9-8f62-fe6713bc6335",
+      "sessionHash": "99dbfbb8cd9c6c7b",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-28T10:00:56.110Z"
+    },
+    {
+      "id": "900bcfb9-f579-4744-8b41-5848c3c98247",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:00:53.167Z"
+    },
+    {
+      "id": "b7e07dfc-9559-4a6f-81bd-2c3a7d854b70",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "birth-chart",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:00:26.989Z"
+    },
+    {
+      "id": "7e47a091-9c25-4975-a7db-00887d35143c",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "birth-input",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T10:00:20.763Z"
+    },
+    {
+      "id": "d08b8731-da3c-4571-bb6f-8191e233682b",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T09:59:46.701Z"
+    },
+    {
+      "id": "1eda9cb4-439c-4407-b26a-7412db84866f",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T09:59:39.893Z"
+    },
+    {
+      "id": "ec0c4cc2-7c1d-4507-9b2e-2baf9c21063b",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T09:59:10.230Z"
+    },
+    {
+      "id": "22db9773-4f76-4149-95be-74c43ccdb284",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "profile",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T09:59:04.568Z"
+    },
+    {
+      "id": "bab10b4b-e4fe-46e1-9495-e652a2c87d62",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "admin",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T09:58:18.517Z"
+    },
+    {
+      "id": "3fed9d57-c6a4-482f-9e4e-71fedd837a25",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T09:57:33.440Z"
+    },
+    {
+      "id": "94bc2abc-f28e-4a4e-b9b6-3b946122a429",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": null,
+      "screen": "landing",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-28T09:57:15.216Z"
+    },
     {
       "id": "2cef0e7b-4bab-4228-8f8a-fa9b526bf528",
       "sessionHash": "69b1aa2eb7495f4c",
@@ -2418,6 +2793,24 @@
     {
       "category": "daily_briefing",
       "priority": "high",
+      "titleVi": "Bản tin sáng: Kết nối & Đồng điệu (67/100)",
+      "titleEn": "Daily Briefing: Connect & Align (67/100)",
+      "bodyVi": "Bính Tý (20/11 Âm lịch) · ♑ Ma Kết · Ngày cá nhân #3. Giờ vàng: 05:00–07:00 & 11:00–13:00. Chủ động nhắn một lời cảm ơn hoặc đề xuất 15 phút trò chuyện với một người quan trọng.",
+      "bodyEn": "Bing Rat · ♑ Capricorn. Golden windows: 05:00–07:00 & 11:00–13:00. Send one thoughtful note or schedule a 15-minute check-in with someone who matters.",
+      "targetScreen": "dashboard",
+      "actionLabelVi": "Xem Bản tin",
+      "actionLabelEn": "Open Briefing",
+      "dedupeKey": "daily-brief:2026-12-28",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "createdAt": "2026-12-28T09:57:33.452Z",
+      "readAt": null,
+      "dismissedAt": null,
+      "senderRole": "system",
+      "id": "17484a4c-7122-4b9a-b813-e0bd18141420"
+    },
+    {
+      "category": "daily_briefing",
+      "priority": "high",
       "titleVi": "Bản tin sáng: Đào sâu & Thực thi (73/100)",
       "titleEn": "Daily Briefing: Deep Focus (73/100)",
       "bodyVi": "Giáp Tuất (18/11 Âm lịch) · ♑ Ma Kết · Ngày cá nhân #1. Giờ vàng: 09:00–11:00 & 15:00–17:00. Tắt thông báo trong 90 phút buổi sáng để hoàn tất trọn vẹn một đầu việc quan trọng nhất.",
@@ -2452,11 +2845,11 @@
   ],
   "notificationPrefs": {},
   "pushSubscriptions": [],
-  "totalVisitsLifetime": 192,
+  "totalVisitsLifetime": 228,
   "dailyVisitCounts": {
     "2026-12-27": 59,
     "2026-12-26": 90,
-    "2026-12-28": 12
+    "2026-12-28": 13
   },
   "peakOnlineByDate": {
     "2026-12-27": 3,
@@ -2465,25 +2858,26 @@
   "activePresence": [
     {
       "sessionHash": "69b1aa2eb7495f4c",
-      "screen": "council",
+      "screen": "ledger",
       "device": "mobile",
       "lang": "vi",
-      "authenticated": false,
-      "lastSeenMs": 1798451422007
+      "authenticated": true,
+      "lastSeenMs": 1798452274183
     },
     {
-      "sessionHash": "330951574588ef51",
+      "sessionHash": "99dbfbb8cd9c6c7b",
       "screen": "dashboard",
       "device": "mobile",
       "lang": "vi",
       "authenticated": false,
-      "lastSeenMs": 1798451420212
+      "lastSeenMs": 1798452269855
     }
   ],
   "archivedVisitsBeforeWindow": 0,
-  "totalScreenViewsLifetime": 193,
+  "totalScreenViewsLifetime": 229,
   "lastVisitCountedBySession": {
     "330951574588ef51": 1798451024286,
-    "69b1aa2eb7495f4c": 1798451272330
+    "69b1aa2eb7495f4c": 1798451272330,
+    "99dbfbb8cd9c6c7b": 1798452056110
   }
 }
