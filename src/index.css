@@ -661,6 +661,60 @@
   animation: gold-aura-pulse 7.5s ease-in-out infinite;
 }
 
+/* True CSS 3D Antique Brass Coin Flip Stage (Daily I Ching One-Cast Ritual) */
+.coin-stage {
+  perspective: 920px;
+}
+.coin-3d {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  transform-style: preserve-3d;
+  transition: transform 620ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (min-width: 640px) {
+  .coin-3d {
+    width: 78px;
+    height: 78px;
+  }
+}
+.coin-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 9999px;
+}
+.coin-face-back {
+  transform: rotateY(180deg);
+}
+.coin-show-yang {
+  transform: rotateY(0deg);
+}
+.coin-show-yin {
+  transform: rotateY(180deg);
+}
+@keyframes coin-toss-yang {
+  0% { transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) scale(1); }
+  28% { transform: translate3d(0, -46px, 24px) rotateX(520deg) rotateY(220deg) scale(1.1); }
+  62% { transform: translate3d(0, -18px, 8px) rotateX(940deg) rotateY(580deg) scale(1.04); }
+  84% { transform: translate3d(0, 4px, 0) rotateX(1080deg) rotateY(720deg) scale(0.98); }
+  100% { transform: translate3d(0, 0, 0) rotateX(1080deg) rotateY(720deg) scale(1); }
+}
+@keyframes coin-toss-yin {
+  0% { transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) scale(1); }
+  28% { transform: translate3d(0, -52px, 26px) rotateX(560deg) rotateY(260deg) scale(1.1); }
+  62% { transform: translate3d(0, -20px, 8px) rotateX(980deg) rotateY(660deg) scale(1.04); }
+  84% { transform: translate3d(0, 4px, 0) rotateX(1080deg) rotateY(900deg) scale(0.98); }
+  100% { transform: translate3d(0, 0, 0) rotateX(1080deg) rotateY(900deg) scale(1); }
+}
+.animate-coin-yang {
+  animation: coin-toss-yang 1050ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.animate-coin-yin {
+  animation: coin-toss-yin 1050ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

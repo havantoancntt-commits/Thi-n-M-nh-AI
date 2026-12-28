@@ -23,6 +23,7 @@ import { UserAvatar } from '../ui/GoogleBrand';
 import { AnimatedNumber } from '../ui/SmartEffects';
 import { MeridianHeaderLine, SacredMandala } from '../ui/SacredEffects';
 import { DailyPulseWidget } from '../ui/DailyPulseWidget';
+import { DailyHexagramWidget } from '../ui/DailyHexagramWidget';
 import { DecisionMirrorWidget } from '../ui/DecisionMirrorWidget';
 import { EveningReflectionWidget } from '../ui/EveningReflectionWidget';
 import type { ShareCardVariant } from '../../lib/share/destinyCard';
@@ -127,6 +128,14 @@ export function DashboardScreen({
         batTu={batTu}
         natal={natal}
         onOpenShareCard={onOpenShareCard}
+        onNavigate={onNavigate}
+      />
+
+      {/* Daily One-Cast I Ching Ritual (3D antique brass coins + daily lock) */}
+      <DailyHexagramWidget
+        lang={lang}
+        user={user}
+        birth={birth}
         onNavigate={onNavigate}
       />
 

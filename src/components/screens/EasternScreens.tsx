@@ -10,11 +10,12 @@ import {
   type LineValue,
 } from '../../lib/calculations/iching';
 import type { BatTrachReport, NumerologyReport } from '../../lib/calculations/numerology';
-import type { Language } from '../../lib/types';
+import type { BirthProfile, Language, UserAccount } from '../../lib/types';
 import { ElementBalanceChart } from '../charts/CosmicCharts';
 import { Panel, SectionHeader } from '../ui/Primitives';
 import { sacredAudio } from '../../lib/audio/sacredAudio';
 import { triggerGoldenBurstFromEvent } from '../ui/LuxuryEffects';
+import { DailyHexagramWidget } from '../ui/DailyHexagramWidget';
 
 // Traditional 4x4 grid positions mapping branchIdx (0=Tý..11=Hợi) on desktop only
 const TUVI_GRID_POS: Record<number, string> = {
@@ -262,7 +263,15 @@ function HexagramBars({ bits, movingIndices = [] }: { bits: string; movingIndice
   );
 }
 
-export function KinhDichScreen({ lang }: { lang: Language }) {
+export function KinhDichScreen({
+  lang,
+  user = null,
+  birth = null,
+}: {
+  lang: Language;
+  user?: UserAccount | null;
+  birth?: BirthProfile | null;
+}) {
   const isVi = lang === 'vi';
   const [question, setQuestion] = useState('');
   const [castKey, setCastKey] = useState(0);
@@ -301,6 +310,8 @@ export function KinhDichScreen({ lang }: { lang: Language }) {
         epistemic="SYMBOLIC"
         lang={lang}
       />
+
+      <DailyHexagramWidget lang={lang} user={user} birth={birth} />
 
       <Panel className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row">

@@ -514,7 +514,7 @@ export default function WorkspaceShell({
           <BirthRequiredCard lang={lang} titleVi="Nhập ngày giờ sinh để lập lá số Bát Tự" titleEn="Enter birth data for Four Pillars chart" onNavigate={navigate} />
         );
       case 'kinh-dich':
-        return <KinhDichScreen lang={lang} />;
+        return <KinhDichScreen lang={lang} user={user} birth={birth} />;
       case 'numerology':
         return numerology && batTrach ? (
           <NumerologyScreen lang={lang} numerology={numerology} batTrach={batTrach} />
