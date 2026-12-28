@@ -73,6 +73,7 @@ import {
 import { NotificationCenterDrawer } from './ui/NotificationCenter';
 import { DailyBriefingBanner } from './ui/DailyBriefingBanner';
 import { AccessibilityQuickButton } from './ui/AccessibilityControl';
+import { SocialChannels } from './ui/SocialChannels';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   buildPersonalizedNotifications,
@@ -756,6 +757,7 @@ export default function WorkspaceShell({
           </div>
 
           <div className="flex flex-col gap-2 border-t border-[#F5F2EA]/5 pt-2">
+            <SocialChannels lang={lang} variant="compact" />
             <AccessibilityQuickButton lang={lang} variant="sidebar" popoverAlign="left" popoverSide="top" />
             <div className="flex items-center justify-between gap-2">
               <SacredAudioToggle lang={lang} compact />
@@ -956,6 +958,7 @@ export default function WorkspaceShell({
                   <Scale className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{lang === 'vi' ? 'Pháp lý & Bảo vệ dữ liệu' : 'Legal & Privacy'}</span>
                 </button>
+                <SocialChannels lang={lang} variant="compact" />
                 <button
                   type="button"
                   onClick={onToggleLang}

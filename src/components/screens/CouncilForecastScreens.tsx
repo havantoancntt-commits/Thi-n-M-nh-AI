@@ -20,6 +20,7 @@ import { CalibrationChartSVG } from '../charts/CosmicCharts';
 import { EpistemicText, Panel, SectionHeader } from '../ui/Primitives';
 import { PWASettingsCard } from '../ui/PWAExperience';
 import { DisplayPreferencesPanel } from '../ui/AccessibilityControl';
+import { SocialChannels } from '../ui/SocialChannels';
 import { SupportPanel } from '../ui/SupportDonate';
 import { runLocalExpertCouncil } from '../../lib/council/localExpertEngine';
 import type { BatTuChart } from '../../lib/calculations/battu';
@@ -1116,6 +1117,8 @@ export function SettingsScreen({
           </div>
         </Panel>
       </div>
+
+      <SocialChannels lang={lang} variant="settings" />
 
       {/* Voluntary Support / Donate Section */}
       <Panel id="support-donate" className="border-[#D4AF37]/25">

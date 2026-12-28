@@ -27,6 +27,7 @@ import { GoogleGIcon } from '../ui/GoogleBrand';
 import { InstantDestinyPreview, type InstantBirthDraft } from '../ui/InstantDestinyPreview';
 import { LiveStatsBar } from '../ui/LiveStatsBar';
 import { AccessibilityQuickButton } from '../ui/AccessibilityControl';
+import { SocialChannels } from '../ui/SocialChannels';
 import type { Language } from '../../lib/types';
 
 export function LandingScreen({
@@ -476,6 +477,32 @@ export function LandingScreen({
           </div>
           </Reveal>
         </section>
+
+        {/* Official Community & Social Channels */}
+        <section
+          aria-labelledby="community-heading"
+          className="cv-auto border-t border-[#D4AF37]/15 bg-[#060913] px-4 py-16 text-center sm:px-6 lg:px-8"
+        >
+          <Reveal className="mx-auto max-w-4xl">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#E5C76B]">
+              {isVi ? 'Kênh Cộng đồng Chính thức' : 'Official Community Channels'}
+            </p>
+            <h2
+              id="community-heading"
+              className="mt-3 font-display text-3xl font-semibold text-[#F5F2EA] sm:text-4xl text-balance"
+            >
+              {isVi
+                ? 'Đồng hành mỗi ngày trên Facebook & TikTok'
+                : 'Stay Connected on Facebook & TikTok'}
+            </h2>
+            <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-slate-300">
+              {isVi
+                ? 'Đón xem bài viết chiêm nghiệm chuyên sâu, video ngắn dễ hiểu và cập nhật mới nhất trực tiếp từ các kênh chính thức.'
+                : 'Explore daily short reflections, thoughtful essays, and official updates directly from our verified channels.'}
+            </p>
+            <SocialChannels lang={lang} variant="showcase" />
+          </Reveal>
+        </section>
       </main>
 
       <footer className="border-t border-[#D4AF37]/15 bg-[#050810] px-4 pt-10 pb-24 text-center sm:py-10">
@@ -516,6 +543,7 @@ export function LandingScreen({
             <span>{isVi ? 'Ủng hộ nghiên cứu' : 'Support Research'}</span>
           </button>
         </div>
+        <SocialChannels lang={lang} variant="footer" />
         <div className="flex justify-center">
           <LiveStatsBar lang={lang} screen="landing" />
         </div>

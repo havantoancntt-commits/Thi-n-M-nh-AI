@@ -484,6 +484,46 @@
   ],
   "visitEvents": [
     {
+      "id": "1be49aff-7c50-49e6-aa78-50863777f5bf",
+      "sessionHash": "aa90dc05acde2fb3",
+      "userId": null,
+      "screen": "settings",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-28T01:23:49.217Z"
+    },
+    {
+      "id": "26eb103d-95ff-4c31-a6d3-2f22ca61a4bc",
+      "sessionHash": "aa90dc05acde2fb3",
+      "userId": null,
+      "screen": "settings",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-28T01:23:42.987Z"
+    },
+    {
+      "id": "0f34a3b5-57c1-42b3-9645-5f2a7eee2d30",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": null,
+      "screen": "landing",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2026-12-28T01:23:40.374Z"
+    },
+    {
+      "id": "d6e82793-abf5-41b4-85c0-d5a6cd1c21a8",
+      "sessionHash": "aa90dc05acde2fb3",
+      "userId": null,
+      "screen": "landing",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-28T01:22:13.522Z"
+    },
+    {
       "id": "9d6c6a15-d7b1-4d66-9e36-47feb3455081",
       "sessionHash": "f9e45d4c55f7e8c0",
       "userId": null,
@@ -2012,30 +2052,32 @@
   ],
   "notificationPrefs": {},
   "pushSubscriptions": [],
-  "totalVisitsLifetime": 149,
+  "totalVisitsLifetime": 153,
   "dailyVisitCounts": {
     "2026-12-27": 59,
-    "2026-12-26": 90
+    "2026-12-26": 90,
+    "2026-12-28": 4
   },
   "peakOnlineByDate": {
-    "2026-12-27": 3
+    "2026-12-27": 3,
+    "2026-12-28": 2
   },
   "activePresence": [
     {
-      "sessionHash": "999641ac1274aac6",
-      "screen": "dashboard",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "screen": "landing",
       "device": "mobile",
       "lang": "vi",
       "authenticated": false,
-      "lastSeenMs": 1798382841137
+      "lastSeenMs": 1798421020381
     },
     {
-      "sessionHash": "f9e45d4c55f7e8c0",
-      "screen": "dashboard",
-      "device": "mobile",
-      "lang": "vi",
+      "sessionHash": "aa90dc05acde2fb3",
+      "screen": "settings",
+      "device": "desktop",
+      "lang": "en",
       "authenticated": false,
-      "lastSeenMs": 1798382843114
+      "lastSeenMs": 1798421029217
     }
   ]
 }
