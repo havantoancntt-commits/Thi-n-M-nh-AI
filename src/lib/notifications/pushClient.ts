@@ -138,15 +138,19 @@ let memSessionId: string | null = null;
 function getAnonSessionId(): string {
   if (memSessionId) return memSessionId;
   try {
-    const saved = window.sessionStorage.getItem('tm_anon_sid');
+    const saved =
+      window.localStorage.getItem('tm_visitor_sid') ||
+      window.sessionStorage.getItem('tm_anon_sid');
     if (saved && saved.length >= 8) {
       memSessionId = saved;
+      window.localStorage.setItem('tm_visitor_sid', saved);
       return saved;
     }
     const generated =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
         : `sid-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem('tm_visitor_sid', generated);
     window.sessionStorage.setItem('tm_anon_sid', generated);
     memSessionId = generated;
     return generated;

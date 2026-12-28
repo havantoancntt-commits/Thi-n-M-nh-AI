@@ -368,13 +368,17 @@ export function AdminConsoleScreen({
                   </h2>
                 </div>
                 <span className="font-mono text-[10.5px] text-slate-400">
-                  {overview.livePresence.storageScope === 'PERSISTENT_STORE'
+                  {overview.livePresence.storageScope === 'GLOBAL_PERSISTENT_KV'
                     ? isVi
-                      ? 'Nguồn: Ổ đĩa máy chủ (bền vững) · Tự làm mới 15s'
-                      : 'Store: Persistent server disk · 15s refresh'
-                    : isVi
-                      ? 'Nguồn: Bộ nhớ tạm Serverless (/tmp) · Theo từng phiên máy chủ'
-                      : 'Store: Ephemeral Serverless (/tmp) · Instance-scoped'}
+                      ? 'Nguồn: Kho KV toàn cầu (cộng dồn vĩnh viễn) · Tự làm mới 15s'
+                      : 'Store: Global Persistent KV (lifetime cumulative) · 15s refresh'
+                    : overview.livePresence.storageScope === 'PERSISTENT_STORE'
+                      ? isVi
+                        ? 'Nguồn: Ổ đĩa máy chủ (bền vững) · Tự làm mới 15s'
+                        : 'Store: Persistent server disk · 15s refresh'
+                      : isVi
+                        ? 'Nguồn: Bộ nhớ tạm Serverless (/tmp) · Theo từng phiên máy chủ'
+                        : 'Store: Ephemeral Serverless (/tmp) · Instance-scoped'}
                 </span>
               </div>
 

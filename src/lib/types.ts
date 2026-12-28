@@ -368,7 +368,7 @@ export interface PublicLiveStats {
   uniqueSessionsToday: number;
   totalVisits: number;
   dateKey: string;
-  storageScope: 'PERSISTENT_STORE' | 'SERVERLESS_EPHEMERAL';
+  storageScope: 'GLOBAL_PERSISTENT_KV' | 'PERSISTENT_STORE' | 'SERVERLESS_EPHEMERAL';
   updatedAt: string;
 }
 
@@ -379,7 +379,7 @@ export interface AdminLivePresence {
   onlineScreens: { screen: string; count: number }[];
   peakOnlineToday: number;
   uniqueSessionsToday: number;
-  storageScope: 'PERSISTENT_STORE' | 'SERVERLESS_EPHEMERAL';
+  storageScope: 'GLOBAL_PERSISTENT_KV' | 'PERSISTENT_STORE' | 'SERVERLESS_EPHEMERAL';
 }
 
 export interface AdminOverviewStats {

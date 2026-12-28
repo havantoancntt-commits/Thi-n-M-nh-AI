@@ -9,6 +9,12 @@ import path from 'path';
 import zlib from 'zlib';
 import { z } from 'zod';
 import {
+  leaveKvPresence,
+  readKvLiveStats,
+  recordKvVisit,
+  touchKvPresence,
+} from './persistentCounter';
+import {
   IS_SERVERLESS,
   createAdminBroadcast,
   createLockedPrediction,
@@ -781,7 +787,7 @@ export function createApiApp() {
   });
 
   // ---------- Privacy-Safe Visit Telemetry & Real-Time Presence ----------
-  app.post('/api/telemetry/visit', rateLimit(120, 60_000), (req, res) => {
+  app.post('/api/telemetry/visit', rateLimit(120, 60_000), async (req, res) => {
     if (isKnownCrawlerUserAgent(req.headers['user-agent'])) {
       res.status(204).end();
       return;
@@ -795,7 +801,7 @@ export function createApiApp() {
     const safeScreen = ALLOWED_SCREENS.has(parsed.data.screen as ScreenId)
       ? parsed.data.screen
       : 'dashboard';
-    const { stats } = recordVisitEvent({
+    const localResult = recordVisitEvent({
       sessionId: parsed.data.sessionId,
       userId: maybeUser?.id ?? null,
       screen: safeScreen,
@@ -803,11 +809,15 @@ export function createApiApp() {
       lang: parsed.data.lang,
       referrerHost: parsed.data.referrerHost ?? null,
     });
+    const kvResult = await recordKvVisit({
+      sessionId: parsed.data.sessionId,
+      seedLifetime: localResult.stats.totalVisits,
+    });
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ stats });
+    res.json({ stats: kvResult?.stats ?? localResult.stats });
   });
 
-  app.post('/api/telemetry/heartbeat', rateLimit(120, 60_000), (req, res) => {
+  app.post('/api/telemetry/heartbeat', rateLimit(120, 60_000), async (req, res) => {
     if (isKnownCrawlerUserAgent(req.headers['user-agent'])) {
       res.status(204).end();
       return;
@@ -821,18 +831,19 @@ export function createApiApp() {
     const safeScreen = ALLOWED_SCREENS.has(parsed.data.screen as ScreenId)
       ? parsed.data.screen
       : 'landing';
-    const stats = touchPresence({
+    const localStats = touchPresence({
       sessionId: parsed.data.sessionId,
       screen: safeScreen,
       device: parsed.data.device,
       lang: parsed.data.lang,
       userId: maybeUser?.id ?? null,
     });
+    const kvStats = await touchKvPresence({ sessionId: parsed.data.sessionId });
     res.setHeader('Cache-Control', 'no-store');
-    res.json(stats);
+    res.json(kvStats ?? localStats);
   });
 
-  app.post('/api/telemetry/leave', rateLimit(120, 60_000), (req, res) => {
+  app.post('/api/telemetry/leave', rateLimit(120, 60_000), async (req, res) => {
     let rawBody: unknown = req.body;
     if (typeof rawBody === 'string') {
       try {
@@ -848,12 +859,14 @@ export function createApiApp() {
       return;
     }
     leavePresence(parsed.data.sessionId);
+    await leaveKvPresence({ sessionId: parsed.data.sessionId });
     res.status(204).end();
   });
 
-  app.get('/api/stats/live', rateLimit(180, 60_000), (_req, res) => {
-    res.setHeader('Cache-Control', 'public, max-age=3, stale-while-revalidate=5');
-    res.json(getPublicLiveStats());
+  app.get('/api/stats/live', rateLimit(180, 60_000), async (_req, res) => {
+    const kvStats = await readKvLiveStats();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(kvStats ?? getPublicLiveStats());
   });
 
   // ---------- Smart Notifications & Web Push ----------

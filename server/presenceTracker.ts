@@ -1,14 +1,16 @@
 /**
- * Privacy-safe real-time presence & traffic aggregation helper.
- * Tracks only hashed anonymous session IDs (SHA-256 prefix) — zero raw IPs or cookies.
- * Works identically on Node Express and Vercel Serverless with zero fabricated numbers.
+ * Privacy-safe real-time presence & permanent visit aggregation helper.
+ * - Tracks only hashed anonymous session IDs (SHA-256 prefix) — zero raw IPs or cookies.
+ * - Separates real Visits (1 per unique session per 30-min inactivity window) from Screen Views.
+ * - Enforces strict monotonic accumulation so lifetime totals never decrease or lose history.
  */
 
 import crypto from 'crypto';
 import type { Language } from '../src/lib/types';
 
 export const ONLINE_TTL_MS = 90_000; // 90 seconds active window (heartbeat every 25s)
-export const VISIT_DEDUPE_WINDOW_MS = 3_000; // prevents React StrictMode double-count on mount
+export const VISIT_SESSION_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes (GA4-style real visit)
+export const VISIT_DEDUPE_WINDOW_MS = 3_000; // 3s guard for screen views / React StrictMode
 
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
 
@@ -16,6 +18,10 @@ const CRAWLER_UA_PATTERN =
   /googlebot|bingbot|gptbot|claudebot|oai-searchbot|yandexbot|duckduckbot|baiduspider|ahrefsbot|semrushbot|applebot|bytespider|petalbot|facebookexternalhit|twitterbot|discordbot|slackbot|slurp|mj12bot|dotbot|perplexitybot|ccbot/i;
 
 export type DeviceKind = 'mobile' | 'desktop' | 'tablet';
+export type StorageScope =
+  | 'GLOBAL_PERSISTENT_KV'
+  | 'PERSISTENT_STORE'
+  | 'SERVERLESS_EPHEMERAL';
 
 export interface ActivePresenceEntry {
   sessionHash: string;
@@ -37,7 +43,7 @@ export interface LiveTrafficSnapshot {
   uniqueSessions7d: number;
   totalVisits: number;
   dateKey: string;
-  storageScope: 'PERSISTENT_STORE' | 'SERVERLESS_EPHEMERAL';
+  storageScope: StorageScope;
   updatedAt: string;
 }
 
@@ -48,7 +54,7 @@ export interface PublicLiveStats {
   uniqueSessionsToday: number;
   totalVisits: number;
   dateKey: string;
-  storageScope: 'PERSISTENT_STORE' | 'SERVERLESS_EPHEMERAL';
+  storageScope: StorageScope;
   updatedAt: string;
 }
 
@@ -68,16 +74,68 @@ export function getVietnamDateKey(nowMs: number = Date.now()): string {
 }
 
 /**
- * Identifies automated search/social/AI crawlers so they do not inflate human online counts.
+ * Identifies automated search/social/AI crawlers so they do not inflate human online or visit counts.
  */
 export function isKnownCrawlerUserAgent(userAgent: string | undefined): boolean {
   if (!userAgent) return false;
   return CRAWLER_UA_PATTERN.test(userAgent);
 }
 
+/**
+ * Computes the strictly monotonic lifetime visit total across archived history and daily buckets.
+ * Guarantees pruned old days never reduce the cumulative lifetime counter.
+ */
+export function reconcileMonotonicTotal(params: {
+  storedLifetime: number;
+  archivedBeforeWindow?: number;
+  dailyVisitCounts?: Record<string, number>;
+  minFloor?: number;
+}): number {
+  const safeLifetime = Math.max(0, Math.floor(Number.isFinite(params.storedLifetime) ? params.storedLifetime : 0));
+  const safeArchived = Math.max(
+    0,
+    Math.floor(Number.isFinite(params.archivedBeforeWindow ?? 0) ? params.archivedBeforeWindow ?? 0 : 0)
+  );
+  let dailySum = 0;
+  if (params.dailyVisitCounts && typeof params.dailyVisitCounts === 'object') {
+    for (const val of Object.values(params.dailyVisitCounts)) {
+      if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+        dailySum += Math.floor(val);
+      }
+    }
+  }
+  const safeFloor = Math.max(0, Math.floor(Number.isFinite(params.minFloor ?? 0) ? params.minFloor ?? 0 : 0));
+  return Math.max(safeLifetime, safeArchived + dailySum, safeFloor);
+}
+
+/**
+ * Rolls days older than `maxDays` into `archivedBeforeWindow` so zero visits are ever lost.
+ */
+export function pruneDailyCountsWithArchive(params: {
+  dailyVisitCounts: Record<string, number>;
+  archivedBeforeWindow: number;
+  maxDays?: number;
+}): { dailyVisitCounts: Record<string, number>; archivedBeforeWindow: number } {
+  const maxDays = params.maxDays ?? 400;
+  const nextCounts = { ...params.dailyVisitCounts };
+  let archived = Math.max(0, Math.floor(params.archivedBeforeWindow));
+  const keys = Object.keys(nextCounts).sort();
+  if (keys.length > maxDays) {
+    for (const oldKey of keys.slice(0, keys.length - maxDays)) {
+      const val = nextCounts[oldKey];
+      if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+        archived += Math.floor(val);
+      }
+      delete nextCounts[oldKey];
+    }
+  }
+  return { dailyVisitCounts: nextCounts, archivedBeforeWindow: archived };
+}
+
 export class PresenceTracker {
   private sessions = new Map<string, ActivePresenceEntry>();
-  private recentVisits = new Map<string, number>();
+  private recentVisits = new Map<string, number>(); // sessionHash -> lastCountedMs (30m window)
+  private recentScreenViews = new Map<string, number>(); // sessionHash:screen -> lastViewMs (3s window)
 
   prune(nowMs: number = Date.now()): number {
     let removed = 0;
@@ -88,14 +146,23 @@ export class PresenceTracker {
       }
     }
     for (const [key, ts] of this.recentVisits.entries()) {
-      if (nowMs - ts > VISIT_DEDUPE_WINDOW_MS * 2) {
+      if (nowMs - ts > VISIT_SESSION_TIMEOUT_MS) {
         this.recentVisits.delete(key);
+      }
+    }
+    for (const [key, ts] of this.recentScreenViews.entries()) {
+      if (nowMs - ts > VISIT_DEDUPE_WINDOW_MS * 2) {
+        this.recentScreenViews.delete(key);
       }
     }
     // Cap memory usage defensively
     if (this.sessions.size > 10_000) {
       const sorted = Array.from(this.sessions.values()).sort((a, b) => b.lastSeenMs - a.lastSeenMs);
       this.sessions = new Map(sorted.slice(0, 10_000).map((e) => [e.sessionHash, e]));
+    }
+    if (this.recentVisits.size > 10_000) {
+      const sorted = Array.from(this.recentVisits.entries()).sort((a, b) => b[1] - a[1]);
+      this.recentVisits = new Map(sorted.slice(0, 10_000));
     }
     return removed;
   }
@@ -128,9 +195,28 @@ export class PresenceTracker {
   }
 
   /**
-   * Returns true if this visit event should increment the visit total (dedupes rapid duplicate mounts).
+   * Returns true if this constitutes a NEW real visit session (no counted visit for this
+   * anonymous browser ID in the last 30 minutes). Switching tabs or refreshing does NOT double-count.
    */
   shouldCountVisit(params: {
+    sessionHash: string;
+    screen?: string;
+    nowMs?: number;
+  }): boolean {
+    const nowMs = params.nowMs ?? Date.now();
+    this.prune(nowMs);
+    const prev = this.recentVisits.get(params.sessionHash);
+    if (typeof prev === 'number' && nowMs - prev < VISIT_SESSION_TIMEOUT_MS) {
+      return false;
+    }
+    this.recentVisits.set(params.sessionHash, nowMs);
+    return true;
+  }
+
+  /**
+   * Returns true if this screen view should be logged in analytics events (3s StrictMode dedupe).
+   */
+  shouldCountScreenView(params: {
     sessionHash: string;
     screen: string;
     nowMs?: number;
@@ -138,12 +224,31 @@ export class PresenceTracker {
     const nowMs = params.nowMs ?? Date.now();
     this.prune(nowMs);
     const key = `${params.sessionHash}:${params.screen.slice(0, 40)}`;
-    const prev = this.recentVisits.get(key);
+    const prev = this.recentScreenViews.get(key);
     if (typeof prev === 'number' && nowMs - prev < VISIT_DEDUPE_WINDOW_MS) {
       return false;
     }
-    this.recentVisits.set(key, nowMs);
+    this.recentScreenViews.set(key, nowMs);
     return true;
+  }
+
+  exportVisitDedupe(nowMs: number = Date.now()): Record<string, number> {
+    this.prune(nowMs);
+    const out: Record<string, number> = {};
+    for (const [hash, ts] of this.recentVisits.entries()) {
+      out[hash] = ts;
+    }
+    return out;
+  }
+
+  hydrateVisitDedupe(map: Record<string, number> | undefined, nowMs: number = Date.now()): void {
+    if (!map || typeof map !== 'object') return;
+    for (const [hash, ts] of Object.entries(map)) {
+      if (typeof hash === 'string' && typeof ts === 'number' && nowMs - ts < VISIT_SESSION_TIMEOUT_MS) {
+        const existing = this.recentVisits.get(hash);
+        this.recentVisits.set(hash, typeof existing === 'number' ? Math.max(existing, ts) : ts);
+      }
+    }
   }
 
   exportEntries(nowMs: number = Date.now()): ActivePresenceEntry[] {
