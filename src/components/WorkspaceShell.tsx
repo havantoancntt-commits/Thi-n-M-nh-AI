@@ -57,11 +57,13 @@ import {
   BackToTopButton,
   CommandPalette,
   ScrollProgressRail,
+  StarfieldCanvas,
 } from './ui/SmartEffects';
 import {
   AmbientCursorHalo,
   SacredAudioToggle,
 } from './ui/SacredEffects';
+import { AstrolabeLoader } from './ui/LuxuryEffects';
 import {
   BirthChartGraphScreen,
   BirthInputScreen,
@@ -125,8 +127,8 @@ const ALLOWED_SW_SCREENS = new Set<ScreenId>([
 
 function ModuleFallback() {
   return (
-    <div className="flex min-h-[260px] items-center justify-center" role="status" aria-label="Đang tải chuyên mục">
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4AF37]/20 border-t-[#E5C76B]" />
+    <div className="flex min-h-[260px] flex-col items-center justify-center gap-3" role="status" aria-label="Đang tải chuyên mục">
+      <AstrolabeLoader size="md" />
     </div>
   );
 }
@@ -645,10 +647,14 @@ export default function WorkspaceShell({
 
   return (
     <div className="sacred-sky-canvas relative flex min-h-screen text-[#F5F2EA]">
+      <StarfieldCanvas
+        className="no-print fixed inset-0 z-0 h-full w-full opacity-35"
+        density={24}
+      />
       <AmbientCursorHalo />
       <ScrollProgressRail />
       {/* Desktop Sidebar */}
-      <aside className="no-print hidden w-64 shrink-0 border-r border-[#D4AF37]/15 bg-[#0A1020] lg:flex lg:flex-col">
+      <aside className="no-print relative z-10 hidden w-64 shrink-0 border-r border-[#D4AF37]/15 bg-[#0A1020]/95 backdrop-blur-sm lg:flex lg:flex-col">
         <div className="flex h-16 items-center justify-between gap-2 border-b border-[#D4AF37]/15 px-4">
           <button
             type="button"
@@ -785,7 +791,7 @@ export default function WorkspaceShell({
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col">
         {/* Compact Mobile Top Header */}
         <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#D4AF37]/15 bg-[#060913]/95 px-4 backdrop-blur-sm lg:hidden">
           <button
@@ -891,8 +897,8 @@ export default function WorkspaceShell({
       {/* Mobile Slide-Over All-Modules Drawer */}
       {mobileDrawerOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setMobileDrawerOpen(false)} />
-          <div className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-[#D4AF37]/25 bg-[#0A1020]">
+          <div className="animate-backdrop-in fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setMobileDrawerOpen(false)} />
+          <div className="animate-drawer-in relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-[#D4AF37]/25 bg-[#0A1020]/98 backdrop-blur-md">
             <div className="flex h-14 items-center justify-between border-b border-[#D4AF37]/15 px-4">
               <span className="font-display text-2xl font-semibold tracking-[0.015em] text-[#F5F2EA]">Thiên Mệnh AI</span>
               <button

@@ -157,6 +157,7 @@ export function DecisionMirrorWidget({
       setFocus(null);
       setNote('');
       setEditingReview(false);
+      void import('./LuxuryEffects').then((m) => m.triggerGoldenBurst({ tint: 'gold', count: 22 }));
     } catch {
       setLockError(
         isVi
@@ -195,6 +196,7 @@ export function DecisionMirrorWidget({
     saveMirrorEntries(storageKey, updated);
     setReviewError(null);
     setEditingReview(false);
+    void import('./LuxuryEffects').then((m) => m.triggerGoldenBurst({ tint: 'emerald', count: 22 }));
   };
 
   const handleCopyHash = async (hash: string) => {

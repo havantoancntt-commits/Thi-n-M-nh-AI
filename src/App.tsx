@@ -21,6 +21,11 @@ import { LANGUAGE_STORAGE_KEY, detectPreferredLanguage } from './lib/i18n/langua
 import type { LegalTab } from './components/ui/LegalModal';
 import { LandingScreen } from './components/screens/LandingScreen';
 import type { InstantBirthDraft } from './components/ui/InstantDestinyPreview';
+import {
+  AstrolabeLoader,
+  GlobalCardSpotlight,
+  GoldenBurstCanvas,
+} from './components/ui/LuxuryEffects';
 
 // Lazy-load heavy routes/modals so the initial landing bundle stays tiny & instant on mobile
 const AuthScreen = lazy(() =>
@@ -85,11 +90,14 @@ function readRedirectPendingSafe(): boolean {
 function ScreenFallback({ lang, message }: { lang: Language; message?: string }) {
   return (
     <div
-      className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#060913] text-[#F5F2EA]"
+      className="sacred-sky-canvas flex min-h-screen flex-col items-center justify-center gap-4 text-[#F5F2EA]"
       role="status"
       aria-label={message || (lang === 'vi' ? 'Đang mở giao diện' : 'Loading view')}
     >
-      <div className="h-10 w-10 animate-spin rounded-full border-2 border-[#D4AF37]/20 border-t-[#E5C76B]" />
+      <AstrolabeLoader size="lg" />
+      <p className="font-display text-xl font-medium tracking-wide text-[#F8E8B0]">
+        Thiên Mệnh AI
+      </p>
       <p className="text-xs tracking-wide text-slate-400">
         {message || (lang === 'vi' ? 'Đang mở không gian Thiên Mệnh AI…' : 'Opening Thiên Mệnh AI…')}
       </p>
@@ -758,6 +766,9 @@ export default function App() {
       <OfflineBanner lang={lang} />
       <PWAUpdateToast lang={lang} />
       <InAppBrowserGuide lang={lang} />
+      <div className="cosmic-grain no-print" aria-hidden="true" />
+      <GlobalCardSpotlight />
+      <GoldenBurstCanvas />
     </>
   );
 

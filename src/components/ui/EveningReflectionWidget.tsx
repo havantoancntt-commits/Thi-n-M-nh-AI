@@ -270,6 +270,7 @@ export function EveningReflectionWidget({
     setEditing(false);
     setFormError(null);
     setSavedToast(true);
+    void import('./LuxuryEffects').then((m) => m.triggerGoldenBurst({ tint: 'gold', count: 20 }));
     window.setTimeout(() => setSavedToast(false), 2600);
   };
 

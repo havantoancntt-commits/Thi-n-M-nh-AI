@@ -29,6 +29,7 @@ import { LiveStatsBar } from '../ui/LiveStatsBar';
 import { AccessibilityQuickButton } from '../ui/AccessibilityControl';
 import { LanguageSwitcher } from '../ui/LanguageSwitcher';
 import { SocialChannels } from '../ui/SocialChannels';
+import { useHeroParallax } from '../ui/LuxuryEffects';
 import type { Language } from '../../lib/types';
 
 export function LandingScreen({
@@ -51,6 +52,10 @@ export function LandingScreen({
   onOpenLegal: (tab?: 'terms' | 'privacy' | 'donation') => void;
 }) {
   const isVi = lang === 'vi';
+  const heroBgRef = React.useRef<HTMLDivElement | null>(null);
+  const mandalaRef = React.useRef<HTMLDivElement | null>(null);
+  useHeroParallax(heroBgRef, 0.16, 96);
+  useHeroParallax(mandalaRef, -0.1, 60);
   const handleSelectLang = (next: Language) => {
     if (onSelectLang) onSelectLang(next);
     else if (next !== lang) onToggleLang();
@@ -116,13 +121,15 @@ export function LandingScreen({
         {/* Hero with Generated Brass Armillary Sphere & Atmospheric Motion */}
         <section className="relative overflow-hidden border-b border-[#D4AF37]/15">
           <div className="absolute inset-0">
-            <CosmicImage
-              src="/src/assets/images/cosmic_astrolabe_hero_1798168386535.jpg"
-              alt="Quả cầu thiên văn bằng đồng vàng cổ điển trên nền vũ trụ xanh đêm"
-              className="h-full w-full"
-              imgClassName="object-right opacity-85"
-              priority
-            />
+            <div ref={heroBgRef} className="h-full w-full will-change-transform">
+              <CosmicImage
+                src="/src/assets/images/cosmic_astrolabe_hero_1798168386535.jpg"
+                alt="Quả cầu thiên văn bằng đồng vàng cổ điển trên nền vũ trụ xanh đêm"
+                className="h-full w-full"
+                imgClassName="object-right opacity-85 scale-[1.06]"
+                priority
+              />
+            </div>
             <div className="absolute inset-0 bg-gradient-to-r from-[#060913] via-[#060913]/88 to-[#060913]/25" />
             <div className="absolute inset-0 bg-gradient-to-t from-[#060913] via-transparent to-[#060913]/40" />
             {/* Ambient cosmic aura glow (zero-blur radial gradient for 60fps Android) */}
@@ -130,12 +137,11 @@ export function LandingScreen({
               aria-hidden="true"
               className="animate-aura-drift pointer-events-none absolute -top-24 left-0 h-[440px] w-[620px] bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.13),transparent_68%)]"
             />
-            <StarfieldCanvas className="absolute inset-0 h-full w-full opacity-75" density={34} />
+            <StarfieldCanvas className="absolute inset-0 h-full w-full opacity-80" density={38} />
             {/* Counter-rotating antique-gold sacred astrolabe mandala */}
-            <SacredMandala
-              className="absolute -right-24 top-1/2 hidden h-[640px] w-[640px] -translate-y-1/2 lg:block"
-              subtle
-            />
+            <div ref={mandalaRef} className="pointer-events-none absolute -right-24 top-1/2 hidden h-[640px] w-[640px] -translate-y-1/2 will-change-transform lg:block">
+              <SacredMandala className="h-full w-full" subtle />
+            </div>
           </div>
 
           <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-24 lg:px-8 lg:py-32">

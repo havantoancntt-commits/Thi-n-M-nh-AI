@@ -14,6 +14,7 @@ import type { Language } from '../../lib/types';
 import { ElementBalanceChart } from '../charts/CosmicCharts';
 import { Panel, SectionHeader } from '../ui/Primitives';
 import { sacredAudio } from '../../lib/audio/sacredAudio';
+import { triggerGoldenBurstFromEvent } from '../ui/LuxuryEffects';
 
 // Traditional 4x4 grid positions mapping branchIdx (0=Tý..11=Hợi) on desktop only
 const TUVI_GRID_POS: Record<number, string> = {
@@ -270,10 +271,11 @@ export function KinhDichScreen({ lang }: { lang: Language }) {
   );
   const [browseQuery, setBrowseQuery] = useState('');
 
-  const handleCast = () => {
+  const handleCast = (e?: React.MouseEvent<HTMLButtonElement>) => {
     setResult(castIChingRandom(question || 'Chiêm nghiệm tình huống hiện tại'));
     setCastKey((k) => k + 1);
     sacredAudio.playRitualChime();
+    triggerGoldenBurstFromEvent(e, 'gold', 24);
   };
 
   const filteredHex = HEXAGRAMS_64.filter((h) => {
@@ -316,7 +318,7 @@ export function KinhDichScreen({ lang }: { lang: Language }) {
           <button
             type="button"
             onClick={handleCast}
-            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[#D4AF37] px-6 text-sm font-semibold text-[#060913] transition hover:bg-[#E5C76B] whitespace-nowrap cursor-pointer"
+            className="btn-sheen btn-tactile inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] px-6 text-sm font-semibold text-[#060913] shadow-[0_8px_24px_-8px_rgba(212,175,55,0.5)] whitespace-nowrap cursor-pointer"
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
             <span>{isVi ? 'Gieo quẻ mới' : 'Cast Hexagram'}</span>

@@ -34,6 +34,7 @@ import {
 import type { ShareCardVariant } from '../../lib/share/destinyCard';
 import { ReadAloudButton } from './ReadAloudButton';
 import { buildDailyPulseSpeechText } from '../../lib/accessibility/displayPrefs';
+import { MeridianGauge, triggerGoldenBurstFromEvent } from './LuxuryEffects';
 
 const CHECKIN_STORAGE_KEY = 'tm_daily_checkins_v1';
 
@@ -109,17 +110,18 @@ export function DailyPulseWidget({
     timeline.find((b) => b.isCurrent) ??
     timeline[4];
 
-  const handleCheckIn = (energy: 1 | 2 | 3 | 4 | 5) => {
+  const handleCheckIn = (energy: 1 | 2 | 3 | 4 | 5, e?: React.MouseEvent<HTMLButtonElement>) => {
     const nextEntry: DailyCheckInEntry = {
       dateIso: pulse.dateIso,
       energy,
       intent: pulse.mode as DailyEnergyMode,
       completedAt: new Date().toISOString(),
     };
-    const filtered = entries.filter((e) => e.dateIso !== pulse.dateIso);
+    const filtered = entries.filter((item) => item.dateIso !== pulse.dateIso);
     const updated = [...filtered, nextEntry];
     setEntries(updated);
     saveCheckIns(updated);
+    triggerGoldenBurstFromEvent(e, energy >= 4 ? 'gold' : 'emerald', energy === 5 ? 26 : 18);
   };
 
   const handleExportIcs = () => {
@@ -149,7 +151,7 @@ export function DailyPulseWidget({
   return (
     <section
       aria-label={isVi ? 'Trung tâm Điều hành Nhịp Ngày' : 'Daily Executive Command Center'}
-      className="panel-luxury relative space-y-6 overflow-hidden rounded-2xl border border-[#D4AF37]/30 bg-gradient-to-br from-[#0E162B] via-[#090F1E] to-[#060913] p-5 sm:p-6"
+      className="panel-luxury panel-featured-glow relative space-y-6 overflow-hidden rounded-2xl border border-[#D4AF37]/30 bg-gradient-to-br from-[#0E162B] via-[#090F1E] to-[#060913] p-5 sm:p-6"
     >
       {/* Top Row: Synthesis + Streak Card */}
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
@@ -179,23 +181,32 @@ export function DailyPulseWidget({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-              <h2 className="font-display text-3xl font-semibold leading-tight text-[#F5F2EA] sm:text-4xl">
-                {isVi ? modeMeta.vi : modeMeta.en}
-              </h2>
-              <span className={`font-mono text-2xl font-semibold tabular-nums ${modeMeta.textClass}`}>
-                {pulse.compositeScore}/100
-              </span>
-              <span className="text-xs text-slate-300">
-                {pulse.personalDay !== null
-                  ? isVi
-                    ? `Ngày cá nhân #${pulse.personalDay}`
-                    : `Personal Day #${pulse.personalDay}`
-                  : isVi
-                  ? `Ngày phổ quát #${pulse.universalDay}`
-                  : `Universal Day #${pulse.universalDay}`}
-              </span>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <MeridianGauge
+                score={pulse.compositeScore}
+                accentHex={modeMeta.accentColor}
+                label={isVi ? 'Chỉ số Nhịp Ngày' : 'Daily Rhythm Score'}
+                size={84}
+              />
+              <div className="space-y-1">
+                <h2 className="font-display text-3xl font-semibold leading-tight text-[#F5F2EA] sm:text-4xl">
+                  {isVi ? modeMeta.vi : modeMeta.en}
+                </h2>
+                <p className="text-xs text-slate-300">
+                  {pulse.personalDay !== null
+                    ? isVi
+                      ? `Ngày cá nhân #${pulse.personalDay}`
+                      : `Personal Day #${pulse.personalDay}`
+                    : isVi
+                    ? `Ngày phổ quát #${pulse.universalDay}`
+                    : `Universal Day #${pulse.universalDay}`}
+                  <span aria-hidden="true" className="mx-2 text-slate-600">·</span>
+                  <span className={`font-mono font-semibold tabular-nums ${modeMeta.textClass}`}>
+                    {pulse.compositeScore}/100
+                  </span>
+                </p>
+              </div>
             </div>
             <ReadAloudButton
               text={buildDailyPulseSpeechText(pulse, lang, birth?.fullName)}
@@ -226,7 +237,7 @@ export function DailyPulseWidget({
                 score: pulse.numerologyScore,
                 bar: 'bg-violet-400',
               },
-            ].map((item) => (
+            ].map((item, idx) => (
               <div key={item.full} className="min-w-0 space-y-1">
                 <div className="flex items-center justify-between gap-1 text-slate-300">
                   <span className="sm:hidden whitespace-nowrap">{item.short}</span>
@@ -236,7 +247,10 @@ export function DailyPulseWidget({
                   </span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-[#F5F2EA]/10">
-                  <div className={`h-full rounded-full ${item.bar}`} style={{ width: `${item.score}%` }} />
+                  <div
+                    className={`animate-bar-grow h-full rounded-full ${item.bar}`}
+                    style={{ width: `${item.score}%`, animationDelay: `${idx * 110}ms` }}
+                  />
                 </div>
               </div>
             ))}
@@ -343,10 +357,10 @@ export function DailyPulseWidget({
                     key={item.val}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => handleCheckIn(item.val)}
-                    className={`flex min-h-[38px] flex-col items-center justify-center rounded-lg border text-[10px] font-medium transition cursor-pointer ${
+                    onClick={(e) => handleCheckIn(item.val, e)}
+                    className={`btn-tactile flex min-h-[38px] flex-col items-center justify-center rounded-lg border text-[10px] font-medium cursor-pointer ${
                       active
-                        ? 'border-[#E5C76B] bg-[#D4AF37] text-[#060913] font-semibold'
+                        ? 'border-[#E5C76B] bg-gradient-to-b from-[#F8E8B0] to-[#D4AF37] text-[#060913] font-semibold shadow-[0_0_18px_-4px_rgba(229,199,107,0.7)]'
                         : 'border-[#F5F2EA]/10 bg-[#0A1020] text-slate-300 hover:border-[#D4AF37]/40 hover:text-[#F8E8B0]'
                     }`}
                   >
@@ -464,14 +478,14 @@ export function DailyPulseWidget({
               >
                 <div className="flex h-16 w-full items-end justify-center">
                   <div
-                    className={`w-3/5 max-w-[18px] rounded-t-md transition-all ${
+                    className={`animate-bar-grow-y w-3/5 max-w-[18px] rounded-t-md transition-all ${
                       b.isGolden
                         ? 'bg-gradient-to-t from-[#B89025] to-[#F8E8B0] shadow-[0_0_12px_rgba(212,175,55,0.45)]'
                         : b.isCurrent
                         ? 'bg-gradient-to-t from-sky-500 to-sky-300'
                         : 'bg-[#F5F2EA]/20 group-hover:bg-[#F5F2EA]/35'
                     }`}
-                    style={{ height: `${Math.max(22, b.score)}%` }}
+                    style={{ height: `${Math.max(22, b.score)}%`, animationDelay: `${b.branchIdx * 35}ms` }}
                   />
                 </div>
                 <span
