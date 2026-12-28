@@ -90,6 +90,7 @@ export default defineConfig(() => {
           globIgnores: ['**/assets/aistudio/**'],
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           cleanupOutdatedCaches: true,
+          skipWaiting: true,
           clientsClaim: true,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [
@@ -107,6 +108,13 @@ export default defineConfig(() => {
           runtimeCaching: [
             {
               urlPattern: /^\/(?:api|__)\/.*/i,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: ({ url }) =>
+                /(?:^|\.)(?:apis\.google\.com|accounts\.google\.com|identitytoolkit\.googleapis\.com|securetoken\.googleapis\.com|firebaseapp\.com|firebaseio\.com)$/i.test(
+                  url.hostname
+                ),
               handler: 'NetworkOnly',
             },
             {
@@ -128,10 +136,11 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: ({ request }) =>
-                request.destination === 'image' ||
-                request.destination === 'style' ||
-                request.destination === 'script',
+              urlPattern: ({ request, url }) =>
+                url.origin === self.location.origin &&
+                (request.destination === 'image' ||
+                  request.destination === 'style' ||
+                  request.destination === 'script'),
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'tm-static-assets',

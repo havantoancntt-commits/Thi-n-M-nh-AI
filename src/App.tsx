@@ -687,32 +687,34 @@ export default function App() {
       {authNotice && (
         <div
           role={authNotice.tone === 'error' ? 'alert' : 'status'}
-          className={`fixed left-1/2 top-4 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-xl border px-4 py-2.5 text-xs shadow-lg backdrop-blur-sm ${
+          className={`fixed left-1/2 top-4 z-50 flex w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 flex-col items-stretch gap-2.5 rounded-2xl border px-4 py-3 text-xs leading-relaxed shadow-[0_18px_45px_rgba(0,0,0,0.55)] backdrop-blur-sm sm:w-auto sm:max-w-lg sm:flex-row sm:items-center sm:gap-4 ${
             authNotice.tone === 'success'
-              ? 'border-emerald-400/40 bg-[#071A15]/95 text-emerald-100'
-              : 'border-rose-400/40 bg-[#1B0E16]/95 text-rose-100'
+              ? 'border-emerald-400/40 bg-[#071A15]/96 text-emerald-100'
+              : 'border-rose-400/45 bg-[#1B0E16]/96 text-rose-100'
           }`}
         >
-          <span>{authNotice.message}</span>
-          {authNotice.retryRestore && (
+          <span className="min-w-0 flex-1 break-words">{authNotice.message}</span>
+          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-white/10 pt-2 sm:border-t-0 sm:pt-0">
+            {authNotice.retryRestore && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthNotice(null);
+                  void restoreGoogleSession();
+                }}
+                className="min-h-[32px] whitespace-nowrap font-semibold text-[#E5C76B] hover:underline cursor-pointer"
+              >
+                {lang === 'vi' ? 'Thử lại' : 'Retry'}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => {
-                setAuthNotice(null);
-                void restoreGoogleSession();
-              }}
-              className="shrink-0 font-semibold text-[#E5C76B] hover:underline cursor-pointer"
+              onClick={() => setAuthNotice(null)}
+              className="min-h-[32px] whitespace-nowrap font-semibold opacity-85 hover:opacity-100 hover:underline cursor-pointer"
             >
-              {lang === 'vi' ? 'Thử lại' : 'Retry'}
+              {lang === 'vi' ? 'Đóng' : 'Dismiss'}
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setAuthNotice(null)}
-            className="shrink-0 font-semibold opacity-80 hover:opacity-100 hover:underline cursor-pointer"
-          >
-            {lang === 'vi' ? 'Đóng' : 'Dismiss'}
-          </button>
+          </div>
         </div>
       )}
       <OfflineBanner lang={lang} />
