@@ -188,6 +188,7 @@ export default function WorkspaceShell({
   onOpenAuth,
   onOpenSupport,
   onOpenLegal,
+  onRefreshSession,
 }: {
   lang: Language;
   onToggleLang: () => void;
@@ -232,6 +233,7 @@ export default function WorkspaceShell({
   onOpenAuth: () => void;
   onOpenSupport: () => void;
   onOpenLegal: (tab?: LegalTab) => void;
+  onRefreshSession?: () => Promise<string | null>;
 }) {
   const handleSelectLang = (next: Language) => {
     if (onSelectLang) onSelectLang(next);
@@ -620,7 +622,14 @@ export default function WorkspaceShell({
           />
         );
       case 'admin':
-        return <AdminConsoleScreen lang={lang} user={user} token={token} />;
+        return (
+          <AdminConsoleScreen
+            lang={lang}
+            user={user}
+            token={token}
+            onRefreshSession={onRefreshSession}
+          />
+        );
       default:
         return null;
     }

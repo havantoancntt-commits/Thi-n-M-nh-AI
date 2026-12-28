@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AppConfigStatus,
   BehaviorProfile,
@@ -194,6 +194,44 @@ export default function App() {
     },
     []
   );
+
+  const refreshPromiseRef = useRef<Promise<string | null> | null>(null);
+
+  const refreshGoogleSession = useCallback(async (): Promise<string | null> => {
+    if (refreshPromiseRef.current) {
+      return refreshPromiseRef.current;
+    }
+    const task = (async () => {
+      try {
+        const mod = await import('./lib/auth/googleAuth');
+        let freshIdToken = await mod.getFreshGoogleIdToken(true);
+        if (!freshIdToken) {
+          const waited = await mod.waitForGoogleSessionIdToken(5000);
+          freshIdToken = waited?.idToken ?? null;
+        }
+        if (!freshIdToken) return null;
+        const verify = await fetch('/api/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: freshIdToken }),
+        });
+        if (!verify.ok) return null;
+        const data = await verify.json();
+        if (data?.user && data?.token) {
+          setUser(data.user);
+          setToken(data.token);
+          return String(data.token);
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        refreshPromiseRef.current = null;
+      }
+    })();
+    refreshPromiseRef.current = task;
+    return task;
+  }, []);
 
   // Silently restore persisted Gmail session on reload (zero tokens saved in Web Storage)
   const restoreGoogleSession = useCallback(
@@ -799,6 +837,7 @@ export default function App() {
         onOpenAuth={openAuthScreen}
         onOpenSupport={() => setSupportOpen(true)}
         onOpenLegal={openLegal}
+        onRefreshSession={user?.authProvider === 'google' ? refreshGoogleSession : undefined}
       />
       {globalOverlays}
     </Suspense>

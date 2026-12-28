@@ -24,6 +24,7 @@ import {
   type ActivePresenceEntry,
   type DeviceKind,
 } from './presenceTracker';
+import { decodeJwtExpMsUnsafe, looksLikeJwt } from './firebaseTokenVerifier';
 import type {
   AdminOverviewStats,
   AdminUserRow,
@@ -610,6 +611,109 @@ export function loginOrCreateGoogleUser(params: {
   return { user: toPublicUser(found), token: rawToken, isNewUser };
 }
 
+export function isTokenRevoked(rawToken: string | undefined): boolean {
+  if (!rawToken) return false;
+  const state = loadState();
+  const revoked = state.revokedTokenIds ?? [];
+  if (revoked.length === 0) return false;
+  const now = Date.now();
+  if (rawToken.startsWith('tm1.')) {
+    const payload = verifySignedSessionToken(rawToken);
+    if (!payload) return false;
+    return revoked.some((r) => r.jti === payload.jti && r.exp > now);
+  }
+  const th = hashToken(rawToken);
+  return revoked.some((r) => r.jti === th && r.exp > now);
+}
+
+/**
+ * Quietly resolves or rehydrates a verified Google user from a cryptographically
+ * verified Firebase RS256 ID token without writing audit logs on every read request.
+ * Only writes to disk when creating a missing user record or updating changed metadata.
+ */
+export function getOrCreateVerifiedGoogleUser(params: {
+  email: string;
+  fullName: string;
+  googleSub: string;
+  avatarUrl?: string;
+  emailVerified: boolean;
+}): UserAccount {
+  const state = loadState();
+  const normalized = params.email.trim().toLowerCase();
+  const safeAvatar = sanitizeAvatarUrl(params.avatarUrl);
+  const isAdminEmail = normalized === SYSTEM_ADMIN_EMAIL && params.emailVerified;
+  const expectedRole: 'admin' | 'user' = isAdminEmail ? 'admin' : 'user';
+  const now = new Date().toISOString();
+
+  let found = state.users.find(
+    (u) => (u.googleSub && u.googleSub === params.googleSub) || u.email === normalized
+  );
+
+  if (!found) {
+    found = {
+      id: crypto.randomUUID(),
+      email: normalized,
+      fullName: params.fullName.trim() || normalized.split('@')[0],
+      role: expectedRole,
+      status: 'active',
+      authProvider: 'google',
+      googleSub: params.googleSub,
+      avatarUrl: safeAvatar,
+      emailVerified: params.emailVerified,
+      createdAt: now,
+      lastActiveAt: now,
+      preferredLanguage: 'vi',
+      passwordHash: '',
+      consent: {
+        storeBirthData: false,
+        storeAssessmentData: false,
+        personalIntelligenceMemory: false,
+        aiCouncilProcessing: false,
+        updatedAt: now,
+      },
+    };
+    state.users.push(found);
+    saveState(state);
+    return toPublicUser(found);
+  }
+
+  if (found.status === 'suspended' && !isAdminEmail) {
+    throw new Error('ACCOUNT_SUSPENDED');
+  }
+
+  let changed = false;
+  if (found.role !== expectedRole) {
+    found.role = expectedRole;
+    changed = true;
+  }
+  if (found.authProvider !== 'google') {
+    found.authProvider = 'google';
+    changed = true;
+  }
+  if (params.googleSub && found.googleSub !== params.googleSub) {
+    found.googleSub = params.googleSub;
+    changed = true;
+  }
+  if (params.emailVerified && !found.emailVerified) {
+    found.emailVerified = true;
+    changed = true;
+  }
+  if (safeAvatar && found.avatarUrl !== safeAvatar) {
+    found.avatarUrl = safeAvatar;
+    changed = true;
+  }
+  if (!found.fullName && params.fullName.trim()) {
+    found.fullName = params.fullName.trim();
+    changed = true;
+  }
+
+  if (changed) {
+    found.lastActiveAt = now;
+    saveState(state);
+  }
+  return toPublicUser(found);
+}
+
 export function getUserByToken(rawToken: string | undefined): UserAccount | null {
   if (!rawToken) return null;
   const state = loadState();
@@ -623,7 +727,7 @@ export function getUserByToken(rawToken: string | undefined): UserAccount | null
     if (revoked.some((r) => r.jti === payload.jti && r.exp > now)) {
       return null;
     }
-    let user = state.users.find((u) => u.id === payload.sub || u.email === payload.email);
+    const user = state.users.find((u) => u.id === payload.sub || u.email === payload.email);
     if (user) {
       if (user.status === 'suspended') return null;
       const isAllowedAdmin =
@@ -674,16 +778,21 @@ export function getUserByToken(rawToken: string | undefined): UserAccount | null
 export function logoutToken(rawToken: string | undefined): void {
   if (!rawToken) return;
   const state = loadState();
+  const now = Date.now();
+  const th = hashToken(rawToken);
   if (rawToken.startsWith('tm1.')) {
     const payload = verifySignedSessionToken(rawToken);
     if (payload) {
-      const now = Date.now();
       const kept = (state.revokedTokenIds ?? []).filter((r) => r.exp > now);
       kept.push({ jti: payload.jti, exp: payload.exp });
       state.revokedTokenIds = kept.slice(-1000);
     }
+  } else if (looksLikeJwt(rawToken)) {
+    const exp = decodeJwtExpMsUnsafe(rawToken) ?? now + 3600_000;
+    const kept = (state.revokedTokenIds ?? []).filter((r) => r.exp > now);
+    kept.push({ jti: th, exp });
+    state.revokedTokenIds = kept.slice(-1000);
   }
-  const th = hashToken(rawToken);
   state.sessions = state.sessions.filter((s) => s.tokenHash !== th);
   saveState(state);
 }

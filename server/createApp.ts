@@ -26,6 +26,7 @@ import {
   getAdminAuditLogs,
   getAdminOverview,
   getOriginSigningKey,
+  getOrCreateVerifiedGoogleUser,
   getPublicLiveStats,
   getUserByToken,
   getUserNotificationPrefs,
@@ -34,6 +35,7 @@ import {
   getUserWorkspace,
   hasStableSessionSecret,
   isSystemAdmin,
+  isTokenRevoked,
   leavePresence,
   listAdminUsers,
   loginOrCreateGoogleUser,
@@ -56,6 +58,7 @@ import {
   upsertPushSubscription,
   verifyPredictionOutcome,
 } from './db';
+import { looksLikeJwt, verifyFirebaseIdTokenRS256 } from './firebaseTokenVerifier';
 import { isKnownCrawlerUserAgent } from './presenceTracker';
 import { getVapidPublicInfo, sendWebPushMessage } from './pushService';
 import { isWithinQuietHours } from '../src/lib/notifications/smartEngine';
@@ -100,19 +103,63 @@ function extractBearer(req: Request): string | undefined {
   return header.slice(7).trim();
 }
 
-function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  const token = extractBearer(req);
-  const user = getUserByToken(token);
-  if (!user) {
+async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+  try {
+    const token = extractBearer(req);
+    if (!token || isTokenRevoked(token)) {
+      res.status(401).json({
+        error: 'UNAUTHORIZED',
+        message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.',
+      });
+      return;
+    }
+
+    let user = getUserByToken(token);
+
+    if (!user && looksLikeJwt(token)) {
+      const fb = readFirebaseConfig();
+      if (fb?.projectId) {
+        const claims = await verifyFirebaseIdTokenRS256(token, fb.projectId);
+        if (claims) {
+          try {
+            user = getOrCreateVerifiedGoogleUser({
+              email: claims.email,
+              fullName: claims.fullName,
+              googleSub: claims.googleSub,
+              avatarUrl: claims.avatarUrl,
+              emailVerified: claims.emailVerified,
+            });
+          } catch (e) {
+            if ((e as Error).message === 'ACCOUNT_SUSPENDED') {
+              res.status(403).json({
+                error: 'ACCOUNT_SUSPENDED',
+                message: 'Tài khoản này đang tạm bị khóa bởi Quản trị hệ thống.',
+              });
+              return;
+            }
+            throw e;
+          }
+        }
+      }
+    }
+
+    if (!user) {
+      res.status(401).json({
+        error: 'UNAUTHORIZED',
+        message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.',
+      });
+      return;
+    }
+    req.authUser = user;
+    req.authToken = token;
+    next();
+  } catch (err) {
+    console.error('Auth middleware error:', err);
     res.status(401).json({
       error: 'UNAUTHORIZED',
       message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.',
     });
-    return;
   }
-  req.authUser = user;
-  req.authToken = token;
-  next();
 }
 
 function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
@@ -468,7 +515,11 @@ export function createApiApp() {
       webPushConfigured: true,
       storageMode: IS_SERVERLESS ? 'SERVERLESS_TMP_STORE' : 'SERVER_JSON_STORE',
       schemaExportAvailable: fs.existsSync(path.resolve(process.cwd(), 'database/supabase_schema.sql')),
-      authMode: hasStableSessionSecret() ? 'STATELESS_HMAC_SHA256' : 'SESSION_BEARER_MEMORY',
+      authMode: hasStableSessionSecret()
+        ? 'STATELESS_HMAC_SHA256'
+        : fb?.projectId
+          ? 'STATELESS_FIREBASE_RS256'
+          : 'SESSION_BEARER_MEMORY',
       version: '1.3.0',
       modelName: aiStatus.modelName,
     });
@@ -649,7 +700,19 @@ export function createApiApp() {
         emailVerified: true,
       });
 
-      res.json(result);
+      if (!hasStableSessionSecret()) {
+        res.json({
+          ...result,
+          token: parsed.data.idToken,
+          authStrategy: 'firebase-rs256',
+        });
+        return;
+      }
+
+      res.json({
+        ...result,
+        authStrategy: 'hmac-tm1',
+      });
     } catch (err) {
       if ((err as Error).message === 'ACCOUNT_SUSPENDED') {
         res.status(403).json({

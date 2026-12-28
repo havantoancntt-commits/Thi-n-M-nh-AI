@@ -204,10 +204,10 @@ export async function waitForGoogleSessionIdToken(
   });
 }
 
-export async function getFreshGoogleIdToken(): Promise<string | null> {
+export async function getFreshGoogleIdToken(forceRefresh = false): Promise<string | null> {
   if (!auth.currentUser) return null;
   try {
-    return (await auth.currentUser.getIdToken()) || null;
+    return (await auth.currentUser.getIdToken(forceRefresh)) || null;
   } catch {
     return null;
   }

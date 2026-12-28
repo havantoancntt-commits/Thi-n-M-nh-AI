@@ -30,10 +30,12 @@ export function AdminConsoleScreen({
   lang,
   user,
   token,
+  onRefreshSession,
 }: {
   lang: Language;
   user: UserAccount | null;
   token: string | null;
+  onRefreshSession?: () => Promise<string | null>;
 }) {
   const isVi = lang === 'vi';
   const [tab, setTab] = useState<'overview' | 'users' | 'push' | 'audit'>('overview');
@@ -62,17 +64,39 @@ export function AdminConsoleScreen({
     user && user.role === 'admin' && user.email.toLowerCase() === 'prof.toan@gmail.com' && token
   );
 
+  const authedFetch = useCallback(
+    async (url: string, init: RequestInit = {}): Promise<Response> => {
+      const makeHeaders = (bearer: string): HeadersInit => ({
+        ...(init.headers || {}),
+        Authorization: `Bearer ${bearer}`,
+      });
+      if (!token) {
+        return new Response(JSON.stringify({ error: 'UNAUTHORIZED' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const res = await fetch(url, { ...init, headers: makeHeaders(token) });
+      if (res.status === 401 && onRefreshSession) {
+        const freshToken = await onRefreshSession();
+        if (freshToken && freshToken !== token) {
+          return fetch(url, { ...init, headers: makeHeaders(freshToken) });
+        }
+      }
+      return res;
+    },
+    [token, onRefreshSession]
+  );
+
   const loadData = useCallback(async () => {
     if (!token || !isAuthorizedAdmin) return;
     setLoading(true);
     setErrorMsg(null);
     try {
       const [ovRes, uRes, secRes] = await Promise.all([
-        fetch('/api/admin/overview', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`/api/admin/users?q=${encodeURIComponent(search)}&filter=${encodeURIComponent(userFilter)}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        }),
-        fetch('/api/admin/security', { headers: { Authorization: `Bearer ${token}` } }),
+        authedFetch('/api/admin/overview'),
+        authedFetch(`/api/admin/users?q=${encodeURIComponent(search)}&filter=${encodeURIComponent(userFilter)}`),
+        authedFetch('/api/admin/security'),
       ]);
       if (!ovRes.ok) {
         const d = await ovRes.json().catch(() => ({}));
@@ -91,7 +115,7 @@ export function AdminConsoleScreen({
     } finally {
       setLoading(false);
     }
-  }, [token, isAuthorizedAdmin, search, userFilter, isVi]);
+  }, [token, isAuthorizedAdmin, authedFetch, search, userFilter, isVi]);
 
   useEffect(() => {
     loadData();
@@ -112,11 +136,10 @@ export function AdminConsoleScreen({
     if (!token) return;
     setFeedback(null);
     const nextStatus = row.status === 'suspended' ? 'active' : 'suspended';
-    const res = await fetch(`/api/admin/users/${encodeURIComponent(row.id)}/status`, {
+    const res = await authedFetch(`/api/admin/users/${encodeURIComponent(row.id)}/status`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ status: nextStatus }),
     });
@@ -135,9 +158,7 @@ export function AdminConsoleScreen({
 
   const handleExportCsv = async () => {
     if (!token) return;
-    const res = await fetch('/api/admin/export-csv', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await authedFetch('/api/admin/export-csv');
     if (!res.ok) return;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -156,11 +177,10 @@ export function AdminConsoleScreen({
     setFeedback(null);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/seo/indexnow', {
+      const res = await authedFetch('/api/seo/indexnow', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({}),
       });
@@ -198,11 +218,10 @@ export function AdminConsoleScreen({
     setFeedback(null);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/admin/notifications/send', {
+      const res = await authedFetch('/api/admin/notifications/send', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           audience,
