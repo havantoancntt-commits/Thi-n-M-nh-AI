@@ -76,6 +76,15 @@ export const SCREEN_SEO_MAP: Partial<Record<ScreenId, SeoEntry>> = {
       'Smart guided multi-angle camera capture or photo upload to reflect on classical Three Zones, Five Organs, and Twelve Facial Palaces without biometric retention.',
     canonicalPath: '/?screen=physiognomy',
   },
+  palmistry: {
+    titleVi: 'Phân Tích Chỉ Tay Học AI | Thiên Mệnh AI',
+    titleEn: 'AI Palmistry & Hand Reflection Studio | Thiên Mệnh AI',
+    descriptionVi:
+      'Quét 2 lòng bàn tay bằng Camera thông minh hoặc tải ảnh bảo mật trên thiết bị để xem Ngũ Hành dáng tay, 4 đường chỉ chính và 8 gò kinh điển theo tinh thần tham khảo văn hóa.',
+    descriptionEn:
+      'Private dual-hand camera guide or upload to explore Five-Element palm shapes, 4 major creases with an interactive SVG overlay, and 8 classical mounts.',
+    canonicalPath: '/?screen=palmistry',
+  },
   astrology: {
     titleVi: 'Bản Đồ Sao Chiêm Tinh Học | Thiên Mệnh AI',
     titleEn: 'Western Tropical Natal Chart | Thiên Mệnh AI',

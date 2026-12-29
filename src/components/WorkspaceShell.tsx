@@ -10,6 +10,7 @@ import {
   Compass,
   FileText,
   Flame,
+  Hand,
   Hash,
   Heart,
   HeartHandshake,
@@ -106,6 +107,7 @@ const TuViScreen = lazy(() => import('./screens/EasternScreens').then((m) => ({ 
 const BatTuScreen = lazy(() => import('./screens/EasternScreens').then((m) => ({ default: m.BatTuScreen })));
 const KinhDichScreen = lazy(() => import('./screens/EasternScreens').then((m) => ({ default: m.KinhDichScreen })));
 const PhysiognomyScreen = lazy(() => import('./screens/PhysiognomyScreen').then((m) => ({ default: m.PhysiognomyScreen })));
+const PalmistryScreen = lazy(() => import('./screens/PalmistryScreen').then((m) => ({ default: m.PalmistryScreen })));
 const NumerologyScreen = lazy(() => import('./screens/EasternScreens').then((m) => ({ default: m.NumerologyScreen })));
 const AstrologyScreen = lazy(() => import('./screens/WesternHumanScreens').then((m) => ({ default: m.AstrologyScreen })));
 const PsychologyScreen = lazy(() => import('./screens/WesternHumanScreens').then((m) => ({ default: m.PsychologyScreen })));
@@ -122,7 +124,7 @@ const AdminConsoleScreen = lazy(() => import('./screens/AdminConsoleScreen').the
 
 const ALLOWED_SW_SCREENS = new Set<ScreenId>([
   'dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis',
-  'tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'numerology', 'astrology',
+  'tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'palmistry', 'numerology', 'astrology',
   'psychology', 'career-wealth', 'relationships', 'council',
   'timing-radar', 'forecast', 'ledger', 'calibration', 'report', 'settings', 'admin',
 ]);
@@ -137,7 +139,7 @@ function ModuleFallback() {
 
 const SIDEBAR_GROUPS: { titleVi: string; titleEn: string; items: ScreenId[] }[] = [
   { titleVi: 'Trung tâm', titleEn: 'Core', items: ['dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis'] },
-  { titleVi: 'Phương Đông', titleEn: 'Eastern', items: ['tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'numerology'] },
+  { titleVi: 'Phương Đông', titleEn: 'Eastern', items: ['tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'palmistry', 'numerology'] },
   { titleVi: 'Phương Tây & Tâm lý', titleEn: 'Western & Human', items: ['astrology', 'psychology', 'career-wealth', 'relationships'] },
   { titleVi: 'AI & Kiểm chứng', titleEn: 'AI & Verification', items: ['council', 'timing-radar', 'forecast', 'ledger', 'calibration', 'report', 'settings'] },
 ];
@@ -152,6 +154,7 @@ const NAV_ICONS: Partial<Record<ScreenId, React.ReactNode>> = {
   'bat-tu': <Flame className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   'kinh-dich': <BookOpen className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   physiognomy: <ScanFace className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  palmistry: <Hand className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   numerology: <Hash className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   astrology: <Sun className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   psychology: <Brain className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
@@ -521,6 +524,18 @@ export default function WorkspaceShell({
       case 'physiognomy':
         return (
           <PhysiognomyScreen
+            lang={lang}
+            birth={birth}
+            batTu={batTu}
+            tuVi={tuVi}
+            numerology={numerology}
+            onNavigate={navigate}
+            onOpenSupport={onOpenSupport}
+          />
+        );
+      case 'palmistry':
+        return (
+          <PalmistryScreen
             lang={lang}
             birth={birth}
             batTu={batTu}

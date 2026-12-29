@@ -45,7 +45,7 @@ const LogoutConfirmModal = lazy(() =>
 const LAST_SCREEN_KEY = 'tm_last_screen';
 const WORKSPACE_SCREENS = new Set<ScreenId>([
   'dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis',
-  'tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'numerology', 'astrology',
+  'tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'palmistry', 'numerology', 'astrology',
   'psychology', 'career-wealth', 'relationships', 'council',
   'timing-radar', 'forecast', 'ledger', 'calibration', 'report', 'settings', 'admin',
 ]);
@@ -361,7 +361,7 @@ export default function App() {
     // Handle deep-link from Web Push notification click (?screen=...)
     const validDeepLinks = new Set<ScreenId>([
       'dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis',
-      'tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'numerology', 'astrology',
+      'tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'palmistry', 'numerology', 'astrology',
       'psychology', 'career-wealth', 'relationships', 'council',
       'timing-radar', 'forecast', 'ledger', 'calibration', 'report', 'settings',
     ]);

@@ -23,6 +23,7 @@ export type ScreenId =
   | 'bat-tu'
   | 'kinh-dich'
   | 'physiognomy'
+  | 'palmistry'
   | 'numerology'
   | 'astrology'
   | 'psychology'
@@ -518,4 +519,70 @@ export interface PhysiognomyAnalysis {
   limitationsAndHonesty: string[];
   ethicsNote: string;
 }
+
+export type PalmHandId = 'left' | 'right';
+
+export interface PalmLineItem {
+  id: 'life' | 'head' | 'heart' | 'fate';
+  name: string;
+  classicalName: string;
+  status: PhysiognomyRegionStatus;
+  clarityScore: number; // 0..100 observable edge contrast estimate
+  visualObservation: string;
+  symbolicMeaning: string;
+  reflectionPrompt: string;
+}
+
+export interface PalmMountItem {
+  mount: string;
+  planetOrElement: string;
+  location: string;
+  status: PhysiognomyRegionStatus;
+  observation: string;
+  symbolicReading: string;
+}
+
+export interface PalmOverlayPaths {
+  life: string; // SVG cubic path in 0..100 x 0..100 coordinate space
+  head: string;
+  heart: string;
+  fate: string;
+}
+
+export interface PalmistryAnalysis {
+  analysisId: string;
+  modelVersion: string;
+  epistemicClass: 'SYMBOLIC';
+  analyzedAt: string;
+  processingMs?: number;
+  handDetected: boolean;
+  dominantHand: PalmHandId;
+  handsReceived: PalmHandId[];
+  imageQualitySummary: string;
+  retakeAdvice: string[];
+  handArchetype: {
+    element: 'Kim' | 'Mộc' | 'Thủy' | 'Hỏa' | 'Thổ' | 'Chưa đủ dữ liệu';
+    westernArchetype: string;
+    palmShape: string;
+    visualEvidence: string;
+    classicalInterpretation: string;
+  };
+  majorLines: PalmLineItem[];
+  mounts: PalmMountItem[];
+  dualHandSynthesis: {
+    hasBothHands: boolean;
+    innateVsAcquired: string;
+  };
+  palmDestinyCrossCheck: {
+    hasBirthContext: boolean;
+    alignmentLabel: string;
+    synthesis: string;
+  };
+  keyStrengths: string[];
+  growthSuggestions: string[];
+  limitationsAndHonesty: string[];
+  ethicsNote: string;
+  overlayPaths?: PalmOverlayPaths;
+}
+
 

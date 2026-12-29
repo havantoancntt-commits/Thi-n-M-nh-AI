@@ -11,10 +11,10 @@ const GRATITUDE_AMOUNTS = [
 
 const PHYSIO_MEMO = 'UNG HO NHAN TUONG AI';
 
-function buildPhysioVietQrUrl(amount: number): string {
+function buildGratitudeVietQrUrl(amount: number, memo: string): string {
   const params = new URLSearchParams();
   params.set('amount', String(Math.round(amount)));
-  params.set('addInfo', PHYSIO_MEMO);
+  params.set('addInfo', memo);
   params.set('accountName', DONATE_INFO.accountName);
   return `https://img.vietqr.io/image/${DONATE_INFO.bankShort}-${DONATE_INFO.accountNumber}-compact2.png?${params.toString()}`;
 }
@@ -23,10 +23,24 @@ export function PhysiognomyGratitudeCard({
   lang,
   onOpenFullModal,
   id,
+  memo = PHYSIO_MEMO,
+  headingVi = 'Gieo duyên đồng hành duy trì máy chủ thị giác AI',
+  headingEn = 'Help keep AI Physiognomy open & ad-free',
+  bodyVi = 'Mỗi lượt phân tích ảnh đa góc đều sử dụng tài nguyên máy chủ AI thực tế. Thiên Mệnh AI giữ mục này hoàn toàn miễn phí, không quảng cáo và không lưu ảnh chân dung của bạn. Nếu bài phân tích mang lại góc nhìn hữu ích, bạn có thể gửi chút tri ân tùy tâm.',
+  bodyEn = 'Each multi-angle portrait analysis uses real vision compute on our server. We keep this tool open, ad-free, and strictly zero-retention. If this reflection was helpful, any voluntary support helps sustain our infrastructure.',
+  ariaLabelVi = 'Đồng hành duy trì Nhân tướng học AI',
+  ariaLabelEn = 'Voluntary support for AI Physiognomy',
 }: {
   lang: Language;
   onOpenFullModal?: () => void;
   id?: string;
+  memo?: string;
+  headingVi?: string;
+  headingEn?: string;
+  bodyVi?: string;
+  bodyEn?: string;
+  ariaLabelVi?: string;
+  ariaLabelEn?: string;
 }) {
   const isVi = lang === 'vi';
   const [selectedAmount, setSelectedAmount] = useState<number>(50000);
@@ -36,7 +50,7 @@ export function PhysiognomyGratitudeCard({
   const [qrFailed, setQrFailed] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
-  const qrUrl = buildPhysioVietQrUrl(selectedAmount);
+  const qrUrl = buildGratitudeVietQrUrl(selectedAmount, memo);
 
   useEffect(() => {
     setQrFailed(false);
@@ -82,7 +96,7 @@ export function PhysiognomyGratitudeCard({
   return (
     <aside
       id={id}
-      aria-label={isVi ? 'Đồng hành duy trì Nhân tướng học AI' : 'Voluntary support for AI Physiognomy'}
+      aria-label={isVi ? ariaLabelVi : ariaLabelEn}
       className="no-print rounded-2xl border border-[#D4AF37]/25 bg-[#0A1020] p-6 transition-colors"
     >
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
@@ -92,15 +106,11 @@ export function PhysiognomyGratitudeCard({
             <Heart className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{isVi ? 'Tự nguyện · Không khóa tính năng' : 'Voluntary · Always Free'}</span>
           </div>
-          <h3 className="font-display text-2xl font-semibold text-[#F5F2EA] [text-wrap:balance]">
-            {isVi
-              ? 'Gieo duyên đồng hành duy trì máy chủ thị giác AI'
-              : 'Help keep AI Physiognomy open & ad-free'}
+          <h3 className="font-display text-2xl font-semibold leading-[1.2] text-[#F5F2EA] [text-wrap:balance]">
+            {isVi ? headingVi : headingEn}
           </h3>
           <p className="text-xs leading-relaxed text-slate-300">
-            {isVi
-              ? 'Mỗi lượt phân tích ảnh đa góc đều sử dụng tài nguyên máy chủ AI thực tế. Thiên Mệnh AI giữ mục này hoàn toàn miễn phí, không quảng cáo và không lưu ảnh chân dung của bạn. Nếu bài phân tích mang lại góc nhìn hữu ích, bạn có thể gửi chút tri ân tùy tâm.'
-              : 'Each multi-angle portrait analysis uses real vision compute on our server. We keep this tool open, ad-free, and strictly zero-retention. If this reflection was helpful, any voluntary support helps sustain our infrastructure.'}
+            {isVi ? bodyVi : bodyEn}
           </p>
 
           {/* 3 tasteful amount anchors */}
@@ -266,11 +276,11 @@ export function PhysiognomyGratitudeCard({
                   <p className="text-[11px] text-slate-400">
                     {isVi ? 'Nội dung chuyển khoản' : 'Transfer note'}
                   </p>
-                  <p className="font-mono text-xs text-[#E5C76B]">{PHYSIO_MEMO}</p>
+                  <p className="font-mono text-xs text-[#E5C76B]">{memo}</p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => void handleCopy('memo', PHYSIO_MEMO)}
+                  onClick={() => void handleCopy('memo', memo)}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-3 text-[11px] font-medium text-[#E5C76B] hover:border-[#D4AF37]/60 cursor-pointer"
                 >
                   {copiedField === 'memo' ? (
