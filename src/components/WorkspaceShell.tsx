@@ -808,16 +808,16 @@ export default function WorkspaceShell({
       {/* Main Content Area */}
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">
         {/* Compact Mobile Top Header */}
-        <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#D4AF37]/15 bg-[#060913]/95 px-4 backdrop-blur-sm lg:hidden">
+        <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-[#D4AF37]/15 bg-[#060913]/95 px-3 backdrop-blur-sm sm:px-4 lg:hidden">
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(true)}
             aria-label={lang === 'vi' ? 'Mở danh sách 20 màn hình' : 'Open navigation menu'}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#F5F2EA] cursor-pointer"
+            className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-[#F5F2EA] cursor-pointer"
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
-          <span className="truncate font-display text-[22px] font-semibold tracking-[0.015em] text-[#F5F2EA]">
+          <span className="min-w-0 flex-1 truncate px-1 text-center font-display text-[19px] font-semibold tracking-[0.015em] text-[#F5F2EA] sm:text-[21px]">
             {NAV_LABELS[screen][lang]}
           </span>
           <div className="flex shrink-0 items-center gap-1">

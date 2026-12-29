@@ -39,6 +39,10 @@ import {
   type FaceBoundsNormalized,
   type FrameQualityReport,
 } from '../../lib/vision/faceGuide';
+import {
+  LOCAL_PHYSIOGNOMY_MODEL,
+  runLocalPhysiognomyAnalysis,
+} from '../../lib/vision/localPhysiognomyEngine';
 import { EPISTEMIC_META } from '../../lib/i18n';
 import { PhysiognomyGratitudeCard } from '../ui/PhysiognomyGratitudeCard';
 
@@ -155,6 +159,39 @@ export function PhysiognomyScreen({
   const [copiedReport, setCopiedReport] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<PhysiognomyAnalysis | null>(null);
+  const [visionStatus, setVisionStatus] = useState<'unknown' | 'ready' | 'unavailable'>('unknown');
+  const [engineMode, setEngineMode] = useState<'cloud' | 'local'>('cloud');
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+
+  const checkVisionStatus = useCallback(async () => {
+    setCheckingStatus(true);
+    try {
+      const res = await fetch('/api/status', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => null)) as { geminiConfigured?: boolean } | null;
+      if (data && typeof data.geminiConfigured === 'boolean') {
+        if (data.geminiConfigured) {
+          setVisionStatus('ready');
+          setAnalysisError((prev) =>
+            prev && /tạm thời chưa sẵn sàng|temporarily unavailable/i.test(prev) ? null : prev
+          );
+        } else {
+          setVisionStatus('unavailable');
+          // Seamlessly default to zero-key on-device geometry mode instead of showing a dead-end error
+          setEngineMode('local');
+        }
+      }
+    } catch {
+      // Ignore transient network errors; handle on submit
+    } finally {
+      setCheckingStatus(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkVisionStatus();
+  }, [checkVisionStatus]);
 
   // Results interactive controls
   const [showOverlay, setShowOverlay] = useState(true);
@@ -458,6 +495,7 @@ export function PhysiognomyScreen({
     stopCamera();
     setPhotos({});
     setAnalysis(null);
+    setFallbackNotice(null);
     setAnalysisError(null);
     setUploadError(null);
     setActiveAngle('front');
@@ -524,6 +562,7 @@ export function PhysiognomyScreen({
         : undefined;
 
     stopCamera();
+    setFallbackNotice(null);
     setAnalyzing(true);
     setStreamStage('validating');
     setStreamChars(0);
@@ -533,7 +572,31 @@ export function PhysiognomyScreen({
       setElapsedMs(Math.round(performance.now() - localStart));
     }, 100);
 
+    const executeLocalEngine = async (reasonNote?: string) => {
+      const localRes = await runLocalPhysiognomyAnalysis({
+        language: lang,
+        photos,
+        birthContext,
+        onProgress: (stage) => setStreamStage(stage),
+      });
+      // Snap interactive Tam Đình overlay directly to real detected face geometry
+      setHairlineY(localRes.suggestedOverlay.hairlineY);
+      setBrowY(localRes.suggestedOverlay.browY);
+      setNoseTipY(localRes.suggestedOverlay.noseTipY);
+      setChinY(localRes.suggestedOverlay.chinY);
+      if (reasonNote) {
+        setFallbackNotice(reasonNote);
+      }
+      setAnalysis(localRes.analysis);
+    };
+
     try {
+      // Zero-key on-device mode (default on Vercel when no GEMINI_API_KEY is configured, or user-selected)
+      if (engineMode === 'local') {
+        await executeLocalEngine();
+        return;
+      }
+
       const res = await fetch('/api/physiognomy/analyze', {
         method: 'POST',
         headers: {
@@ -556,6 +619,7 @@ export function PhysiognomyScreen({
         const decoder = new TextDecoder();
         let buffer = '';
         let receivedAnalysis: PhysiognomyAnalysis | null = null;
+        let streamErrorCode: string | null = null;
         let streamErrorMsg: string | null = null;
 
         while (true) {
@@ -582,6 +646,7 @@ export function PhysiognomyScreen({
               } else if (evtType === 'result' && payload.analysis) {
                 receivedAnalysis = payload.analysis as PhysiognomyAnalysis;
               } else if (evtType === 'error') {
+                streamErrorCode = payload.error || null;
                 streamErrorMsg = payload.message || null;
               }
             } catch {
@@ -590,6 +655,16 @@ export function PhysiognomyScreen({
           }
         }
 
+        if (streamErrorCode === 'GEMINI_NOT_CONFIGURED' || streamErrorCode === 'UPSTREAM_AUTH_ERROR') {
+          setVisionStatus('unavailable');
+          setEngineMode('local');
+          await executeLocalEngine(
+            isVi
+              ? 'Đã tự động chuyển sang Động cơ Hình học Cục bộ trên thiết bị (không cần API Key).'
+              : 'Switched automatically to the On-Device Geometry Engine (zero API key required).'
+          );
+          return;
+        }
         if (streamErrorMsg) {
           setAnalysisError(streamErrorMsg);
           return;
@@ -608,6 +683,20 @@ export function PhysiognomyScreen({
 
       // Standard JSON fallback path
       const json = await res.json().catch(() => ({}));
+      if (
+        res.status === 503 ||
+        json.error === 'GEMINI_NOT_CONFIGURED' ||
+        json.error === 'UPSTREAM_AUTH_ERROR'
+      ) {
+        setVisionStatus('unavailable');
+        setEngineMode('local');
+        await executeLocalEngine(
+          isVi
+            ? 'Đã tự động chuyển sang Động cơ Hình học Cục bộ trên thiết bị (không cần API Key).'
+            : 'Switched automatically to the On-Device Geometry Engine (zero API key required).'
+        );
+        return;
+      }
       if (!res.ok || !json.analysis) {
         setAnalysisError(
           json.message ||
@@ -619,11 +708,20 @@ export function PhysiognomyScreen({
       }
       setAnalysis(json.analysis as PhysiognomyAnalysis);
     } catch {
-      setAnalysisError(
-        isVi
-          ? 'Mất kết nối máy chủ khi gửi ảnh phân tích. Vui lòng kiểm tra mạng và thử lại.'
-          : 'Network error while sending images for analysis. Please retry.'
-      );
+      // Seamless local fallback on offline/unreachable backend so user always gets real on-device geometry
+      try {
+        await executeLocalEngine(
+          isVi
+            ? 'Kết nối máy chủ tạm gián đoạn — đã hoàn tất bằng Động cơ Hình học Cục bộ ngay trên thiết bị.'
+            : 'Server unreachable — completed via On-Device Geometry Engine locally.'
+        );
+      } catch {
+        setAnalysisError(
+          isVi
+            ? 'Không thể đọc dữ liệu ảnh lúc này. Vui lòng thử chụp hoặc tải lại ảnh khác.'
+            : 'Could not read image data right now. Please retry with another photo.'
+        );
+      }
     } finally {
       window.clearInterval(tickTimer);
       setElapsedMs(Math.round(performance.now() - localStart));
@@ -727,6 +825,87 @@ export function PhysiognomyScreen({
           )}
         </div>
       </header>
+
+      {/* Mode & Zero-Key Status Strip */}
+      {!analysis && (
+        <div
+          role="status"
+          className={`no-print flex flex-col gap-3 rounded-xl border p-4 text-xs sm:flex-row sm:items-center sm:justify-between ${
+            engineMode === 'local'
+              ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-100'
+              : 'border-[#D4AF37]/25 bg-[#0A1020] text-slate-200'
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            <ShieldCheck
+              className={`mt-0.5 h-4 w-4 shrink-0 ${
+                engineMode === 'local' ? 'text-emerald-300' : 'text-[#E5C76B]'
+              }`}
+              aria-hidden="true"
+            />
+            <div className="space-y-0.5">
+              <p className="font-semibold text-[#F5F2EA]">
+                {engineMode === 'local'
+                  ? isVi
+                    ? 'Đang bật Phân tích Hình học Cục bộ (Không cần API Key · ~0.3s)'
+                    : 'On-Device Geometry Engine Active (Zero API Key · ~0.3s)'
+                  : isVi
+                  ? 'Đang bật Thị giác AI Đa Góc (Gemini Live)'
+                  : 'Cloud Vision AI Active (Gemini Live)'}
+              </p>
+              <p className="leading-relaxed text-slate-300">
+                {engineMode === 'local'
+                  ? isVi
+                    ? 'Ảnh được đo tỷ lệ Ngũ Hình, Tam Đình, độ đối xứng & ánh sáng trực tiếp trên thiết bị — ảnh gốc không rời khỏi trình duyệt.'
+                    : 'Measures real Ngũ Hình ratios, Tam Đình thirds, symmetry & lighting directly on your device — photos never leave your browser.'
+                  : isVi
+                  ? 'Phân tích chuyên sâu ngũ quan, sắc thái & 12 cung tạm thời trong phiên, không lưu trữ ảnh.'
+                  : 'Deep stateless feature & 12-palace analysis with zero biometric retention.'}
+              </p>
+            </div>
+          </div>
+          {visionStatus === 'ready' ? (
+            <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700/80 bg-[#060913] p-1">
+              <button
+                type="button"
+                onClick={() => setEngineMode('cloud')}
+                className={`min-h-[32px] rounded-md px-3 text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
+                  engineMode === 'cloud'
+                    ? 'bg-[#D4AF37] text-[#060913]'
+                    : 'text-slate-300 hover:text-[#F5F2EA]'
+                }`}
+              >
+                {isVi ? 'Gemini AI' : 'Gemini AI'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEngineMode('local')}
+                className={`min-h-[32px] rounded-md px-3 text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
+                  engineMode === 'local'
+                    ? 'bg-emerald-400 text-[#060913]'
+                    : 'text-slate-300 hover:text-[#F5F2EA]'
+                }`}
+              >
+                {isVi ? 'Trên thiết bị' : 'On-device'}
+              </button>
+            </div>
+          ) : visionStatus === 'unavailable' ? (
+            <button
+              type="button"
+              onClick={() => void checkVisionStatus()}
+              disabled={checkingStatus}
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 self-start rounded-lg border border-emerald-300/35 bg-emerald-400/10 px-3 py-1.5 text-[11px] font-medium text-emerald-100 transition hover:bg-emerald-400/20 disabled:opacity-50 cursor-pointer whitespace-nowrap sm:self-center"
+            >
+              {checkingStatus ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{isVi ? 'Kiểm tra Cloud AI' : 'Check Cloud AI'}</span>
+            </button>
+          ) : null}
+        </div>
+      )}
 
       {/* Capture / Upload Studio */}
       {!analysis && (
@@ -1308,16 +1487,35 @@ export function PhysiognomyScreen({
                     className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-600 bg-[#060913] accent-[#D4AF37]"
                   />
                   <span>
-                    {isVi
+                    {engineMode === 'local'
+                      ? isVi
+                        ? 'Tôi đồng ý xử lý ảnh cục bộ ngay trên trình duyệt để đo tỷ lệ hình thái. Ảnh gốc hoàn toàn không được gửi đi hay lưu trữ.'
+                        : 'I consent to local in-browser image geometry measurement. Photos never leave this device.'
+                      : isVi
                       ? 'Tôi đồng ý gửi ảnh đã nén (đã xóa EXIF) để phân tích tạm thời trong phiên. Ảnh không được lưu trữ trên máy chủ hay cơ sở dữ liệu.'
                       : 'I consent to sending resized, EXIF-stripped image(s) for stateless session analysis with zero server or database retention.'}
                   </span>
                 </label>
 
                 {analysisError && (
-                  <div className="flex items-start gap-2 rounded-lg border border-rose-400/35 bg-rose-500/10 p-3 text-xs text-rose-200">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{analysisError}</span>
+                  <div
+                    role="alert"
+                    className="flex items-start justify-between gap-3 rounded-lg border border-rose-400/35 bg-rose-500/10 p-3 text-xs text-rose-200"
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="leading-relaxed">{analysisError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnalysisError(null);
+                        void checkVisionStatus();
+                      }}
+                      className="shrink-0 rounded-md border border-rose-300/35 px-2.5 py-1 text-[11px] font-medium text-rose-100 transition hover:bg-rose-400/15 cursor-pointer whitespace-nowrap"
+                    >
+                      {isVi ? 'Kiểm tra' : 'Retry'}
+                    </button>
                   </div>
                 )}
 
@@ -1440,9 +1638,35 @@ export function PhysiognomyScreen({
       {/* Results View */}
       {analysis && (
         <section className="space-y-10">
+          {/* Transparent fallback notice if cloud automatically routed to on-device */}
+          {fallbackNotice && (
+            <div className="no-print flex items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-100">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
+              <span>{fallbackNotice}</span>
+            </div>
+          )}
+
           {/* Executive Metrics & Quick Actions Bar */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#D4AF37]/20 pb-5">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs tabular-nums">
+              <div>
+                <span className="text-slate-400">{isVi ? 'Động cơ: ' : 'Engine: '}</span>
+                <strong
+                  className={
+                    analysis.modelVersion === LOCAL_PHYSIOGNOMY_MODEL
+                      ? 'font-mono text-emerald-300'
+                      : 'font-mono text-[#E5C76B]'
+                  }
+                >
+                  {analysis.modelVersion === LOCAL_PHYSIOGNOMY_MODEL
+                    ? isVi
+                      ? 'Hình học Cục bộ (ODF)'
+                      : 'On-Device Geometry'
+                    : isVi
+                    ? 'Gemini Live'
+                    : 'Gemini Live'}
+                </strong>
+              </div>
               <div>
                 <span className="text-slate-400">{isVi ? 'Độ phủ 12 Cung: ' : 'Palace Coverage: '}</span>
                 <strong className="font-mono text-[#F5F2EA]">

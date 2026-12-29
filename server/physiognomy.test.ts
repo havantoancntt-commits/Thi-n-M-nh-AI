@@ -101,3 +101,34 @@ test('inferStreamStage progresses cleanly across buffer sizes', () => {
   assert.equal(inferStreamStage(600), 'mapping_palaces');
   assert.equal(inferStreamStage(2000), 'cross_checking');
 });
+
+test('getGeminiApiKey sanitizes quotes and resolves Google API key aliases', async () => {
+  const { getGeminiApiKey, isGeminiConfigured } = await import('./geminiCouncil');
+  const prev = {
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GOOGLE_GENERATIVE_AI_API_KEY: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+    GOOGLE_API_KEY: process.env.GOOGLE_API_KEY,
+  };
+  try {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+    delete process.env.GOOGLE_API_KEY;
+    assert.equal(getGeminiApiKey(), '');
+    assert.equal(isGeminiConfigured(), false);
+
+    process.env.GOOGLE_API_KEY = '  "test-alias-key-123456"  ';
+    assert.equal(getGeminiApiKey(), 'test-alias-key-123456');
+    assert.equal(isGeminiConfigured(), true);
+
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY = "'gen-ai-alias-key-987654'";
+    assert.equal(getGeminiApiKey(), 'gen-ai-alias-key-987654');
+
+    process.env.GEMINI_API_KEY = 'primary-gemini-key-555555';
+    assert.equal(getGeminiApiKey(), 'primary-gemini-key-555555');
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});

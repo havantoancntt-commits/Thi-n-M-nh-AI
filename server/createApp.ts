@@ -948,17 +948,28 @@ export function createApiApp() {
     const mapError = (err: unknown): { httpStatus: number; error: string; message: string } => {
       const code = (err as { code?: string; status?: number })?.code;
       const status = (err as { status?: number })?.status;
+      const rawMsg = String((err as { message?: string })?.message || '');
       if (code === 'GEMINI_API_KEY_NOT_CONFIGURED') {
         return {
           httpStatus: 503,
           error: 'GEMINI_NOT_CONFIGURED',
           message:
             lang === 'en'
-              ? 'Live vision analysis service is not configured yet. Please configure GEMINI_API_KEY in Settings > Secrets.'
-              : 'Dịch vụ phân tích ảnh trực tiếp chưa được cấu hình khóa API trên máy chủ. Vui lòng thiết lập GEMINI_API_KEY trong Settings > Secrets.',
+              ? 'Live AI vision analysis is temporarily unavailable on this server. You can still use the guided camera framing tool and all Bát Tự, Tử Vi, Numerology, and I Ching modules.'
+              : 'Dịch vụ phân tích ảnh AI tạm thời chưa sẵn sàng trên máy chủ này. Bạn vẫn có thể dùng khung căn góc camera và toàn bộ các mục Bát Tự, Tử Vi, Thần số học & Kinh Dịch.',
         };
       }
-      if (status === 429) {
+      if (status === 401 || status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(rawMsg)) {
+        return {
+          httpStatus: 502,
+          error: 'UPSTREAM_AUTH_ERROR',
+          message:
+            lang === 'en'
+              ? 'The vision analysis service could not authenticate right now. Please try again later while the service configuration is updated.'
+              : 'Dịch vụ phân tích ảnh AI chưa thể xác thực kết nối lúc này. Vui lòng thử lại sau khi quản trị viên kiểm tra cấu hình máy chủ.',
+        };
+      }
+      if (status === 429 || /RESOURCE_EXHAUSTED/i.test(rawMsg)) {
         return {
           httpStatus: 429,
           error: 'QUOTA_EXCEEDED',

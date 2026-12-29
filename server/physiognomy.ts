@@ -17,7 +17,7 @@
 import crypto from 'crypto';
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
-import { isGeminiConfigured } from './geminiCouncil';
+import { getGeminiApiKey, isGeminiConfigured } from './geminiCouncil';
 import type { PhysiognomyAnalysis, PhysiognomyAngleInput } from '../src/lib/types';
 
 export const PHYSIOGNOMY_MODEL = 'gemini-helium';
@@ -31,7 +31,7 @@ let cachedAiClient: GoogleGenAI | null = null;
 let cachedApiKey = '';
 
 function getGeminiClient(): GoogleGenAI {
-  const key = (process.env.GEMINI_API_KEY || '').trim();
+  const key = getGeminiApiKey();
   if (!cachedAiClient || cachedApiKey !== key) {
     cachedAiClient = new GoogleGenAI({
       apiKey: key,

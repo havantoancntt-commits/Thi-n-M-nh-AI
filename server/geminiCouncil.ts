@@ -11,8 +11,27 @@ import type { CouncilSession } from '../src/lib/types';
 
 export const COUNCIL_MODEL = 'gemini-helium';
 
+/**
+ * Resolves the server-side Gemini API key from environment variables.
+ * Supports GEMINI_API_KEY (preferred) plus standard Google key aliases,
+ * and strips accidental surrounding quotes/whitespace from hosting dashboards.
+ */
+export function getGeminiApiKey(): string {
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+    process.env.GOOGLE_API_KEY,
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const cleaned = raw.trim().replace(/^['"]+|['"]+$/g, '').trim();
+    if (cleaned.length > 0) return cleaned;
+  }
+  return '';
+}
+
 export function isGeminiConfigured(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 10);
+  return getGeminiApiKey().length > 10;
 }
 
 const COUNCIL_RESPONSE_SCHEMA = {
@@ -111,7 +130,7 @@ export async function runLiveGeminiCouncil(params: {
   }
 
   const ai = new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
+    apiKey: getGeminiApiKey(),
     httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
   });
 
