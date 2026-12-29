@@ -676,7 +676,7 @@ export default function WorkspaceShell({
             onClick={() => navigate('dashboard')}
             className="min-w-0 flex-1 text-left cursor-pointer"
           >
-            <div className="truncate font-display text-[21px] font-semibold leading-none text-[#F5F2EA]">
+            <div className="truncate font-display text-[20px] font-semibold leading-[1.2] tracking-[0.005em] text-[#F5F2EA]">
               Thiên Mệnh AI
             </div>
             <div className="mt-1 font-mono text-[9px] tracking-[0.18em] text-[#D4AF37]/80">

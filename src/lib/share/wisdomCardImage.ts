@@ -97,7 +97,7 @@ export function renderWisdomCardPng(
   // Title
   const title = isVi ? card.titleVi : card.titleEn;
   ctx.fillStyle = '#F8E8B0';
-  ctx.font = '600 60px "Cormorant Garamond", Georgia, serif';
+  ctx.font = '600 58px "Lora", Georgia, serif';
   const titleLines = wrapCanvasText(ctx, title, width - 220);
   let y = 395;
   for (const line of titleLines) {
@@ -145,7 +145,7 @@ export function renderWisdomCardPng(
   // Blessing footer
   const blessing = isVi ? card.blessingVi : card.blessingEn;
   ctx.fillStyle = 'rgba(248, 232, 176, 0.88)';
-  ctx.font = 'italic 30px "Cormorant Garamond", Georgia, serif';
+  ctx.font = 'italic 28px "Lora", Georgia, serif';
   ctx.fillText(blessing, width / 2, height - 186);
 
   ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';

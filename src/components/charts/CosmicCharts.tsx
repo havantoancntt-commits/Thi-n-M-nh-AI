@@ -110,7 +110,7 @@ export function NatalWheelSVG({ chart }: { chart: NatalChart }) {
         );
       })}
 
-      <text x={cx} y={cy - 6} textAnchor="middle" fill="#E5C76B" fontSize="11" fontFamily="Cormorant Garamond, serif">
+      <text x={cx} y={cy - 6} textAnchor="middle" fill="#E5C76B" fontSize="11" fontFamily="Lora, Georgia, serif">
         {chart.sunSign.nameVi}
       </text>
       <text x={cx} y={cy + 10} textAnchor="middle" fill="#94A3B8" fontSize="9.5" fontFamily="IBM Plex Mono, monospace">

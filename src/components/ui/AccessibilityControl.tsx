@@ -72,7 +72,7 @@ export function DisplayPreferencesPanel({ lang }: { lang: Language }) {
                     : 'border-[#F5F2EA]/12 bg-[#060913]/75 text-slate-200 hover:border-[#D4AF37]/45 hover:text-[#F8E8B0]'
                 }`}
               >
-                <span className="font-display text-lg font-semibold leading-none">
+                <span className="font-display text-lg font-semibold leading-[1.2]">
                   {meta.badge}
                 </span>
                 <span className="mt-1 text-xs leading-none">
@@ -313,7 +313,7 @@ export function AccessibilityQuickButton({
                           : 'border-[#F5F2EA]/12 bg-[#060913] text-slate-200 hover:border-[#D4AF37]/45'
                       }`}
                     >
-                      <span className="font-display text-base font-semibold leading-none">
+                      <span className="font-display text-base font-semibold leading-[1.2]">
                         {m.badge}
                       </span>
                       <span className="mt-1 text-[11px] leading-none">

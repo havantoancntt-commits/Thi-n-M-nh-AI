@@ -514,7 +514,7 @@ export function NotificationCenterDrawer({
               <BellRing className="h-4.5 w-4.5 text-[#E5C76B]" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="font-display text-2xl font-semibold leading-none text-[#F5F2EA]">
+              <h2 className="font-display text-2xl font-semibold leading-[1.2] text-[#F5F2EA]">
                 {isVi ? 'Trung tâm Điều hành' : 'Alert Center'}
               </h2>
               <p className="mt-1 text-[11px] text-slate-400">

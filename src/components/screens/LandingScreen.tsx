@@ -72,7 +72,7 @@ export function LandingScreen({
             href="#top"
             className="flex min-w-0 shrink-0 items-baseline gap-2.5 whitespace-nowrap group"
           >
-            <span className="font-display text-[17px] font-semibold leading-none tracking-tight text-[#F5F2EA] transition group-hover:text-[#E5C76B] sm:text-2xl">
+            <span className="font-display text-[17px] font-semibold leading-[1.2] tracking-[0.005em] text-[#F5F2EA] transition group-hover:text-[#E5C76B] sm:text-xl">
               Thiên Mệnh AI
             </span>
             <span className="hidden font-mono text-[10px] tracking-[0.18em] text-[#D4AF37]/80 sm:inline">

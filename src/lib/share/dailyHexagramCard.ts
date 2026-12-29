@@ -150,7 +150,7 @@ export function renderDailyHexagramCardToCanvas(
   );
 
   ctx.fillStyle = '#F5F2EA';
-  ctx.font = '600 70px "Cormorant Garamond", Georgia, serif';
+  ctx.font = '600 66px "Lora", Georgia, serif';
   ctx.fillText(isVi ? p.nameVi : p.nameEn, W / 2, 336);
 
   ctx.fillStyle = 'rgba(203, 213, 225, 0.88)';
@@ -221,7 +221,7 @@ export function renderDailyHexagramCardToCanvas(
   ctx.fillText(isVi ? 'LỜI RĂN HÔM NAY' : 'DAILY REFLECTION', W / 2, 848);
 
   ctx.fillStyle = '#F5F2EA';
-  ctx.font = 'italic 500 42px "Cormorant Garamond", Georgia, serif';
+  ctx.font = 'italic 500 38px "Lora", Georgia, serif';
   const mottoLines = wrapText(ctx, `“${isVi ? insight.mottoVi : insight.mottoEn}”`, W - 200);
   let textY = 912;
   for (const line of mottoLines.slice(0, 4)) {

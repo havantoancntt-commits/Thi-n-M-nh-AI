@@ -214,7 +214,7 @@ export function renderDestinyCardToCanvas(
     ctx.fillText('/ 100 RHYTHM', W / 2, 486);
 
     ctx.fillStyle = '#F5F2EA';
-    ctx.font = '600 58px "Cormorant Garamond", Georgia, serif';
+    ctx.font = '600 58px "Lora", Georgia, serif';
     ctx.fillText(isVi ? modeMeta.vi : modeMeta.en, W / 2, 626);
 
     ctx.fillStyle = '#E5C76B';
@@ -261,7 +261,7 @@ export function renderDestinyCardToCanvas(
       ctx.fillText(cell.label, x + cw / 2, 788);
 
       ctx.fillStyle = '#F5F2EA';
-      ctx.font = '600 32px "Cormorant Garamond", Georgia, serif';
+      ctx.font = '600 32px "Lora", Georgia, serif';
       ctx.fillText(cell.val, x + cw / 2, 838);
 
       ctx.fillStyle = '#94A3B8';
@@ -278,7 +278,7 @@ export function renderDestinyCardToCanvas(
     ctx.stroke();
 
     ctx.fillStyle = '#F8E8B0';
-    ctx.font = 'italic 500 31px "Cormorant Garamond", Georgia, serif';
+    ctx.font = 'italic 500 31px "Lora", Georgia, serif';
     const qLines = wrapText(
       ctx,
       `“${isVi ? pulse.reflectionQuestionVi : pulse.reflectionQuestionEn}”`,
@@ -304,12 +304,12 @@ export function renderDestinyCardToCanvas(
     ctx.stroke();
 
     ctx.fillStyle = '#F8E8B0';
-    ctx.font = '600 96px "Cormorant Garamond", Georgia, serif';
+    ctx.font = '600 96px "Lora", Georgia, serif';
     ctx.fillText(sunSign?.symbol || '☉', W / 2, 430);
 
     // Owner Name
     ctx.fillStyle = '#F5F2EA';
-    ctx.font = '600 68px "Cormorant Garamond", Georgia, serif';
+    ctx.font = '600 68px "Lora", Georgia, serif';
     ctx.fillText(ownerName, W / 2, 594);
 
     if (payload.birth) {
@@ -380,7 +380,7 @@ export function renderDestinyCardToCanvas(
       ctx.fillText(c.label, x + cw / 2, y + 48);
 
       ctx.fillStyle = '#F5F2EA';
-      ctx.font = '600 38px "Cormorant Garamond", Georgia, serif';
+      ctx.font = '600 38px "Lora", Georgia, serif';
       ctx.fillText(c.value, x + cw / 2, y + 102);
 
       ctx.fillStyle = '#94A3B8';
@@ -406,7 +406,7 @@ export function renderDestinyCardToCanvas(
 
   // Footer Attribution & Domain
   ctx.fillStyle = 'rgba(245, 242, 234, 0.85)';
-  ctx.font = '600 24px "Cormorant Garamond", Georgia, serif';
+  ctx.font = '600 24px "Lora", Georgia, serif';
   ctx.fillText('thienmenhai.vercel.app', W / 2, 1228);
 
   ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
