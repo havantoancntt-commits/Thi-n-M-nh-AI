@@ -67,6 +67,15 @@ export const SCREEN_SEO_MAP: Partial<Record<ScreenId, SeoEntry>> = {
       'Reflect with all 64 King Wen I Ching hexagrams, changing lines, and transformed hexagram insights.',
     canonicalPath: '/?screen=kinh-dich',
   },
+  physiognomy: {
+    titleVi: 'Nhân Tướng Học AI Đa Góc | Thiên Mệnh AI',
+    titleEn: 'AI Multi-Angle Physiognomy Studio | Thiên Mệnh AI',
+    descriptionVi:
+      'Hướng dẫn chụp ảnh Camera thông minh tự động căn góc hoặc tải ảnh lên để đối chiếu Tam Đình, Ngũ Quan và 12 Cung khuôn mặt theo tinh thần văn hóa Đông phương.',
+    descriptionEn:
+      'Smart guided multi-angle camera capture or photo upload to reflect on classical Three Zones, Five Organs, and Twelve Facial Palaces without biometric retention.',
+    canonicalPath: '/?screen=physiognomy',
+  },
   astrology: {
     titleVi: 'Bản Đồ Sao Chiêm Tinh Học | Thiên Mệnh AI',
     titleEn: 'Western Tropical Natal Chart | Thiên Mệnh AI',

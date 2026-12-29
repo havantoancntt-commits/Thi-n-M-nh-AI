@@ -26,6 +26,7 @@ import { DailyPulseWidget } from '../ui/DailyPulseWidget';
 import { DailyHexagramWidget } from '../ui/DailyHexagramWidget';
 import { DecisionMirrorWidget } from '../ui/DecisionMirrorWidget';
 import { EveningReflectionWidget } from '../ui/EveningReflectionWidget';
+import { ConvergencePanel } from '../ui/ConvergencePanel';
 import type { ShareCardVariant } from '../../lib/share/destinyCard';
 
 const CITY_PRESETS = [
@@ -156,6 +157,19 @@ export function DashboardScreen({
         batTu={batTu}
         natal={natal}
       />
+
+      {/* Exclusive ODF 5-System Cross-Validation Convergence Matrix */}
+      {batTu && tuVi && natal && numerology && (
+        <ConvergencePanel
+          lang={lang}
+          batTu={batTu}
+          tuVi={tuVi}
+          natal={natal}
+          numerology={numerology}
+          bigFive={bigFive}
+          onNavigate={onNavigate}
+        />
+      )}
 
       {/* Core Metric Strip — Clean single-level cards with tabular numbers */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

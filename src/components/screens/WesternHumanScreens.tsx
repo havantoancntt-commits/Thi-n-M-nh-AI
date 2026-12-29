@@ -42,6 +42,60 @@ export function AstrologyScreen({ lang, chart }: { lang: Language; chart: NatalC
         lang={lang}
       />
 
+      {/* Precision Highlight Strip: Chart Ruler, Lunar Phase, Nodes, Modality */}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Panel className="space-y-1">
+          <p className="text-[11px] font-mono uppercase tracking-wider text-[#E5C76B]">
+            {isVi ? 'Hành tinh Chủ Mệnh' : 'Chart Ruler'}
+          </p>
+          <p className="font-display text-2xl font-semibold text-[#F5F2EA]">
+            {chart.chartRuler.symbol} {isVi ? chart.chartRuler.nameVi : chart.chartRuler.nameEn}
+            {chart.chartRuler.isRetrograde ? ' Rx' : ''}
+          </p>
+          <p className="text-xs text-slate-400">
+            {chart.chartRuler.sign.symbol} {isVi ? chart.chartRuler.sign.nameVi : chart.chartRuler.sign.nameEn} · H{chart.chartRuler.house}
+          </p>
+        </Panel>
+
+        <Panel className="space-y-1">
+          <p className="text-[11px] font-mono uppercase tracking-wider text-[#E5C76B]">
+            {isVi ? 'Pha Trăng lúc sinh' : 'Birth Lunar Phase'}
+          </p>
+          <p className="font-display text-xl font-semibold text-[#F5F2EA]">
+            {isVi ? chart.lunarPhase.phaseVi : chart.lunarPhase.phaseEn}
+          </p>
+          <p className="text-xs text-slate-400">
+            {chart.lunarPhase.illuminationPct}% · {chart.lunarPhase.archetypeVi}
+          </p>
+        </Panel>
+
+        <Panel className="space-y-1">
+          <p className="text-[11px] font-mono uppercase tracking-wider text-[#E5C76B]">
+            {isVi ? 'Bắc / Nam Giao (Nodes)' : 'Lunar Nodes'}
+          </p>
+          <p className="text-sm font-medium text-[#F5F2EA]">
+            ☊ {chart.northNode.sign.nameVi} ({chart.northNode.degreeInSign}° · H{chart.northNode.house})
+          </p>
+          <p className="text-xs text-slate-400">
+            ☋ {chart.southNode.sign.nameVi} ({chart.southNode.degreeInSign}° · H{chart.southNode.house})
+          </p>
+        </Panel>
+
+        <Panel className="space-y-1">
+          <p className="text-[11px] font-mono uppercase tracking-wider text-[#E5C76B]">
+            {isVi ? 'Phẩm chất (Modalities)' : 'Modalities'}
+          </p>
+          <div className="flex items-center justify-between pt-1 font-mono text-xs tabular-nums text-slate-200">
+            <span>{isVi ? 'Tiên phong' : 'Cardinal'}: <strong>{chart.modalityBalance.Cardinal}</strong></span>
+            <span>{isVi ? 'Kiên định' : 'Fixed'}: <strong>{chart.modalityBalance.Fixed}</strong></span>
+            <span>{isVi ? 'Linh hoạt' : 'Mutable'}: <strong>{chart.modalityBalance.Mutable}</strong></span>
+          </div>
+          <p className="text-[11px] text-slate-400">
+            {isVi ? 'Lửa' : 'Fire'} {chart.elementBalance.Fire} · {isVi ? 'Đất' : 'Earth'} {chart.elementBalance.Earth} · {isVi ? 'Khí' : 'Air'} {chart.elementBalance.Air} · {isVi ? 'Nước' : 'Water'} {chart.elementBalance.Water}
+          </p>
+        </Panel>
+      </div>
+
       <div className="grid gap-6 xl:grid-cols-12">
         <Panel className="xl:col-span-5">
           <NatalWheelSVG chart={natalOrChart(chart)} />
@@ -52,7 +106,7 @@ export function AstrologyScreen({ lang, chart }: { lang: Language; chart: NatalC
 
         <Panel className="xl:col-span-7 space-y-4">
           <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
-            {isVi ? 'Vị trí 10 thiên thể' : 'Planetary Positions'}
+            {isVi ? 'Vị trí 10 thiên thể & trạng thái nghịch hành (Rx)' : 'Planetary Positions & Retrogrades'}
           </h2>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs tabular-nums">
@@ -70,6 +124,9 @@ export function AstrologyScreen({ lang, chart }: { lang: Language; chart: NatalC
                   <tr key={p.id}>
                     <td className="py-2.5 pr-3 font-medium text-[#F5F2EA] whitespace-nowrap">
                       {p.symbol} {isVi ? p.nameVi : p.nameEn}
+                      {p.isRetrograde && (
+                        <span className="ml-1.5 font-mono text-[10px] font-semibold text-amber-300">Rx</span>
+                      )}
                     </td>
                     <td className="py-2.5 pr-3 text-[#E5C76B] whitespace-nowrap">
                       {p.sign.symbol} {isVi ? p.sign.nameVi : p.sign.nameEn}
@@ -109,7 +166,10 @@ export function AstrologyScreen({ lang, chart }: { lang: Language; chart: NatalC
           <div className="divide-y divide-[#F5F2EA]/5 text-xs">
             {chart.transitsNow.map((t) => (
               <div key={t.planet} className="py-2">
-                <span className="font-medium text-[#E5C76B]">{t.planet}</span>
+                <span className="font-medium text-[#E5C76B]">
+                  {t.planet}
+                  {t.isRetrograde ? ' (Rx)' : ''}
+                </span>
                 <span className="text-slate-400"> · {t.note}</span>
               </div>
             ))}

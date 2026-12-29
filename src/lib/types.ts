@@ -22,6 +22,7 @@ export type ScreenId =
   | 'tu-vi'
   | 'bat-tu'
   | 'kinh-dich'
+  | 'physiognomy'
   | 'numerology'
   | 'astrology'
   | 'psychology'
@@ -452,3 +453,69 @@ export interface AppConfigStatus {
   version: string;
   modelName: string;
 }
+
+export type PhysiognomyRegionStatus = 'OBSERVED' | 'PARTIAL' | 'UNOBSERVABLE';
+
+export interface PhysiognomyAngleInput {
+  angle: 'front' | 'left45' | 'right45';
+  mimeType: string;
+  dataBase64: string;
+}
+
+export interface PhysiognomyTamDinhItem {
+  zone: 'Thượng Đình' | 'Trung Đình' | 'Hạ Đình';
+  span: string;
+  status: PhysiognomyRegionStatus;
+  visualObservation: string;
+  symbolicMeaning: string;
+  proportionNote: string;
+}
+
+export interface PhysiognomyNguQuanItem {
+  organ: string;
+  classicalName: string;
+  status: PhysiognomyRegionStatus;
+  visualObservation: string;
+  classicalMeaning: string;
+  temperamentReflection: string;
+}
+
+export interface PhysiognomyPalaceItem {
+  palace: string;
+  area: string;
+  status: PhysiognomyRegionStatus;
+  observation: string;
+  symbolicReading: string;
+}
+
+export interface PhysiognomyAnalysis {
+  analysisId: string;
+  modelVersion: string;
+  epistemicClass: 'SYMBOLIC';
+  analyzedAt: string;
+  processingMs?: number;
+  faceDetected: boolean;
+  imageQualitySummary: string;
+  anglesReceived: string[];
+  retakeAdvice: string[];
+  elementArchetype: {
+    primaryElement: 'Kim' | 'Mộc' | 'Thủy' | 'Hỏa' | 'Thổ' | 'Chưa đủ dữ liệu';
+    secondaryElement: string;
+    faceShape: string;
+    visualEvidence: string;
+    classicalInterpretation: string;
+  };
+  tamDinh: PhysiognomyTamDinhItem[];
+  nguQuan: PhysiognomyNguQuanItem[];
+  twelvePalaces: PhysiognomyPalaceItem[];
+  tuongMenhCrossCheck: {
+    hasBirthContext: boolean;
+    alignmentLabel: string;
+    synthesis: string;
+  };
+  keyStrengths: string[];
+  growthSuggestions: string[];
+  limitationsAndHonesty: string[];
+  ethicsNote: string;
+}
+

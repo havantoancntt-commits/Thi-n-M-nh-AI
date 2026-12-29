@@ -65,6 +65,11 @@ import { getVapidPublicInfo, sendWebPushMessage } from './pushService';
 import { isWithinQuietHours } from '../src/lib/notifications/smartEngine';
 import { getAiGatewayStatus, runSmartCouncilGateway } from './aiGateway';
 import {
+  decodeAndValidatePortrait,
+  physiognomyRequestSchema,
+  runPhysiognomyAnalysis,
+} from './physiognomy';
+import {
   MCP_PROTOCOL_VERSION,
   MCP_RESOURCES,
   MCP_SERVER_INFO,
@@ -393,6 +398,7 @@ const ALLOWED_SCREENS = new Set<ScreenId>([
   'tu-vi',
   'bat-tu',
   'kinh-dich',
+  'physiognomy',
   'numerology',
   'astrology',
   'psychology',
@@ -437,7 +443,7 @@ export function createApiApp() {
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     res.setHeader(
       'Permissions-Policy',
-      'camera=(), microphone=(self), geolocation=(), payment=(), usb=(), browsing-topics=()'
+      'camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), browsing-topics=()'
     );
     const isLocalHttp =
       req.hostname === 'localhost' ||
@@ -478,8 +484,16 @@ export function createApiApp() {
   // Layered exploit probe blocker, jail check, query sanitizer & global burst DDoS limiter
   app.use(createShieldMiddleware(securityShield));
 
-  // Tightened payload size limits to prevent large-body memory exhaustion
-  app.use(express.json({ limit: '100kb', strict: true }));
+  // Route-scoped body limit ONLY for portrait upload analysis; all other endpoints stay capped at 100kb
+  const physiognomyJsonParser = express.json({ limit: '6mb', strict: true });
+  const defaultJsonParser = express.json({ limit: '100kb', strict: true });
+  app.use((req, res, next) => {
+    if (req.method === 'POST' && req.path === '/api/physiognomy/analyze') {
+      physiognomyJsonParser(req, res, next);
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
   app.use(express.text({ type: 'text/plain', limit: '4kb' }));
 
   // Prototype-pollution, deep-JSON bomb & oversized-array defense
@@ -893,6 +907,123 @@ export function createApiApp() {
         error: 'COUNCIL_ENGINE_ERROR',
         message: 'Không thể khởi tạo phiên phân tích Hội đồng lúc này.',
       });
+    }
+  });
+
+  // ---------- AI Physiognomy Studio (Stateless, Zero Biometric Retention) ----------
+  app.post('/api/physiognomy/analyze', rateLimit(8, 60_000, true), async (req: Request, res: Response) => {
+    const parsed = physiognomyRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'VALIDATION_ERROR',
+        message:
+          parsed.error.issues[0]?.message ||
+          'Vui lòng đồng ý điều khoản xử lý ảnh tạm thời và cung cấp tối thiểu 1 ảnh khuôn mặt hợp lệ (tối đa 3 góc).',
+      });
+      return;
+    }
+
+    const validatedImages: Array<{
+      angle: 'front' | 'left45' | 'right45';
+      mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+      cleanBase64: string;
+    }> = [];
+
+    for (const img of parsed.data.images) {
+      const check = decodeAndValidatePortrait(img);
+      if (!check.ok) {
+        res.status(400).json({ error: check.code, message: check.message });
+        return;
+      }
+      validatedImages.push({
+        angle: img.angle,
+        mimeType: check.mimeType,
+        cleanBase64: check.cleanBase64,
+      });
+    }
+
+    const wantsStream = (req.headers.accept || '').includes('text/event-stream');
+    const lang = parsed.data.language;
+
+    const mapError = (err: unknown): { httpStatus: number; error: string; message: string } => {
+      const code = (err as { code?: string; status?: number })?.code;
+      const status = (err as { status?: number })?.status;
+      if (code === 'GEMINI_API_KEY_NOT_CONFIGURED') {
+        return {
+          httpStatus: 503,
+          error: 'GEMINI_NOT_CONFIGURED',
+          message:
+            lang === 'en'
+              ? 'Live vision analysis service is not configured yet. Please configure GEMINI_API_KEY in Settings > Secrets.'
+              : 'Dịch vụ phân tích ảnh trực tiếp chưa được cấu hình khóa API trên máy chủ. Vui lòng thiết lập GEMINI_API_KEY trong Settings > Secrets.',
+        };
+      }
+      if (status === 429) {
+        return {
+          httpStatus: 429,
+          error: 'QUOTA_EXCEEDED',
+          message:
+            lang === 'en'
+              ? 'Vision service quota reached. Please try again shortly.'
+              : 'Dịch vụ phân tích đang đạt giới hạn lượt gọi. Vui lòng thử lại sau ít phút.',
+        };
+      }
+      console.error('Physiognomy analysis error:', err);
+      return {
+        httpStatus: 502,
+        error: 'PHYSIOGNOMY_ENGINE_ERROR',
+        message:
+          lang === 'en'
+            ? 'Could not analyze the portrait right now. Please try again with a clearer image.'
+            : 'Không thể hoàn tất phân tích hình ảnh lúc này. Vui lòng thử lại với ảnh rõ nét hơn.',
+      };
+    };
+
+    if (wantsStream) {
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-store, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders();
+
+      let closed = false;
+      res.on('close', () => {
+        closed = true;
+      });
+      const emit = (event: string, data: unknown) => {
+        if (closed) return;
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
+
+      emit('progress', { stage: 'validating', charsReceived: 0, elapsedMs: 0 });
+      try {
+        const analysis = await runPhysiognomyAnalysis({
+          language: lang,
+          images: validatedImages,
+          birthContext: parsed.data.birthContext,
+          onProgress: (evt) => emit('progress', evt),
+        });
+        emit('result', { analysis });
+      } catch (err) {
+        const mapped = mapError(err);
+        emit('error', { error: mapped.error, message: mapped.message });
+      } finally {
+        if (!closed) res.end();
+      }
+      return;
+    }
+
+    try {
+      const analysis = await runPhysiognomyAnalysis({
+        language: lang,
+        images: validatedImages,
+        birthContext: parsed.data.birthContext,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ analysis });
+    } catch (err) {
+      const mapped = mapError(err);
+      res.status(mapped.httpStatus).json({ error: mapped.error, message: mapped.message });
     }
   });
 

@@ -42,6 +42,7 @@ export interface PlanetPosition {
   sign: ZodiacSign;
   degreeInSign: number; // 0..30
   house: number; // 1..12 Whole Sign
+  isRetrograde?: boolean;
   meaning: string;
 }
 
@@ -56,6 +57,24 @@ export interface PlanetaryAspect {
   nature: 'Hài hòa' | 'Thử thách' | 'Tập trung';
 }
 
+export interface ChartRulerInfo {
+  planetId: string;
+  nameVi: string;
+  nameEn: string;
+  symbol: string;
+  sign: ZodiacSign;
+  house: number;
+  isRetrograde: boolean;
+}
+
+export interface LunarPhaseInfo {
+  angleDeg: number; // 0..360 elongation Moon - Sun
+  illuminationPct: number; // 0..100
+  phaseVi: string;
+  phaseEn: string;
+  archetypeVi: string;
+}
+
 export interface NatalChart {
   epistemicClass: 'SYMBOLIC';
   zodiacSystem: string;
@@ -65,10 +84,15 @@ export interface NatalChart {
   moonSign: ZodiacSign;
   ascendant: { longitude: number; sign: ZodiacSign; degreeInSign: number };
   midheaven: { longitude: number; sign: ZodiacSign; degreeInSign: number };
+  northNode: { longitude: number; sign: ZodiacSign; degreeInSign: number; house: number };
+  southNode: { longitude: number; sign: ZodiacSign; degreeInSign: number; house: number };
+  chartRuler: ChartRulerInfo;
+  lunarPhase: LunarPhaseInfo;
   planets: PlanetPosition[];
   aspects: PlanetaryAspect[];
-  transitsNow: { planet: string; currentSign: ZodiacSign; natalHouse: number; note: string }[];
+  transitsNow: { planet: string; currentSign: ZodiacSign; natalHouse: number; isRetrograde?: boolean; note: string }[];
   elementBalance: Record<'Fire' | 'Earth' | 'Air' | 'Water', number>;
+  modalityBalance: Record<'Cardinal' | 'Fixed' | 'Mutable', number>;
   ephemerisNote: string;
 }
 
@@ -221,6 +245,64 @@ const ASPECT_DEFS: { type: PlanetaryAspect['type']; typeVi: string; angle: numbe
   { type: 'Opposition', typeVi: 'Đối đỉnh', angle: 180, orb: 7, nature: 'Thử thách' },
 ];
 
+const SIGN_MODALITY: ('Cardinal' | 'Fixed' | 'Mutable')[] = [
+  'Cardinal', 'Fixed', 'Mutable', // Aries, Taurus, Gemini
+  'Cardinal', 'Fixed', 'Mutable', // Cancer, Leo, Virgo
+  'Cardinal', 'Fixed', 'Mutable', // Libra, Scorpio, Sagittarius
+  'Cardinal', 'Fixed', 'Mutable', // Capricorn, Aquarius, Pisces
+];
+
+// Classical/modern ruler of each sign for Chart Ruler synthesis
+const SIGN_RULER_ID: string[] = [
+  'mars', 'venus', 'mercury', 'moon', 'sun', 'mercury',
+  'venus', 'pluto', 'jupiter', 'saturn', 'uranus', 'neptune',
+];
+
+function computeMeanLunarNode(d: number): number {
+  // Jean Meeus Astronomical Algorithms Ch. 47 — Mean Longitude of Ascending Node (Ω)
+  const T = d / 36525;
+  return norm360(
+    125.04452 - 1934.136261 * T + 0.0020708 * T * T + (T * T * T) / 450000
+  );
+}
+
+function isPlanetRetrogradeAt(planetId: string, d: number): boolean {
+  if (planetId === 'sun' || planetId === 'moon') return false;
+  const lonBefore = computeGeocentricLon(planetId, d - 0.5);
+  const lonAfter = computeGeocentricLon(planetId, d + 0.5);
+  let delta = lonAfter - lonBefore;
+  if (delta > 180) delta -= 360;
+  if (delta < -180) delta += 360;
+  return delta < 0;
+}
+
+function computeLunarPhase(sunLon: number, moonLon: number): LunarPhaseInfo {
+  const angle = norm360(moonLon - sunLon);
+  const illuminationPct = Math.round(((1 - Math.cos(angle * DEG)) / 2) * 100);
+  if (angle < 22.5 || angle >= 337.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: 'Trăng Non (Sóc)', phaseEn: 'New Moon', archetypeVi: 'Khởi phát bản năng, gieo ý niệm mới.' };
+  }
+  if (angle < 67.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: 'Trăng Lưỡi Liềm Đầu Tháng', phaseEn: 'Waxing Crescent', archetypeVi: 'Vươn lên từ thử thách, bồi đắp quyết tâm.' };
+  }
+  if (angle < 112.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: 'Trăng Thượng Huyền', phaseEn: 'First Quarter', archetypeVi: 'Hành động dứt khoát, vượt qua ngã rẽ.' };
+  }
+  if (angle < 157.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: 'Trăng Trương Khuyết', phaseEn: 'Waxing Gibbous', archetypeVi: 'Tinh chỉnh kỹ năng, hoàn thiện chi tiết.' };
+  }
+  if (angle < 202.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: 'Trăng Tròn (Vọng)', phaseEn: 'Full Moon', archetypeVi: 'Sáng tỏ nhận thức, cân bằng đối cực.' };
+  }
+  if (angle < 247.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: 'Trăng Sau Rằm', phaseEn: 'Waning Gibbous', archetypeVi: 'Chia sẻ tri thức, truyền đạt kinh nghiệm.' };
+  }
+  if (angle < 292.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: 'Trăng Hạ Huyền', phaseEn: 'Last Quarter', archetypeVi: 'Phản tư, buông bỏ khuôn mẫu cũ.' };
+  }
+  return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: 'Trăng Tàn (Balsamic)', phaseEn: 'Waning Crescent', archetypeVi: 'Chiều sâu trực giác, chuẩn bị chu kỳ mới.' };
+}
+
 export function calculateNatalChart(profile: BirthProfile, referenceDate = new Date()): NatalChart {
   const tz = profile.timezoneOffsetHours ?? 7;
   const solar =
@@ -242,6 +324,7 @@ export function calculateNatalChart(profile: BirthProfile, referenceDate = new D
     const { sign, degreeInSign } = signFromLon(lon);
     // Whole Sign house placement relative to Ascendant sign
     const house = ((sign.index - ascInfo.sign.index + 12) % 12) + 1;
+    const isRetrograde = isPlanetRetrogradeAt(pm.id, d);
     return {
       id: pm.id,
       nameVi: pm.nameVi,
@@ -251,11 +334,35 @@ export function calculateNatalChart(profile: BirthProfile, referenceDate = new D
       sign,
       degreeInSign,
       house,
+      isRetrograde,
       meaning: pm.meaning,
     };
   });
 
-  // Compute major aspects among the first 7 classical planets + outer
+  // Mean Lunar Nodes (North Node ☊ / South Node ☋)
+  const nnLon = computeMeanLunarNode(d);
+  const snLon = norm360(nnLon + 180);
+  const nnInfo = signFromLon(nnLon);
+  const snInfo = signFromLon(snLon);
+  const nnHouse = ((nnInfo.sign.index - ascInfo.sign.index + 12) % 12) + 1;
+  const snHouse = ((snInfo.sign.index - ascInfo.sign.index + 12) % 12) + 1;
+
+  // Chart Ruler (ruler of Ascendant sign)
+  const rulerId = SIGN_RULER_ID[ascInfo.sign.index] ?? 'sun';
+  const rulerPlanet = planets.find((p) => p.id === rulerId) ?? planets[0];
+  const chartRuler: ChartRulerInfo = {
+    planetId: rulerPlanet.id,
+    nameVi: rulerPlanet.nameVi,
+    nameEn: rulerPlanet.nameEn,
+    symbol: rulerPlanet.symbol,
+    sign: rulerPlanet.sign,
+    house: rulerPlanet.house,
+    isRetrograde: Boolean(rulerPlanet.isRetrograde),
+  };
+
+  const lunarPhase = computeLunarPhase(planets[0].longitude, planets[1].longitude);
+
+  // Compute major aspects among the 10 bodies
   const aspects: PlanetaryAspect[] = [];
   for (let i = 0; i < planets.length; i++) {
     for (let j = i + 1; j < planets.length; j++) {
@@ -293,19 +400,23 @@ export function calculateNatalChart(profile: BirthProfile, referenceDate = new D
   const transitsNow = transitPlanets.map((pid) => {
     const meta = PLANET_META.find((p) => p.id === pid)!;
     const lon = computeGeocentricLon(pid, dRef);
+    const rx = isPlanetRetrogradeAt(pid, dRef);
     const { sign } = signFromLon(lon);
     const natalHouse = ((sign.index - ascInfo.sign.index + 12) % 12) + 1;
     return {
       planet: meta.nameVi,
       currentSign: sign,
       natalHouse,
-      note: `Quá cảnh tại cung ${sign.nameVi}, nhà số ${natalHouse} (Whole Sign).`,
+      isRetrograde: rx,
+      note: `Quá cảnh tại cung ${sign.nameVi}${rx ? ' (Nghịch hành Rx)' : ''}, nhà số ${natalHouse} (Whole Sign).`,
     };
   });
 
   const elementBalance: NatalChart['elementBalance'] = { Fire: 0, Earth: 0, Air: 0, Water: 0 };
+  const modalityBalance: NatalChart['modalityBalance'] = { Cardinal: 0, Fixed: 0, Mutable: 0 };
   planets.forEach((p) => {
     elementBalance[p.sign.element] += 1;
+    modalityBalance[SIGN_MODALITY[p.sign.index]] += 1;
   });
 
   const sunSign = planets[0].sign;
@@ -320,11 +431,16 @@ export function calculateNatalChart(profile: BirthProfile, referenceDate = new D
     moonSign,
     ascendant: { longitude: Number(ascLon.toFixed(2)), sign: ascInfo.sign, degreeInSign: ascInfo.degreeInSign },
     midheaven: { longitude: Number(mcLon.toFixed(2)), sign: mcInfo.sign, degreeInSign: mcInfo.degreeInSign },
+    northNode: { longitude: Number(nnLon.toFixed(2)), sign: nnInfo.sign, degreeInSign: nnInfo.degreeInSign, house: nnHouse },
+    southNode: { longitude: Number(snLon.toFixed(2)), sign: snInfo.sign, degreeInSign: snInfo.degreeInSign, house: snHouse },
+    chartRuler,
+    lunarPhase,
     planets,
     aspects: aspects.slice(0, 14),
     transitsNow,
     elementBalance,
+    modalityBalance,
     ephemerisNote:
-      'Tính toán theo phương trình quỹ đạo Kepler J2000.0 (Jean Meeus / Schlyter), sai số xấp xỉ ≤ 0.5°–1° cho hành tinh ngoài. Mang ý nghĩa biểu tượng văn hóa, không dùng để khẳng định sự kiện khoa học chắc chắn.',
+      'Tính toán theo phương trình quỹ đạo Kepler J2000.0 (Jean Meeus / Schlyter), tích hợp phát hiện Nghịch hành (Rx), Bắc/Nam Giao (La Hầu/Kế Đô) và Pha Trăng lúc sinh. Mang ý nghĩa biểu tượng văn hóa, không thay thế khẳng định khoa học.',
   };
 }

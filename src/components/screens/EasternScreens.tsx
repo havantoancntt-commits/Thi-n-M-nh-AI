@@ -61,6 +61,9 @@ export function TuViScreen({ lang, chart }: { lang: Language; chart: TuViChart }
           <p className="mt-1 text-xs text-slate-400">
             Mệnh: {chart.menhBranchName} · Thân: {chart.thanBranchName} · Tử Vi: {chart.tuViStarBranchName}
           </p>
+          <p className="mt-0.5 text-[11px] text-slate-300">
+            Chủ Mệnh: <span className="text-[#E5C76B]">{chart.chuMenhStar}</span> · Chủ Thân: <span className="text-[#E5C76B]">{chart.chuThanStar}</span>
+          </p>
           <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[#F5F2EA]/10 pt-3 text-xs text-slate-300">
             {chart.tuHoa.map((h) => (
               <div key={h.label}>
@@ -110,8 +113,9 @@ export function TuViScreen({ lang, chart }: { lang: Language; chart: TuViChart }
                   ))
                 )}
               </div>
-              <div className="font-mono text-[10px] tabular-nums text-slate-500">
-                ĐV {p.majorLimitStartAge}–{p.majorLimitStartAge + 9}
+              <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-slate-500">
+                <span>ĐV {p.majorLimitStartAge}–{p.majorLimitStartAge + 9}</span>
+                <span className="text-slate-400">{p.trangSinhStage}</span>
               </div>
             </button>
           );
@@ -139,6 +143,15 @@ export function TuViScreen({ lang, chart }: { lang: Language; chart: TuViChart }
               <p className="mt-1 text-slate-400">{s.note}</p>
             </div>
           ))}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F5F2EA]/10 pt-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
+            {chart.tamPhuongTuChinh.map((tp) => (
+              <span key={tp.role}>
+                <span className="text-[#E5C76B]">{tp.role}:</span> {tp.branchName} ({tp.mainStars.length ? tp.mainStars.join(', ') : 'Vô chính diệu'})
+              </span>
+            ))}
+          </div>
         </div>
         <p className="border-t border-[#F5F2EA]/10 pt-3 text-[11px] text-slate-500">
           {chart.ruleSource} · {chart.notes.join(' ')}
@@ -219,6 +232,61 @@ export function BatTuScreen({ lang, chart }: { lang: Language; chart: BatTuChart
               </tbody>
             </table>
           </div>
+        </Panel>
+      </div>
+
+      {/* Interactions, Không Vong & Classical Thần Sát */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Panel className="space-y-3">
+          <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
+            {isVi ? 'Hợp – Xung – Hại & Không Vong' : 'Pillar Interactions & Emptiness'}
+          </h2>
+          <p className="text-xs text-slate-300">
+            {isVi ? 'Tuần Không (theo Nhật Trụ):' : 'Emptiness (Day Pillar):'}{' '}
+            <strong className="font-mono text-[#E5C76B]">{chart.khongVongBranches.join(' · ')}</strong>
+          </p>
+          {chart.interactions.length === 0 ? (
+            <p className="text-xs text-slate-400">
+              {isVi ? 'Bốn trụ ở trạng thái trung hòa, chưa tạo cặp Ngũ Hợp / Lục Xung nổi bật.' : 'Balanced pillars with no strong combine/clash pairs.'}
+            </p>
+          ) : (
+            <div className="divide-y divide-[#F5F2EA]/6 text-xs">
+              {chart.interactions.map((item, idx) => (
+                <div key={idx} className="py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-[#F5F2EA]">{item.kind}: {item.pair}</span>
+                    <span className={item.nature === 'Hài hòa' ? 'text-emerald-300' : item.nature === 'Chuyển hóa' ? 'text-[#E5C76B]' : 'text-amber-300'}>
+                      {item.nature}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-slate-400">{item.note}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </Panel>
+
+        <Panel className="space-y-3">
+          <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
+            {isVi ? 'Thần Sát cổ điển hiện diện' : 'Classical Auxiliary Stars'}
+          </h2>
+          {chart.thanSat.length === 0 ? (
+            <p className="text-xs text-slate-400">
+              {isVi ? 'Chưa gặp Thiên Ất Quý Nhân, Văn Xương, Dịch Mã hay Đào Hoa ngay trong 4 chi nguyên cục.' : 'No highlighted classical auxiliary stars inside the 4 natal branches.'}
+            </p>
+          ) : (
+            <div className="divide-y divide-[#F5F2EA]/6 text-xs">
+              {chart.thanSat.map((ts) => (
+                <div key={ts.name} className="py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-[#E5C76B]">{ts.name}</span>
+                    <span className="font-mono text-[11px] text-slate-300">{ts.pillarLabels.join(', ')} ({ts.branches.join('/')})</span>
+                  </div>
+                  <p className="mt-0.5 text-slate-400">{ts.note}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </Panel>
       </div>
 
@@ -362,9 +430,15 @@ export function KinhDichScreen({
           ))}
         </div>
 
-        <p className="border-t border-[#F5F2EA]/10 pt-3 text-xs text-slate-300">
-          {result.reflectionNote} — <span className="text-slate-500">{result.method}</span>
-        </p>
+        <div className="space-y-1.5 border-t border-[#F5F2EA]/10 pt-3 text-xs">
+          <p className="text-slate-300">
+            <strong className="text-[#E5C76B]">{result.elementDynamic.relation}</strong> — {result.elementDynamic.note}
+          </p>
+          <p className="text-slate-400">
+            {isVi ? `Cân bằng 6 hào: ${result.yangCount} Dương / ${result.yinCount} Âm · ` : `Balance: ${result.yangCount} Yang / ${result.yinCount} Yin · `}
+            {result.reflectionNote} — <span className="text-slate-500">{result.method}</span>
+          </p>
+        </div>
       </Panel>
 
       <Panel className="space-y-4">
@@ -437,21 +511,53 @@ export function NumerologyScreen({
         lang={lang}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
         {[
           { label: isVi ? 'Số chủ đạo' : 'Life Path', value: numerology.lifePath, note: numerology.meanings.lifePath.title },
           { label: isVi ? 'Ngày sinh' : 'Birthday', value: numerology.birthdayNumber, note: isVi ? 'Năng lực bẩm sinh' : 'Innate style' },
           { label: isVi ? 'Biểu đạt (Tên)' : 'Expression', value: numerology.expressionNumber, note: numerology.meanings.expression.title },
-          { label: isVi ? 'Linh hồn (Nguyên âm)' : 'Soul Urge', value: numerology.soulUrgeNumber, note: numerology.meanings.soulUrge.title },
-          { label: isVi ? 'Năm cá nhân' : 'Personal Year', value: numerology.personalYear, note: numerology.meanings.personalYear.title },
+          { label: isVi ? 'Linh hồn' : 'Soul Urge', value: numerology.soulUrgeNumber, note: numerology.meanings.soulUrge.title },
+          { label: isVi ? 'Trưởng thành' : 'Maturity', value: numerology.maturityNumber, note: numerology.meanings.maturity?.title ?? (isVi ? 'Đích hội tụ' : 'Synthesis') },
+          { label: isVi ? 'Năm cá nhân' : 'Personal Year', value: numerology.personalYear, note: `${isVi ? 'Tháng' : 'M'} ${numerology.personalMonth} · ${isVi ? 'Ngày' : 'D'} ${numerology.personalDay}` },
         ].map((item) => (
           <Panel key={item.label} className="space-y-1 text-center">
             <p className="text-xs text-slate-400">{item.label}</p>
             <p className="font-display text-4xl font-semibold tabular-nums text-[#E5C76B]">{item.value}</p>
-            <p className="text-xs text-slate-300">{item.note}</p>
+            <p className="text-[11px] text-slate-300">{item.note}</p>
           </Panel>
         ))}
       </div>
+
+      {/* 4 Classical Pinnacles & Challenges + Karmic Debt */}
+      <Panel className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
+            {isVi ? '4 Đỉnh Cao Cuộc Đời & Thách Thức' : '4 Life Pinnacles & Challenges'}
+          </h2>
+          <span className="font-mono text-xs text-slate-400">
+            {isVi ? `Cân bằng: ${numerology.balanceNumber || '—'}` : `Balance: ${numerology.balanceNumber || '—'}`}
+          </span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {numerology.pinnacles.map((pin) => (
+            <div key={pin.index} className="rounded-xl border border-[#D4AF37]/18 bg-[#060913]/65 p-3.5 text-center">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                {isVi ? `Chặng ${pin.index}` : `Stage ${pin.index}`} · {pin.ageRange}
+              </p>
+              <p className="mt-1 font-display text-3xl font-semibold text-[#E5C76B]">{pin.number}</p>
+              <p className="text-xs text-slate-300">
+                {isVi ? `Bài học thử thách: ${pin.challenge}` : `Challenge: ${pin.challenge}`}
+              </p>
+            </div>
+          ))}
+        </div>
+        {numerology.karmicDebts.length > 0 && (
+          <div className="border-t border-[#F5F2EA]/8 pt-3 text-xs text-amber-200/90">
+            <strong>{isVi ? 'Chỉ số Nợ Nghiệp (tổng chưa rút gọn): ' : 'Karmic Debt indicators: '}</strong>
+            {numerology.karmicDebts.join(' · ')}
+          </div>
+        )}
+      </Panel>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel className="space-y-4">
@@ -493,21 +599,27 @@ export function NumerologyScreen({
           </h2>
           <p className="text-sm text-[#E5C76B]">{batTrach.quaiName} · {batTrach.group}</p>
           <div className="grid gap-3 sm:grid-cols-2 text-xs">
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <p className="font-semibold text-emerald-300">{isVi ? '4 Hướng ưu tiên (Cát)' : 'Favorable'}</p>
               {batTrach.favorableDirections.map((d) => (
-                <div key={d.direction} className="flex justify-between border-b border-[#F5F2EA]/5 pb-1">
-                  <span className="text-[#F5F2EA]">{d.direction}</span>
-                  <span className="text-slate-400">{d.star}</span>
+                <div key={d.direction} className="border-b border-[#F5F2EA]/5 pb-1.5">
+                  <div className="flex justify-between">
+                    <span className="font-medium text-[#F5F2EA]">{d.direction}</span>
+                    <span className="text-[#E5C76B]">{d.star}</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-400">{d.note}</p>
                 </div>
               ))}
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <p className="font-semibold text-amber-300">{isVi ? '4 Hướng lưu ý sắp xếp' : 'Caution'}</p>
               {batTrach.cautionDirections.map((d) => (
-                <div key={d.direction} className="flex justify-between border-b border-[#F5F2EA]/5 pb-1">
-                  <span className="text-slate-300">{d.direction}</span>
-                  <span className="text-slate-500">{d.star}</span>
+                <div key={d.direction} className="border-b border-[#F5F2EA]/5 pb-1.5">
+                  <div className="flex justify-between">
+                    <span className="font-medium text-slate-200">{d.direction}</span>
+                    <span className="text-slate-400">{d.star}</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500">{d.note}</p>
                 </div>
               ))}
             </div>

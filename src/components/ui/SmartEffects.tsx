@@ -482,6 +482,7 @@ const COMMAND_MODULES: { id: ScreenId; groupVi: string; groupEn: string; keyword
   { id: 'tu-vi', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'tu vi 12 cung sao nam phai' },
   { id: 'bat-tu', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'bat tu tu tru ngu hanh thap than' },
   { id: 'kinh-dich', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'kinh dich 64 que gieo que hao' },
+  { id: 'physiognomy', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'nhan tuong hoc khuon mat camera anh tam dinh ngu quan 12 cung' },
   { id: 'numerology', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'than so hoc phong thuy bat trach' },
   { id: 'astrology', groupVi: 'Phương Tây & Tâm lý', groupEn: 'Western', keywords: 'chiem tinh natal wheel cung hoang dao' },
   { id: 'psychology', groupVi: 'Phương Tây & Tâm lý', groupEn: 'Psychology', keywords: 'tam ly big five hanh vi' },

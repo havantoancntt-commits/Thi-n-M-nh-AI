@@ -57,6 +57,7 @@ export const NAV_LABELS: Record<ScreenId, { vi: string; en: string }> = {
   'tu-vi': { vi: 'Tử Vi Đẩu Số', en: 'Tu Vi Chart' },
   'bat-tu': { vi: 'Bát Tự Tứ Trụ', en: 'Four Pillars' },
   'kinh-dich': { vi: 'Kinh Dịch 64 quẻ', en: 'I Ching' },
+  physiognomy: { vi: 'Nhân tướng học AI', en: 'AI Physiognomy' },
   numerology: { vi: 'Thần số & Phong thủy', en: 'Numerology' },
   astrology: { vi: 'Chiêm tinh Tây', en: 'Astrology' },
   psychology: { vi: 'Tâm lý & Hành vi', en: 'Psychology' },

@@ -36,6 +36,7 @@ export interface TuViPalace {
   isMenh: boolean;
   isThan: boolean;
   majorLimitStartAge: number;
+  trangSinhStage: string;
   stars: TuViStar[];
   themeSummary: string;
 }
@@ -52,6 +53,9 @@ export interface TuViChart {
   menhBranchName: string;
   thanBranchName: string;
   tuViStarBranchName: string;
+  chuMenhStar: string;
+  chuThanStar: string;
+  tamPhuongTuChinh: { role: string; palaceName: string; branchName: string; mainStars: string[] }[];
   tuHoa: { label: string; star: string }[];
   palaces: TuViPalace[]; // ordered by branch index 0..11 (Tý..Hợi)
   annualLimitBranch: string;
@@ -158,11 +162,24 @@ export function calculateTuVi(profile: BirthProfile, referenceYear = new Date().
     (profile.genderConvention === 'female' && !isYangYear);
   const dir = isClockwise ? 1 : -1;
 
+  // Vòng Tràng Sinh (12 classical stages anchored by Ngũ Hành Cục)
+  const TRANG_SINH_STAGES = [
+    'Tràng Sinh', 'Mộc Dục', 'Quan Đới', 'Lâm Quan',
+    'Đế Vượng', 'Suy', 'Bệnh', 'Tử',
+    'Mộ', 'Tuyệt', 'Thai', 'Dưỡng',
+  ];
+  // Thủy Nhị Cục & Thổ Ngũ Cục -> Thân (8); Mộc Tam Cục -> Hợi (11); Kim Tứ Cục -> Tỵ (5); Hỏa Lục Cục -> Dần (2)
+  const TRANG_SINH_START: Record<number, number> = {
+    2: 8, 5: 8, 3: 11, 4: 5, 6: 2,
+  };
+  const tsStart = TRANG_SINH_START[cucInfo.num] ?? 8;
+
   // Build 12 empty palaces indexed by Earthly Branch 0..11
   const palaces: TuViPalace[] = Array.from({ length: 12 }, (_, b) => {
     // Palace names arranged counter-clockwise starting from Mệnh
     const palaceIdx = (menhBranch - b + 12) % 12;
     const stepsFromMenh = ((b - menhBranch) * dir + 24) % 12;
+    const tsOffset = ((b - tsStart) * dir + 24) % 12;
     return {
       branchIdx: b,
       branchName: EARTHLY_BRANCHES[b],
@@ -170,6 +187,7 @@ export function calculateTuVi(profile: BirthProfile, referenceYear = new Date().
       isMenh: b === menhBranch,
       isThan: b === thanBranch,
       majorLimitStartAge: cucInfo.num + stepsFromMenh * 10,
+      trangSinhStage: TRANG_SINH_STAGES[tsOffset],
       stars: [],
       themeSummary: PALACE_THEMES[PALACE_NAMES[palaceIdx]] ?? '',
     };
@@ -198,11 +216,48 @@ export function calculateTuVi(profile: BirthProfile, referenceYear = new Date().
   addStar(thienPhuBranch + 6, { name: 'Thất Sát', group: 'Chính tinh', nature: 'Cần lưu ý', note: 'Quyết đoán, hành động nhanh và chịu áp lực.' });
   addStar(thienPhuBranch + 10, { name: 'Phá Quân', group: 'Chính tinh', nature: 'Cần lưu ý', note: 'Cải tổ, đổi mới và sẵn sàng tái cấu trúc.' });
 
-  // Key auxiliary stars (Tả Phù, Hữu Bật, Văn Xương, Văn Khúc)
+  // Key auxiliary stars (Lục Cát: Tả Phù, Hữu Bật, Văn Xương, Văn Khúc, Thiên Khôi, Thiên Việt)
   addStar(4 + (lunar.month - 1), { name: 'Tả Phù', group: 'Phụ tinh', nature: 'Cát', note: 'Biểu tượng cho sự hỗ trợ từ môi trường.' });
   addStar(10 - (lunar.month - 1), { name: 'Hữu Bật', group: 'Phụ tinh', nature: 'Cát', note: 'Biểu tượng cho khả năng phối hợp.' });
   addStar(10 - hourBranch, { name: 'Văn Xương', group: 'Phụ tinh', nature: 'Cát', note: 'Tư duy học thuật và diễn đạt rõ ràng.' });
   addStar(4 + hourBranch, { name: 'Văn Khúc', group: 'Phụ tinh', nature: 'Cát', note: 'Cảm nhận nghệ thuật và sáng tạo.' });
+
+  // Lộc Tồn, Kình Dương, Đà La (anchored by Year Stem)
+  const LOC_TON_BRANCH: Record<number, number> = {
+    0: 2, 1: 3, 2: 5, 3: 6, 4: 5, 5: 6, 6: 8, 7: 9, 8: 11, 9: 0,
+  };
+  const locTonBranch = LOC_TON_BRANCH[yearSB.stem] ?? 2;
+  addStar(locTonBranch, { name: 'Lộc Tồn', group: 'Phụ tinh', nature: 'Cát', note: 'Tích lũy bền vững, sự cẩn trọng và nguồn lực.' });
+  addStar(locTonBranch + 1, { name: 'Kình Dương', group: 'Phụ tinh', nature: 'Cần lưu ý', note: 'Năng lượng sắc bén, quyết liệt; cần kiểm soát nóng vội.' });
+  addStar(locTonBranch - 1, { name: 'Đà La', group: 'Phụ tinh', nature: 'Cần lưu ý', note: 'Chậm chắc, dễ trì hoãn nếu thiếu mốc hành động.' });
+
+  // Thiên Khôi & Thiên Việt (Quý Nhân theo Can năm sinh)
+  const KHOI_VIET: Record<number, [number, number]> = {
+    0: [1, 7], 4: [1, 7], 6: [1, 7],
+    1: [0, 8], 5: [0, 8],
+    2: [11, 9], 3: [11, 9],
+    7: [6, 2],
+    8: [3, 5], 9: [3, 5],
+  };
+  const [khoiB, vietB] = KHOI_VIET[yearSB.stem] ?? [1, 7];
+  addStar(khoiB, { name: 'Thiên Khôi', group: 'Phụ tinh', nature: 'Cát', note: 'Cơ hội nâng đỡ, quý nhân hiển lộ.' });
+  addStar(vietB, { name: 'Thiên Việt', group: 'Phụ tinh', nature: 'Cát', note: 'Sự trợ lực âm thầm và đúng thời điểm.' });
+
+  // Thiên Mã, Đào Hoa, Hồng Loan, Thiên Hỷ (theo Chi năm sinh)
+  const thienMaB = [2, 6, 10].includes(yearSB.branch) ? 8 : [8, 0, 4].includes(yearSB.branch) ? 2 : [5, 9, 1].includes(yearSB.branch) ? 11 : 5;
+  const daoHoaB = [2, 6, 10].includes(yearSB.branch) ? 3 : [8, 0, 4].includes(yearSB.branch) ? 9 : [5, 9, 1].includes(yearSB.branch) ? 6 : 0;
+  const hongLoanB = (3 - yearSB.branch + 12) % 12; // từ Mão (3) đếm nghịch
+  const thienHyB = (hongLoanB + 6) % 12;
+  addStar(thienMaB, { name: 'Thiên Mã', group: 'Phụ tinh', nature: 'Trung tính', note: 'Biểu tượng vận động, công tác xa và chuyển dịch.' });
+  addStar(daoHoaB, { name: 'Đào Hoa', group: 'Phụ tinh', nature: 'Cát', note: 'Thẩm mỹ, sức hút và giao tiếp mềm dẻo.' });
+  addStar(hongLoanB, { name: 'Hồng Loan', group: 'Phụ tinh', nature: 'Cát', note: 'Hòa khí, nhân duyên và sự đón nhận.' });
+  addStar(thienHyB, { name: 'Thiên Hỷ', group: 'Phụ tinh', nature: 'Cát', note: 'Tin vui, tinh thần lạc quan và gắn kết.' });
+
+  // Địa Không & Địa Kiếp (từ Hợi=11 theo giờ sinh)
+  const diaKiepB = (11 + hourBranch) % 12;
+  const diaKhongB = (11 - hourBranch + 12) % 12;
+  addStar(diaKiepB, { name: 'Địa Kiếp', group: 'Phụ tinh', nature: 'Cần lưu ý', note: 'Đột biến bất ngờ, cần dự phòng rủi ro cẩn trọng.' });
+  addStar(diaKhongB, { name: 'Địa Không', group: 'Phụ tinh', nature: 'Cần lưu ý', note: 'Tư duy khác lối mòn; tránh quyết định thiếu dữ kiện.' });
 
   const hoaStars = TU_HOA_TABLE[yearSB.stem];
   const hoaLabels = ['Hóa Lộc', 'Hóa Quyền', 'Hóa Khoa', 'Hóa Kỵ'] as const;
@@ -220,12 +275,41 @@ export function calculateTuVi(profile: BirthProfile, referenceYear = new Date().
     return { label, star: starName };
   });
 
+  // Chủ Mệnh (theo Chi cung Mệnh) & Chủ Thân (theo Chi năm sinh)
+  const CHU_MENH_BY_BRANCH: string[] = [
+    'Tham Lang', 'Cự Môn', 'Lộc Tồn', 'Văn Khúc', 'Liêm Trinh', 'Vũ Khúc',
+    'Phá Quân', 'Vũ Khúc', 'Liêm Trinh', 'Văn Khúc', 'Lộc Tồn', 'Cự Môn',
+  ];
+  const CHU_THAN_BY_BRANCH: string[] = [
+    'Linh Tinh', 'Thiên Tướng', 'Thiên Lương', 'Thiên Đồng', 'Văn Xương', 'Thiên Cơ',
+    'Hỏa Tinh', 'Thiên Tướng', 'Thiên Lương', 'Thiên Đồng', 'Văn Xương', 'Thiên Cơ',
+  ];
+  const chuMenhStar = CHU_MENH_BY_BRANCH[menhBranch] ?? 'Tham Lang';
+  const chuThanStar = CHU_THAN_BY_BRANCH[yearSB.branch] ?? 'Linh Tinh';
+
+  // Tam Phương Tứ Chính của Cung Mệnh (Bản cung, Tài Bạch, Quan Lộc, Thiên Di)
+  const tamPhuongBranches = [
+    { role: 'Bản Cung (Mệnh)', b: menhBranch },
+    { role: 'Tam Hợp (Quan Lộc)', b: (menhBranch + 4) % 12 },
+    { role: 'Tam Hợp (Tài Bạch)', b: (menhBranch + 8) % 12 },
+    { role: 'Đối Cung (Thiên Di)', b: (menhBranch + 6) % 12 },
+  ];
+  const tamPhuongTuChinh = tamPhuongBranches.map(({ role, b }) => {
+    const pal = palaces[b];
+    return {
+      role,
+      palaceName: pal.palaceName,
+      branchName: pal.branchName,
+      mainStars: pal.stars.filter((s) => s.group === 'Chính tinh').map((s) => s.name),
+    };
+  });
+
   const refYearSB = getYearStemBranchByLunar(referenceYear);
   const amDuongLabel = `${isYangYear ? 'Dương' : 'Âm'} ${profile.genderConvention === 'male' ? 'Nam' : 'Nữ'} (${isClockwise ? 'Thuận hành' : 'Nghịch hành'})`;
 
   const notes = [
     `Chuyển đổi lịch âm theo múi giờ UTC${tz >= 0 ? '+' : ''}${tz} (hiệu chỉnh Hồ Ngọc Đức / Jean Meeus).`,
-    `Áp dụng quy ước Nam Phái phổ thông cho Tứ Hóa theo Thiên Can năm sinh (${HEAVENLY_STEMS[yearSB.stem]}).`,
+    `Áp dụng quy ước Nam Phái phổ thông với 14 Chính Tinh, 15 Phụ Tinh trọng yếu (Lộc–Kình–Đà, Khôi–Việt, Mã, Đào–Hồng–Hỷ, Không–Kiếp, Tả–Hữu, Xương–Khúc), Vòng Tràng Sinh và Tứ Hóa theo Thiên Can năm sinh (${HEAVENLY_STEMS[yearSB.stem]}).`,
     'Lá số Tử Vi là hệ thống biểu tượng văn hóa phương Đông, không dùng để khẳng định chắc chắn sức khỏe, tuổi thọ hay số phận cố định.',
   ];
   if (profile.timeCertainty !== 'exact') {
@@ -244,10 +328,13 @@ export function calculateTuVi(profile: BirthProfile, referenceYear = new Date().
     menhBranchName: EARTHLY_BRANCHES[menhBranch],
     thanBranchName: EARTHLY_BRANCHES[thanBranch],
     tuViStarBranchName: EARTHLY_BRANCHES[tuViBranch],
+    chuMenhStar,
+    chuThanStar,
+    tamPhuongTuChinh,
     tuHoa,
     palaces,
     annualLimitBranch: EARTHLY_BRANCHES[refYearSB.branch],
     notes,
-    ruleSource: 'Tử Vi Đẩu Số Nam Phái (Quy tắc an Mệnh/Thân/Cục/14 Chính Tinh chuẩn) · Lịch âm Việt Nam UTC+7',
+    ruleSource: 'Tử Vi Đẩu Số Nam Phái (Mệnh/Thân/Cục/14 Chính Tinh/15 Phụ Tinh/Tràng Sinh/Tứ Hóa) · Lịch âm Việt Nam UTC+7',
   };
 }

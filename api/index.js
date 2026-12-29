@@ -3,7 +3,7 @@ import express from "express";
 import fs2 from "fs";
 import path2 from "path";
 import zlib from "zlib";
-import { z as z3 } from "zod";
+import { z as z4 } from "zod";
 
 // server/presenceTracker.ts
 import crypto from "crypto";
@@ -866,6 +866,11 @@ function calculateBatTu(profile, referenceYear = (/* @__PURE__ */ new Date()).ge
     makePillar("day", "Tr\u1EE5 Ng\xE0y", "Day Pillar", daySB.stem, daySB.branch, true),
     makePillar("hour", "Tr\u1EE5 Gi\u1EDD", "Hour Pillar", hourSB.stem, hourSB.branch)
   ];
+  const HIDDEN_WEIGHTS = {
+    1: [0.65],
+    2: [0.5, 0.2],
+    3: [0.45, 0.2, 0.1]
+  };
   const dist = {
     M\u1ED9c: 0,
     H\u1ECFa: 0,
@@ -875,14 +880,188 @@ function calculateBatTu(profile, referenceYear = (/* @__PURE__ */ new Date()).ge
   };
   pillars.forEach((p, idx) => {
     dist[p.stemElement] += 1;
-    dist[p.branchElement] += idx === 1 ? 1.5 : 1;
-    BRANCH_HIDDEN_STEMS[p.branchIdx].forEach((hs) => {
-      dist[STEM_ELEMENT[hs]] += 0.25;
+    dist[p.branchElement] += idx === 1 ? 1.6 : 1;
+    const hsList = BRANCH_HIDDEN_STEMS[p.branchIdx];
+    const ws = HIDDEN_WEIGHTS[hsList.length] ?? [0.25];
+    hsList.forEach((hs, hi) => {
+      dist[STEM_ELEMENT[hs]] += ws[hi] ?? 0.15;
     });
   });
   Object.keys(dist).forEach((k) => {
     dist[k] = Number(dist[k].toFixed(2));
   });
+  const interactions = [];
+  const STEM_COMBINE = [
+    [0, 5, "h\u1EE3p h\xF3a Th\u1ED5"],
+    [1, 6, "h\u1EE3p h\xF3a Kim"],
+    [2, 7, "h\u1EE3p h\xF3a Th\u1EE7y"],
+    [3, 8, "h\u1EE3p h\xF3a M\u1ED9c"],
+    [4, 9, "h\u1EE3p h\xF3a H\u1ECFa"]
+  ];
+  for (let i = 0; i < pillars.length; i++) {
+    for (let j = i + 1; j < pillars.length; j++) {
+      const a = pillars[i];
+      const b = pillars[j];
+      for (const [s1, s2, res] of STEM_COMBINE) {
+        if (a.stemIdx === s1 && b.stemIdx === s2 || a.stemIdx === s2 && b.stemIdx === s1) {
+          interactions.push({
+            kind: "Thi\xEAn Can Ng\u0169 H\u1EE3p",
+            pair: `${a.stemName} (${a.labelVi}) \u2013 ${b.stemName} (${b.labelVi})`,
+            nature: "H\xE0i h\xF2a",
+            note: `${a.stemName}\u2013${b.stemName} ${res}, g\u1EE3i \xFD s\u1EF1 ph\u1ED1i h\u1EE3p b\u1ED5 tr\u1EE3 gi\u1EEFa hai tr\u1EE5.`
+          });
+        }
+      }
+      const LUC_HOP = [
+        [0, 1, "Th\u1ED5"],
+        [2, 11, "M\u1ED9c"],
+        [3, 10, "H\u1ECFa"],
+        [4, 9, "Kim"],
+        [5, 8, "Th\u1EE7y"],
+        [6, 7, "Th\u1ED5/H\u1ECFa"]
+      ];
+      for (const [b1, b2, el] of LUC_HOP) {
+        if (a.branchIdx === b1 && b.branchIdx === b2 || a.branchIdx === b2 && b.branchIdx === b1) {
+          interactions.push({
+            kind: "\u0110\u1ECBa Chi L\u1EE5c H\u1EE3p",
+            pair: `${a.branchName} (${a.labelVi}) \u2013 ${b.branchName} (${b.labelVi})`,
+            nature: "H\xE0i h\xF2a",
+            note: `T\u01B0\u01A1ng h\u1EE3p \u0111\u1ECBa chi xu h\u01B0\u1EDBng ${el}, h\u1ED7 tr\u1EE3 k\u1EBFt n\u1ED1i v\xE0 \u1ED5n \u0111\u1ECBnh.`
+          });
+        }
+      }
+      if (Math.abs(a.branchIdx - b.branchIdx) === 6) {
+        interactions.push({
+          kind: "\u0110\u1ECBa Chi L\u1EE5c Xung",
+          pair: `${a.branchName} (${a.labelVi}) \u2694 ${b.branchName} (${b.labelVi})`,
+          nature: "C\u1EA7n l\u01B0u \xFD",
+          note: "Tr\u1EE5c \u0111\u1ED1i xung bi\u1EC3u th\u1ECB \u0111\u1ED9ng l\u1EF1c chuy\u1EC3n d\u1ECBch, thay \u0111\u1ED5i v\xE0 c\u1EA7n \u0111i\u1EC1u ti\u1EBFt nh\u1ECBp \u0111\u1ED9."
+        });
+      }
+      const LUC_HAI = [
+        [0, 7],
+        [1, 6],
+        [2, 5],
+        [3, 4],
+        [8, 11],
+        [9, 10]
+      ];
+      for (const [b1, b2] of LUC_HAI) {
+        if (a.branchIdx === b1 && b.branchIdx === b2 || a.branchIdx === b2 && b.branchIdx === b1) {
+          interactions.push({
+            kind: "\u0110\u1ECBa Chi L\u1EE5c H\u1EA1i",
+            pair: `${a.branchName} (${a.labelVi}) \u2013 ${b.branchName} (${b.labelVi})`,
+            nature: "C\u1EA7n l\u01B0u \xFD",
+            note: "L\u01B0u \xFD s\u1EF1 l\u1EC7ch nh\u1ECBp k\u1EF3 v\u1ECDng ho\u1EB7c hi\u1EC3u nh\u1EA7m nh\u1ECF gi\u1EEFa hai b\u1ED1i c\u1EA3nh."
+          });
+        }
+      }
+    }
+  }
+  const branchSet = new Set(pillars.map((p) => p.branchIdx));
+  const TAM_HOP = [
+    { members: [8, 0, 4], name: "Th\xE2n\u2013T\xFD\u2013Th\xECn (Th\u1EE7y c\u1EE5c)" },
+    { members: [11, 3, 7], name: "H\u1EE3i\u2013M\xE3o\u2013M\xF9i (M\u1ED9c c\u1EE5c)" },
+    { members: [2, 6, 10], name: "D\u1EA7n\u2013Ng\u1ECD\u2013Tu\u1EA5t (H\u1ECFa c\u1EE5c)" },
+    { members: [5, 9, 1], name: "T\u1EF5\u2013D\u1EADu\u2013S\u1EEDu (Kim c\u1EE5c)" }
+  ];
+  for (const th of TAM_HOP) {
+    if (th.members.every((m) => branchSet.has(m))) {
+      interactions.push({
+        kind: "\u0110\u1ECBa Chi Tam H\u1EE3p",
+        pair: th.name,
+        nature: "Chuy\u1EC3n h\xF3a",
+        note: "H\u1ED9i \u0111\u1EE7 Tam H\u1EE3p c\u1EE5c \u2014 n\u1ED9i l\u1EF1c h\u1ED9i t\u1EE5 m\u1EA1nh theo h\xE0nh t\u01B0\u01A1ng \u1EE9ng."
+      });
+    }
+  }
+  const decadeStartBranch = ((daySB.branch - daySB.stem) % 12 + 12) % 12;
+  const kv1 = (decadeStartBranch + 10) % 12;
+  const kv2 = (decadeStartBranch + 11) % 12;
+  const khongVongBranches = [EARTHLY_BRANCHES[kv1], EARTHLY_BRANCHES[kv2]];
+  const thanSat = [];
+  const QUY_NHAN_MAP = {
+    0: [1, 7],
+    4: [1, 7],
+    6: [1, 7],
+    // Giáp, Mậu, Canh -> Sửu, Mùi
+    1: [0, 8],
+    5: [0, 8],
+    // Ất, Kỷ -> Tý, Thân
+    2: [11, 9],
+    3: [11, 9],
+    // Bính, Đinh -> Hợi, Dậu
+    7: [2, 6],
+    // Tân -> Dần, Ngọ
+    8: [3, 5],
+    9: [3, 5]
+    // Nhâm, Quý -> Mão, Tỵ
+  };
+  const VAN_XUONG_MAP = {
+    0: 5,
+    1: 6,
+    2: 8,
+    3: 9,
+    4: 8,
+    5: 9,
+    6: 11,
+    7: 0,
+    8: 2,
+    9: 3
+  };
+  const dichMaForBranch = (b) => {
+    if ([2, 6, 10].includes(b)) return 8;
+    if ([8, 0, 4].includes(b)) return 2;
+    if ([5, 9, 1].includes(b)) return 11;
+    return 5;
+  };
+  const daoHoaForBranch = (b) => {
+    if ([2, 6, 10].includes(b)) return 3;
+    if ([8, 0, 4].includes(b)) return 9;
+    if ([5, 9, 1].includes(b)) return 6;
+    return 0;
+  };
+  const matchPillars = (targets) => pillars.filter((p) => targets.includes(p.branchIdx)).map((p) => p.labelVi);
+  const qnTargets = QUY_NHAN_MAP[dayMasterStem] ?? [];
+  const qnHits = matchPillars(qnTargets);
+  if (qnHits.length) {
+    thanSat.push({
+      name: "Thi\xEAn \u1EA4t Qu\xFD Nh\xE2n",
+      pillarLabels: qnHits,
+      branches: qnTargets.map((b) => EARTHLY_BRANCHES[b]),
+      note: "T\u01B0\u1EE3ng tr\u01B0ng cho s\u1EF1 h\u1ED7 tr\u1EE3 k\u1ECBp th\u1EDDi, c\u1ED1 v\u1EA5n v\xE0 n\u0103ng l\u1EF1c h\xF3a gi\u1EA3i t\xECnh hu\u1ED1ng kh\xF3."
+    });
+  }
+  const vxTarget = VAN_XUONG_MAP[dayMasterStem];
+  const vxHits = matchPillars([vxTarget]);
+  if (vxHits.length) {
+    thanSat.push({
+      name: "V\u0103n X\u01B0\u01A1ng Qu\xFD Nh\xE2n",
+      pillarLabels: vxHits,
+      branches: [EARTHLY_BRANCHES[vxTarget]],
+      note: "T\u01B0\u1EE3ng tr\u01B0ng cho t\u01B0 duy h\u1ECDc thu\u1EADt, di\u1EC5n \u0111\u1EA1t m\u1EA1ch l\u1EA1c v\xE0 kh\u1EA3 n\u0103ng t\u1EF1 h\u1ECDc s\xE2u."
+    });
+  }
+  const dmTargets = Array.from(/* @__PURE__ */ new Set([dichMaForBranch(yearBranch), dichMaForBranch(daySB.branch)]));
+  const dmHits = matchPillars(dmTargets);
+  if (dmHits.length) {
+    thanSat.push({
+      name: "D\u1ECBch M\xE3",
+      pillarLabels: dmHits,
+      branches: dmTargets.map((b) => EARTHLY_BRANCHES[b]),
+      note: "G\u1EE3i \xFD c\u01A1 h\u1ED9i \u0111\u1EBFn t\u1EEB s\u1EF1 d\u1ECBch chuy\u1EC3n, \u0111\u1ED5i m\u1EDBi m\xF4i tr\u01B0\u1EDDng ho\u1EB7c h\u1EE3p t\xE1c \u0111a \u0111\u1ECBa ph\u01B0\u01A1ng."
+    });
+  }
+  const dhTargets = Array.from(/* @__PURE__ */ new Set([daoHoaForBranch(yearBranch), daoHoaForBranch(daySB.branch)]));
+  const dhHits = matchPillars(dhTargets);
+  if (dhHits.length) {
+    thanSat.push({
+      name: "\u0110\xE0o Hoa (H\xE0m Tr\xEC)",
+      pillarLabels: dhHits,
+      branches: dhTargets.map((b) => EARTHLY_BRANCHES[b]),
+      note: "T\u01B0\u1EE3ng tr\u01B0ng cho s\u1EE9c h\xFAt giao ti\u1EBFp, th\u1EA9m m\u1EF9 v\xE0 duy\xEAn t\u01B0\u01A1ng t\xE1c x\xE3 h\u1ED9i."
+    });
+  }
   const totalEl = Object.values(dist).reduce((a, b) => a + b, 0) || 1;
   const di = ELEMENT_ORDER.indexOf(dayMasterEl);
   const resourceEl = ELEMENT_ORDER[(di + 4) % 5];
@@ -938,7 +1117,7 @@ function calculateBatTu(profile, referenceYear = (/* @__PURE__ */ new Date()).ge
   const notes = [
     `Tr\u1EE5 th\xE1ng x\xE1c \u0111\u1ECBnh theo ti\u1EBFt kh\xED (kinh \u0111\u1ED9 M\u1EB7t Tr\u1EDDi ${sunLon.toFixed(2)}\xB0 \u2014 ${SOLAR_TERM_NAMES[termIdx]}).`,
     `\u0110\u1EA1i v\u1EADn kh\u1EDFi theo chi\u1EC1u ${isForward ? "Thu\u1EADn" : "Ngh\u1ECBch"} d\u1EF1a tr\xEAn n\u0103m ${isYangYear ? "D\u01B0\u01A1ng" : "\xC2m"} v\xE0 quy \u01B0\u1EDBc gi\u1EDBi t\xEDnh tr\u01B0\u1EDDng ph\xE1i T\u1EED B\xECnh.`,
-    "Ph\xE2n t\xEDch c\xE2n b\u1EB1ng Ng\u0169 H\xE0nh s\u1EED d\u1EE5ng tr\u1ECDng s\u1ED1 minh b\u1EA1ch (Can 1.0 \xB7 Chi 1.0 \xB7 Nguy\u1EC7t L\u1EC7nh 1.5 \xB7 T\xE0ng Can 0.25) v\xE0 ch\u1EC9 mang t\xEDnh chi\xEAm nghi\u1EC7m bi\u1EC3u t\u01B0\u1EE3ng."
+    "Ph\xE2n t\xEDch c\xE2n b\u1EB1ng Ng\u0169 H\xE0nh \xE1p d\u1EE5ng tr\u1ECDng s\u1ED1 c\u1ED5 \u0111i\u1EC3n (Can 1.0 \xB7 Chi 1.0 \xB7 Nguy\u1EC7t L\u1EC7nh 1.6 \xB7 T\xE0ng Can B\u1EA3n/Trung/D\u01B0 kh\xED) v\xE0 ch\u1EC9 mang t\xEDnh chi\xEAm nghi\u1EC7m bi\u1EC3u t\u01B0\u1EE3ng."
   ];
   if (profile.timeCertainty !== "exact") {
     notes.push("C\u1EA3nh b\xE1o: Gi\u1EDD sinh ch\u01B0a ch\u1EAFc ch\u1EAFn ch\xEDnh x\xE1c \u2014 Tr\u1EE5 Gi\u1EDD v\xE0 c\xE1c lu\u1EADn \u0111i\u1EC3m li\xEAn quan c\xF3 \u0111\u1ED9 b\u1EA5t \u0111\u1ECBnh cao.");
@@ -974,8 +1153,11 @@ function calculateBatTu(profile, referenceYear = (/* @__PURE__ */ new Date()).ge
       canChi: getStemBranchLabel(curMonthStem, curMonthBranch),
       tenGodVi: getTenGod(dayMasterStem, curMonthStem)
     },
+    interactions,
+    khongVongBranches,
+    thanSat,
     notes,
-    ruleSource: "Quy \u01B0\u1EDBc T\u1EED B\xECnh chu\u1EA9n \xB7 Chuy\u1EC3n \u0111\u1ED5i Ti\u1EBFt Kh\xED theo Jean Meeus (Astronomical Algorithms)"
+    ruleSource: "Quy \u01B0\u1EDBc T\u1EED B\xECnh chu\u1EA9n (Tam M\u1EC7nh Th\xF4ng H\u1ED9i / Tr\xEDch Thi\xEAn T\u1EE7y) \xB7 Ti\u1EBFt Kh\xED Jean Meeus"
   };
 }
 
@@ -1109,6 +1291,79 @@ var ASPECT_DEFS = [
   { type: "Trine", typeVi: "Tam h\u1EE3p", angle: 120, orb: 7, nature: "H\xE0i h\xF2a" },
   { type: "Opposition", typeVi: "\u0110\u1ED1i \u0111\u1EC9nh", angle: 180, orb: 7, nature: "Th\u1EED th\xE1ch" }
 ];
+var SIGN_MODALITY = [
+  "Cardinal",
+  "Fixed",
+  "Mutable",
+  // Aries, Taurus, Gemini
+  "Cardinal",
+  "Fixed",
+  "Mutable",
+  // Cancer, Leo, Virgo
+  "Cardinal",
+  "Fixed",
+  "Mutable",
+  // Libra, Scorpio, Sagittarius
+  "Cardinal",
+  "Fixed",
+  "Mutable"
+  // Capricorn, Aquarius, Pisces
+];
+var SIGN_RULER_ID = [
+  "mars",
+  "venus",
+  "mercury",
+  "moon",
+  "sun",
+  "mercury",
+  "venus",
+  "pluto",
+  "jupiter",
+  "saturn",
+  "uranus",
+  "neptune"
+];
+function computeMeanLunarNode(d) {
+  const T = d / 36525;
+  return norm360(
+    125.04452 - 1934.136261 * T + 20708e-7 * T * T + T * T * T / 45e4
+  );
+}
+function isPlanetRetrogradeAt(planetId, d) {
+  if (planetId === "sun" || planetId === "moon") return false;
+  const lonBefore = computeGeocentricLon(planetId, d - 0.5);
+  const lonAfter = computeGeocentricLon(planetId, d + 0.5);
+  let delta = lonAfter - lonBefore;
+  if (delta > 180) delta -= 360;
+  if (delta < -180) delta += 360;
+  return delta < 0;
+}
+function computeLunarPhase(sunLon, moonLon) {
+  const angle = norm360(moonLon - sunLon);
+  const illuminationPct = Math.round((1 - Math.cos(angle * DEG)) / 2 * 100);
+  if (angle < 22.5 || angle >= 337.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: "Tr\u0103ng Non (S\xF3c)", phaseEn: "New Moon", archetypeVi: "Kh\u1EDFi ph\xE1t b\u1EA3n n\u0103ng, gieo \xFD ni\u1EC7m m\u1EDBi." };
+  }
+  if (angle < 67.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: "Tr\u0103ng L\u01B0\u1EE1i Li\u1EC1m \u0110\u1EA7u Th\xE1ng", phaseEn: "Waxing Crescent", archetypeVi: "V\u01B0\u01A1n l\xEAn t\u1EEB th\u1EED th\xE1ch, b\u1ED3i \u0111\u1EAFp quy\u1EBFt t\xE2m." };
+  }
+  if (angle < 112.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: "Tr\u0103ng Th\u01B0\u1EE3ng Huy\u1EC1n", phaseEn: "First Quarter", archetypeVi: "H\xE0nh \u0111\u1ED9ng d\u1EE9t kho\xE1t, v\u01B0\u1EE3t qua ng\xE3 r\u1EBD." };
+  }
+  if (angle < 157.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: "Tr\u0103ng Tr\u01B0\u01A1ng Khuy\u1EBFt", phaseEn: "Waxing Gibbous", archetypeVi: "Tinh ch\u1EC9nh k\u1EF9 n\u0103ng, ho\xE0n thi\u1EC7n chi ti\u1EBFt." };
+  }
+  if (angle < 202.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: "Tr\u0103ng Tr\xF2n (V\u1ECDng)", phaseEn: "Full Moon", archetypeVi: "S\xE1ng t\u1ECF nh\u1EADn th\u1EE9c, c\xE2n b\u1EB1ng \u0111\u1ED1i c\u1EF1c." };
+  }
+  if (angle < 247.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: "Tr\u0103ng Sau R\u1EB1m", phaseEn: "Waning Gibbous", archetypeVi: "Chia s\u1EBB tri th\u1EE9c, truy\u1EC1n \u0111\u1EA1t kinh nghi\u1EC7m." };
+  }
+  if (angle < 292.5) {
+    return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: "Tr\u0103ng H\u1EA1 Huy\u1EC1n", phaseEn: "Last Quarter", archetypeVi: "Ph\u1EA3n t\u01B0, bu\xF4ng b\u1ECF khu\xF4n m\u1EABu c\u0169." };
+  }
+  return { angleDeg: Number(angle.toFixed(1)), illuminationPct, phaseVi: "Tr\u0103ng T\xE0n (Balsamic)", phaseEn: "Waning Crescent", archetypeVi: "Chi\u1EC1u s\xE2u tr\u1EF1c gi\xE1c, chu\u1EA9n b\u1ECB chu k\u1EF3 m\u1EDBi." };
+}
 function calculateNatalChart(profile, referenceDate = /* @__PURE__ */ new Date()) {
   const tz = profile.timezoneOffsetHours ?? 7;
   const solar = profile.inputType === "lunar" ? convertLunarToSolar(profile.day, profile.month, profile.year, Boolean(profile.isLunarLeapMonth), tz) : { day: profile.day, month: profile.month, year: profile.year };
@@ -1123,6 +1378,7 @@ function calculateNatalChart(profile, referenceDate = /* @__PURE__ */ new Date()
     const lon = computeGeocentricLon(pm.id, d);
     const { sign, degreeInSign } = signFromLon(lon);
     const house = (sign.index - ascInfo.sign.index + 12) % 12 + 1;
+    const isRetrograde = isPlanetRetrogradeAt(pm.id, d);
     return {
       id: pm.id,
       nameVi: pm.nameVi,
@@ -1132,9 +1388,28 @@ function calculateNatalChart(profile, referenceDate = /* @__PURE__ */ new Date()
       sign,
       degreeInSign,
       house,
+      isRetrograde,
       meaning: pm.meaning
     };
   });
+  const nnLon = computeMeanLunarNode(d);
+  const snLon = norm360(nnLon + 180);
+  const nnInfo = signFromLon(nnLon);
+  const snInfo = signFromLon(snLon);
+  const nnHouse = (nnInfo.sign.index - ascInfo.sign.index + 12) % 12 + 1;
+  const snHouse = (snInfo.sign.index - ascInfo.sign.index + 12) % 12 + 1;
+  const rulerId = SIGN_RULER_ID[ascInfo.sign.index] ?? "sun";
+  const rulerPlanet = planets.find((p) => p.id === rulerId) ?? planets[0];
+  const chartRuler = {
+    planetId: rulerPlanet.id,
+    nameVi: rulerPlanet.nameVi,
+    nameEn: rulerPlanet.nameEn,
+    symbol: rulerPlanet.symbol,
+    sign: rulerPlanet.sign,
+    house: rulerPlanet.house,
+    isRetrograde: Boolean(rulerPlanet.isRetrograde)
+  };
+  const lunarPhase = computeLunarPhase(planets[0].longitude, planets[1].longitude);
   const aspects = [];
   for (let i = 0; i < planets.length; i++) {
     for (let j = i + 1; j < planets.length; j++) {
@@ -1170,18 +1445,22 @@ function calculateNatalChart(profile, referenceDate = /* @__PURE__ */ new Date()
   const transitsNow = transitPlanets.map((pid) => {
     const meta = PLANET_META.find((p) => p.id === pid);
     const lon = computeGeocentricLon(pid, dRef);
+    const rx = isPlanetRetrogradeAt(pid, dRef);
     const { sign } = signFromLon(lon);
     const natalHouse = (sign.index - ascInfo.sign.index + 12) % 12 + 1;
     return {
       planet: meta.nameVi,
       currentSign: sign,
       natalHouse,
-      note: `Qu\xE1 c\u1EA3nh t\u1EA1i cung ${sign.nameVi}, nh\xE0 s\u1ED1 ${natalHouse} (Whole Sign).`
+      isRetrograde: rx,
+      note: `Qu\xE1 c\u1EA3nh t\u1EA1i cung ${sign.nameVi}${rx ? " (Ngh\u1ECBch h\xE0nh Rx)" : ""}, nh\xE0 s\u1ED1 ${natalHouse} (Whole Sign).`
     };
   });
   const elementBalance = { Fire: 0, Earth: 0, Air: 0, Water: 0 };
+  const modalityBalance = { Cardinal: 0, Fixed: 0, Mutable: 0 };
   planets.forEach((p) => {
     elementBalance[p.sign.element] += 1;
+    modalityBalance[SIGN_MODALITY[p.sign.index]] += 1;
   });
   const sunSign = planets[0].sign;
   const moonSign = planets[1].sign;
@@ -1194,11 +1473,16 @@ function calculateNatalChart(profile, referenceDate = /* @__PURE__ */ new Date()
     moonSign,
     ascendant: { longitude: Number(ascLon.toFixed(2)), sign: ascInfo.sign, degreeInSign: ascInfo.degreeInSign },
     midheaven: { longitude: Number(mcLon.toFixed(2)), sign: mcInfo.sign, degreeInSign: mcInfo.degreeInSign },
+    northNode: { longitude: Number(nnLon.toFixed(2)), sign: nnInfo.sign, degreeInSign: nnInfo.degreeInSign, house: nnHouse },
+    southNode: { longitude: Number(snLon.toFixed(2)), sign: snInfo.sign, degreeInSign: snInfo.degreeInSign, house: snHouse },
+    chartRuler,
+    lunarPhase,
     planets,
     aspects: aspects.slice(0, 14),
     transitsNow,
     elementBalance,
-    ephemerisNote: "T\xEDnh to\xE1n theo ph\u01B0\u01A1ng tr\xECnh qu\u1EF9 \u0111\u1EA1o Kepler J2000.0 (Jean Meeus / Schlyter), sai s\u1ED1 x\u1EA5p x\u1EC9 \u2264 0.5\xB0\u20131\xB0 cho h\xE0nh tinh ngo\xE0i. Mang \xFD ngh\u0129a bi\u1EC3u t\u01B0\u1EE3ng v\u0103n h\xF3a, kh\xF4ng d\xF9ng \u0111\u1EC3 kh\u1EB3ng \u0111\u1ECBnh s\u1EF1 ki\u1EC7n khoa h\u1ECDc ch\u1EAFc ch\u1EAFn."
+    modalityBalance,
+    ephemerisNote: "T\xEDnh to\xE1n theo ph\u01B0\u01A1ng tr\xECnh qu\u1EF9 \u0111\u1EA1o Kepler J2000.0 (Jean Meeus / Schlyter), t\xEDch h\u1EE3p ph\xE1t hi\u1EC7n Ngh\u1ECBch h\xE0nh (Rx), B\u1EAFc/Nam Giao (La H\u1EA7u/K\u1EBF \u0110\xF4) v\xE0 Pha Tr\u0103ng l\xFAc sinh. Mang \xFD ngh\u0129a bi\u1EC3u t\u01B0\u1EE3ng v\u0103n h\xF3a, kh\xF4ng thay th\u1EBF kh\u1EB3ng \u0111\u1ECBnh khoa h\u1ECDc."
   };
 }
 
@@ -1477,12 +1761,12 @@ function clampProb(p) {
 }
 function wilsonCI95(successes, total) {
   if (total <= 0) return null;
-  const z4 = 1.959964;
+  const z5 = 1.959964;
   const p = successes / total;
-  const z22 = z4 * z4;
+  const z22 = z5 * z5;
   const denom = 1 + z22 / total;
   const center = (p + z22 / (2 * total)) / denom;
-  const margin = z4 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total) / denom;
+  const margin = z5 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total) / denom;
   return [
     Number(Math.max(0, center - margin).toFixed(4)),
     Number(Math.min(1, center + margin).toFixed(4))
@@ -1818,13 +2102,24 @@ var NUMBER_MEANINGS = {
   22: { title: "Ki\u1EBFn t\u1EA1o H\u1EC7 th\u1ED1ng (Master)", summary: "T\u01B0 duy x\xE2y d\u1EF1ng d\xE0i h\u1EA1n k\u1EBFt h\u1EE3p gi\u1EEFa t\u1EA7m nh\xECn v\xE0 th\u1EF1c thi k\u1EF7 lu\u1EADt." },
   33: { title: "Ph\u1EE5ng s\u1EF1 & Gi\xE1o d\u1EE5c (Master)", summary: "H\u01B0\u1EDBng t\u1EDBi n\xE2ng \u0111\u1EE1 ng\u01B0\u1EDDi kh\xE1c b\u1EB1ng s\u1EF1 th\u1EA5u c\u1EA3m v\xE0 tr\xE1ch nhi\u1EC7m." }
 };
-function calculateNumerology(profile, referenceYear = (/* @__PURE__ */ new Date()).getFullYear()) {
+function detectKarmicDebt(rawSum, label) {
+  const debts = {
+    13: "13/4 (K\u1EF7 lu\u1EADt & b\u1EC1n b\u1EC9 qua t\u1EEBng b\u01B0\u1EDBc nh\u1ECF)",
+    14: "14/5 (C\xE2n b\u1EB1ng t\u1EF1 do v\xE0 cam k\u1EBFt)",
+    16: "16/7 (T\u1EF1 soi chi\u1EBFu v\xE0 khi\xEAm cung h\u1ECDc h\u1ECFi)",
+    19: "19/1 (T\u1EF1 ch\u1EE7 g\u1EAFn li\u1EC1n v\u1EDBi tinh th\u1EA7n h\u1EE3p t\xE1c)"
+  };
+  return debts[rawSum] ? `${label}: ${debts[rawSum]}` : null;
+}
+function calculateNumerology(profile, referenceYear = (/* @__PURE__ */ new Date()).getFullYear(), referenceDate = /* @__PURE__ */ new Date()) {
   const tz = profile.timezoneOffsetHours ?? 7;
   const solar = profile.inputType === "lunar" ? convertLunarToSolar(profile.day, profile.month, profile.year, Boolean(profile.isLunarLeapMonth), tz) : { day: profile.day, month: profile.month, year: profile.year };
   const dRed = reduceNumerology(solar.day, true);
   const mRed = reduceNumerology(solar.month, true);
   const yRed = reduceNumerology(sumDigits2(solar.year), true);
-  const lifePath = reduceNumerology(dRed + mRed + yRed, true);
+  const lifePathRaw = dRed + mRed + yRed;
+  const lifePath = reduceNumerology(lifePathRaw, true);
+  const lifePathSingle = reduceNumerology(lifePath, false);
   const birthdayNumber = reduceNumerology(solar.day, true);
   const letters = stripVietnamese(profile.fullName || "");
   let totalExpr = 0;
@@ -1839,7 +2134,41 @@ function calculateNumerology(profile, referenceYear = (/* @__PURE__ */ new Date(
   const expressionNumber = letters ? reduceNumerology(totalExpr, true) : 0;
   const soulUrgeNumber = letters ? reduceNumerology(totalVowel, true) : 0;
   const personalityNumber = letters ? reduceNumerology(totalConsonant, true) : 0;
+  const maturityNumber = expressionNumber ? reduceNumerology(lifePath + expressionNumber, true) : lifePath;
+  const words = (profile.fullName || "").trim().split(/\s+/).map(stripVietnamese).filter(Boolean);
+  const balanceRaw = words.reduce((acc, w) => acc + (LETTER_MAP[w[0]] ?? 0), 0);
+  const balanceNumber = words.length ? reduceNumerology(balanceRaw, false) : 0;
   const personalYear = reduceNumerology(sumDigits2(solar.day) + sumDigits2(solar.month) + sumDigits2(referenceYear), false);
+  const refMonth = referenceDate.getMonth() + 1;
+  const refDay = referenceDate.getDate();
+  const personalMonth = reduceNumerology(personalYear + refMonth, false);
+  const personalDay = reduceNumerology(personalMonth + refDay, false);
+  const karmicDebts = [
+    detectKarmicDebt(solar.day, "Ng\xE0y sinh"),
+    detectKarmicDebt(lifePathRaw, "S\u1ED1 ch\u1EE7 \u0111\u1EA1o"),
+    detectKarmicDebt(totalExpr, "Bi\u1EC3u \u0111\u1EA1t"),
+    detectKarmicDebt(totalVowel, "Linh h\u1ED3n")
+  ].filter((x) => x !== null);
+  const dS = reduceNumerology(solar.day, false);
+  const mS = reduceNumerology(solar.month, false);
+  const yS = reduceNumerology(solar.year, false);
+  const p1End = 36 - lifePathSingle;
+  const p2End = p1End + 9;
+  const p3End = p2End + 9;
+  const p1 = reduceNumerology(mS + dS, true);
+  const p2 = reduceNumerology(dS + yS, true);
+  const p3 = reduceNumerology(p1 + p2, true);
+  const p4 = reduceNumerology(mS + yS, true);
+  const c1 = Math.abs(mS - dS);
+  const c2 = Math.abs(dS - yS);
+  const c3 = Math.abs(c1 - c2);
+  const c4 = Math.abs(mS - yS);
+  const pinnacles = [
+    { index: 1, number: p1, challenge: c1, ageRange: `0\u2013${p1End} tu\u1ED5i` },
+    { index: 2, number: p2, challenge: c2, ageRange: `${p1End + 1}\u2013${p2End} tu\u1ED5i` },
+    { index: 3, number: p3, challenge: c3, ageRange: `${p2End + 1}\u2013${p3End} tu\u1ED5i` },
+    { index: 4, number: p4, challenge: c4, ageRange: `T\u1EEB ${p3End + 1} tu\u1ED5i` }
+  ];
   const dateDigits = `${solar.day}${solar.month}${solar.year}`.split("").map(Number).filter((x) => x > 0);
   const birthChartCounts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0 };
   dateDigits.forEach((digit) => {
@@ -1865,21 +2194,28 @@ function calculateNumerology(profile, referenceYear = (/* @__PURE__ */ new Date(
     expressionNumber,
     soulUrgeNumber,
     personalityNumber,
+    maturityNumber,
+    balanceNumber,
     personalYear,
+    personalMonth,
+    personalDay,
+    karmicDebts,
+    pinnacles,
     birthChartCounts,
     presentArrows,
     missingDigits,
     meanings: {
-      lifePath: NUMBER_MEANINGS[lifePath] ?? NUMBER_MEANINGS[reduceNumerology(lifePath, false)],
+      lifePath: NUMBER_MEANINGS[lifePath] ?? NUMBER_MEANINGS[lifePathSingle],
       expression: NUMBER_MEANINGS[expressionNumber] ?? NUMBER_MEANINGS[reduceNumerology(expressionNumber, false)],
       soulUrge: NUMBER_MEANINGS[soulUrgeNumber] ?? NUMBER_MEANINGS[reduceNumerology(soulUrgeNumber, false)],
       personality: NUMBER_MEANINGS[personalityNumber] ?? NUMBER_MEANINGS[reduceNumerology(personalityNumber, false)],
+      maturity: NUMBER_MEANINGS[maturityNumber] ?? NUMBER_MEANINGS[reduceNumerology(maturityNumber, false)],
       personalYear: NUMBER_MEANINGS[personalYear] ?? NUMBER_MEANINGS[1]
     },
     formulaNotes: [
       `S\u1ED1 ch\u1EE7 \u0111\u1EA1o = R\xFAt g\u1ECDn(${solar.day}) + R\xFAt g\u1ECDn(${solar.month}) + R\xFAt g\u1ECDn(${solar.year}) = ${lifePath}.`,
-      `T\xEAn chu\u1EA9n h\xF3a Latinh: "${letters || "\u2014"}" d\xF9ng \u0111\u1EC3 t\xEDnh Bi\u1EC3u \u0111\u1EA1t, Linh h\u1ED3n v\xE0 Nh\xE2n c\xE1ch.`,
-      `Chu k\u1EF3 N\u0103m c\xE1 nh\xE2n (${referenceYear}) = R\xFAt g\u1ECDn(Ng\xE0y + Th\xE1ng + ${referenceYear}) = ${personalYear}.`
+      `Tr\u01B0\u1EDFng th\xE0nh = R\xFAt g\u1ECDn(${lifePath} + ${expressionNumber}) = ${maturityNumber} \xB7 C\xE2n b\u1EB1ng (ch\u1EEF c\xE1i \u0111\u1EA7u) = ${balanceNumber || "\u2014"}.`,
+      `Chu k\u1EF3 hi\u1EC7n t\u1EA1i: N\u0103m c\xE1 nh\xE2n ${personalYear} \xB7 Th\xE1ng c\xE1 nh\xE2n ${personalMonth} \xB7 Ng\xE0y c\xE1 nh\xE2n ${personalDay}.`
     ]
   };
 }
@@ -4177,9 +4513,32 @@ function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).get
   const isYangYear = yearSB.stem % 2 === 0;
   const isClockwise = profile.genderConvention === "male" && isYangYear || profile.genderConvention === "female" && !isYangYear;
   const dir = isClockwise ? 1 : -1;
+  const TRANG_SINH_STAGES = [
+    "Tr\xE0ng Sinh",
+    "M\u1ED9c D\u1EE5c",
+    "Quan \u0110\u1EDBi",
+    "L\xE2m Quan",
+    "\u0110\u1EBF V\u01B0\u1EE3ng",
+    "Suy",
+    "B\u1EC7nh",
+    "T\u1EED",
+    "M\u1ED9",
+    "Tuy\u1EC7t",
+    "Thai",
+    "D\u01B0\u1EE1ng"
+  ];
+  const TRANG_SINH_START = {
+    2: 8,
+    5: 8,
+    3: 11,
+    4: 5,
+    6: 2
+  };
+  const tsStart = TRANG_SINH_START[cucInfo.num] ?? 8;
   const palaces = Array.from({ length: 12 }, (_, b) => {
     const palaceIdx = (menhBranch - b + 12) % 12;
     const stepsFromMenh = ((b - menhBranch) * dir + 24) % 12;
+    const tsOffset = ((b - tsStart) * dir + 24) % 12;
     return {
       branchIdx: b,
       branchName: EARTHLY_BRANCHES[b],
@@ -4187,6 +4546,7 @@ function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).get
       isMenh: b === menhBranch,
       isThan: b === thanBranch,
       majorLimitStartAge: cucInfo.num + stepsFromMenh * 10,
+      trangSinhStage: TRANG_SINH_STAGES[tsOffset],
       stars: [],
       themeSummary: PALACE_THEMES[PALACE_NAMES[palaceIdx]] ?? ""
     };
@@ -4213,6 +4573,49 @@ function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).get
   addStar(10 - (lunar.month - 1), { name: "H\u1EEFu B\u1EADt", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "Bi\u1EC3u t\u01B0\u1EE3ng cho kh\u1EA3 n\u0103ng ph\u1ED1i h\u1EE3p." });
   addStar(10 - hourBranch, { name: "V\u0103n X\u01B0\u01A1ng", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "T\u01B0 duy h\u1ECDc thu\u1EADt v\xE0 di\u1EC5n \u0111\u1EA1t r\xF5 r\xE0ng." });
   addStar(4 + hourBranch, { name: "V\u0103n Kh\xFAc", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "C\u1EA3m nh\u1EADn ngh\u1EC7 thu\u1EADt v\xE0 s\xE1ng t\u1EA1o." });
+  const LOC_TON_BRANCH = {
+    0: 2,
+    1: 3,
+    2: 5,
+    3: 6,
+    4: 5,
+    5: 6,
+    6: 8,
+    7: 9,
+    8: 11,
+    9: 0
+  };
+  const locTonBranch = LOC_TON_BRANCH[yearSB.stem] ?? 2;
+  addStar(locTonBranch, { name: "L\u1ED9c T\u1ED3n", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "T\xEDch l\u0169y b\u1EC1n v\u1EEFng, s\u1EF1 c\u1EA9n tr\u1ECDng v\xE0 ngu\u1ED3n l\u1EF1c." });
+  addStar(locTonBranch + 1, { name: "K\xECnh D\u01B0\u01A1ng", group: "Ph\u1EE5 tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "N\u0103ng l\u01B0\u1EE3ng s\u1EAFc b\xE9n, quy\u1EBFt li\u1EC7t; c\u1EA7n ki\u1EC3m so\xE1t n\xF3ng v\u1ED9i." });
+  addStar(locTonBranch - 1, { name: "\u0110\xE0 La", group: "Ph\u1EE5 tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "Ch\u1EADm ch\u1EAFc, d\u1EC5 tr\xEC ho\xE3n n\u1EBFu thi\u1EBFu m\u1ED1c h\xE0nh \u0111\u1ED9ng." });
+  const KHOI_VIET = {
+    0: [1, 7],
+    4: [1, 7],
+    6: [1, 7],
+    1: [0, 8],
+    5: [0, 8],
+    2: [11, 9],
+    3: [11, 9],
+    7: [6, 2],
+    8: [3, 5],
+    9: [3, 5]
+  };
+  const [khoiB, vietB] = KHOI_VIET[yearSB.stem] ?? [1, 7];
+  addStar(khoiB, { name: "Thi\xEAn Kh\xF4i", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "C\u01A1 h\u1ED9i n\xE2ng \u0111\u1EE1, qu\xFD nh\xE2n hi\u1EC3n l\u1ED9." });
+  addStar(vietB, { name: "Thi\xEAn Vi\u1EC7t", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "S\u1EF1 tr\u1EE3 l\u1EF1c \xE2m th\u1EA7m v\xE0 \u0111\xFAng th\u1EDDi \u0111i\u1EC3m." });
+  const thienMaB = [2, 6, 10].includes(yearSB.branch) ? 8 : [8, 0, 4].includes(yearSB.branch) ? 2 : [5, 9, 1].includes(yearSB.branch) ? 11 : 5;
+  const daoHoaB = [2, 6, 10].includes(yearSB.branch) ? 3 : [8, 0, 4].includes(yearSB.branch) ? 9 : [5, 9, 1].includes(yearSB.branch) ? 6 : 0;
+  const hongLoanB = (3 - yearSB.branch + 12) % 12;
+  const thienHyB = (hongLoanB + 6) % 12;
+  addStar(thienMaB, { name: "Thi\xEAn M\xE3", group: "Ph\u1EE5 tinh", nature: "Trung t\xEDnh", note: "Bi\u1EC3u t\u01B0\u1EE3ng v\u1EADn \u0111\u1ED9ng, c\xF4ng t\xE1c xa v\xE0 chuy\u1EC3n d\u1ECBch." });
+  addStar(daoHoaB, { name: "\u0110\xE0o Hoa", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "Th\u1EA9m m\u1EF9, s\u1EE9c h\xFAt v\xE0 giao ti\u1EBFp m\u1EC1m d\u1EBBo." });
+  addStar(hongLoanB, { name: "H\u1ED3ng Loan", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "H\xF2a kh\xED, nh\xE2n duy\xEAn v\xE0 s\u1EF1 \u0111\xF3n nh\u1EADn." });
+  addStar(thienHyB, { name: "Thi\xEAn H\u1EF7", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "Tin vui, tinh th\u1EA7n l\u1EA1c quan v\xE0 g\u1EAFn k\u1EBFt." });
+  const diaKiepB = (11 + hourBranch) % 12;
+  const diaKhongB = (11 - hourBranch + 12) % 12;
+  addStar(diaKiepB, { name: "\u0110\u1ECBa Ki\u1EBFp", group: "Ph\u1EE5 tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "\u0110\u1ED9t bi\u1EBFn b\u1EA5t ng\u1EDD, c\u1EA7n d\u1EF1 ph\xF2ng r\u1EE7i ro c\u1EA9n tr\u1ECDng." });
+  addStar(diaKhongB, { name: "\u0110\u1ECBa Kh\xF4ng", group: "Ph\u1EE5 tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "T\u01B0 duy kh\xE1c l\u1ED1i m\xF2n; tr\xE1nh quy\u1EBFt \u0111\u1ECBnh thi\u1EBFu d\u1EEF ki\u1EC7n." });
   const hoaStars = TU_HOA_TABLE[yearSB.stem];
   const hoaLabels = ["H\xF3a L\u1ED9c", "H\xF3a Quy\u1EC1n", "H\xF3a Khoa", "H\xF3a K\u1EF5"];
   const tuHoa = hoaLabels.map((label, i) => {
@@ -4228,11 +4631,56 @@ function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).get
     }
     return { label, star: starName };
   });
+  const CHU_MENH_BY_BRANCH = [
+    "Tham Lang",
+    "C\u1EF1 M\xF4n",
+    "L\u1ED9c T\u1ED3n",
+    "V\u0103n Kh\xFAc",
+    "Li\xEAm Trinh",
+    "V\u0169 Kh\xFAc",
+    "Ph\xE1 Qu\xE2n",
+    "V\u0169 Kh\xFAc",
+    "Li\xEAm Trinh",
+    "V\u0103n Kh\xFAc",
+    "L\u1ED9c T\u1ED3n",
+    "C\u1EF1 M\xF4n"
+  ];
+  const CHU_THAN_BY_BRANCH = [
+    "Linh Tinh",
+    "Thi\xEAn T\u01B0\u1EDBng",
+    "Thi\xEAn L\u01B0\u01A1ng",
+    "Thi\xEAn \u0110\u1ED3ng",
+    "V\u0103n X\u01B0\u01A1ng",
+    "Thi\xEAn C\u01A1",
+    "H\u1ECFa Tinh",
+    "Thi\xEAn T\u01B0\u1EDBng",
+    "Thi\xEAn L\u01B0\u01A1ng",
+    "Thi\xEAn \u0110\u1ED3ng",
+    "V\u0103n X\u01B0\u01A1ng",
+    "Thi\xEAn C\u01A1"
+  ];
+  const chuMenhStar = CHU_MENH_BY_BRANCH[menhBranch] ?? "Tham Lang";
+  const chuThanStar = CHU_THAN_BY_BRANCH[yearSB.branch] ?? "Linh Tinh";
+  const tamPhuongBranches = [
+    { role: "B\u1EA3n Cung (M\u1EC7nh)", b: menhBranch },
+    { role: "Tam H\u1EE3p (Quan L\u1ED9c)", b: (menhBranch + 4) % 12 },
+    { role: "Tam H\u1EE3p (T\xE0i B\u1EA1ch)", b: (menhBranch + 8) % 12 },
+    { role: "\u0110\u1ED1i Cung (Thi\xEAn Di)", b: (menhBranch + 6) % 12 }
+  ];
+  const tamPhuongTuChinh = tamPhuongBranches.map(({ role, b }) => {
+    const pal = palaces[b];
+    return {
+      role,
+      palaceName: pal.palaceName,
+      branchName: pal.branchName,
+      mainStars: pal.stars.filter((s) => s.group === "Ch\xEDnh tinh").map((s) => s.name)
+    };
+  });
   const refYearSB = getYearStemBranchByLunar(referenceYear);
   const amDuongLabel = `${isYangYear ? "D\u01B0\u01A1ng" : "\xC2m"} ${profile.genderConvention === "male" ? "Nam" : "N\u1EEF"} (${isClockwise ? "Thu\u1EADn h\xE0nh" : "Ngh\u1ECBch h\xE0nh"})`;
   const notes = [
     `Chuy\u1EC3n \u0111\u1ED5i l\u1ECBch \xE2m theo m\xFAi gi\u1EDD UTC${tz >= 0 ? "+" : ""}${tz} (hi\u1EC7u ch\u1EC9nh H\u1ED3 Ng\u1ECDc \u0110\u1EE9c / Jean Meeus).`,
-    `\xC1p d\u1EE5ng quy \u01B0\u1EDBc Nam Ph\xE1i ph\u1ED5 th\xF4ng cho T\u1EE9 H\xF3a theo Thi\xEAn Can n\u0103m sinh (${HEAVENLY_STEMS[yearSB.stem]}).`,
+    `\xC1p d\u1EE5ng quy \u01B0\u1EDBc Nam Ph\xE1i ph\u1ED5 th\xF4ng v\u1EDBi 14 Ch\xEDnh Tinh, 15 Ph\u1EE5 Tinh tr\u1ECDng y\u1EBFu (L\u1ED9c\u2013K\xECnh\u2013\u0110\xE0, Kh\xF4i\u2013Vi\u1EC7t, M\xE3, \u0110\xE0o\u2013H\u1ED3ng\u2013H\u1EF7, Kh\xF4ng\u2013Ki\u1EBFp, T\u1EA3\u2013H\u1EEFu, X\u01B0\u01A1ng\u2013Kh\xFAc), V\xF2ng Tr\xE0ng Sinh v\xE0 T\u1EE9 H\xF3a theo Thi\xEAn Can n\u0103m sinh (${HEAVENLY_STEMS[yearSB.stem]}).`,
     "L\xE1 s\u1ED1 T\u1EED Vi l\xE0 h\u1EC7 th\u1ED1ng bi\u1EC3u t\u01B0\u1EE3ng v\u0103n h\xF3a ph\u01B0\u01A1ng \u0110\xF4ng, kh\xF4ng d\xF9ng \u0111\u1EC3 kh\u1EB3ng \u0111\u1ECBnh ch\u1EAFc ch\u1EAFn s\u1EE9c kh\u1ECFe, tu\u1ED5i th\u1ECD hay s\u1ED1 ph\u1EADn c\u1ED1 \u0111\u1ECBnh."
   ];
   if (profile.timeCertainty !== "exact") {
@@ -4250,11 +4698,14 @@ function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).get
     menhBranchName: EARTHLY_BRANCHES[menhBranch],
     thanBranchName: EARTHLY_BRANCHES[thanBranch],
     tuViStarBranchName: EARTHLY_BRANCHES[tuViBranch],
+    chuMenhStar,
+    chuThanStar,
+    tamPhuongTuChinh,
     tuHoa,
     palaces,
     annualLimitBranch: EARTHLY_BRANCHES[refYearSB.branch],
     notes,
-    ruleSource: "T\u1EED Vi \u0110\u1EA9u S\u1ED1 Nam Ph\xE1i (Quy t\u1EAFc an M\u1EC7nh/Th\xE2n/C\u1EE5c/14 Ch\xEDnh Tinh chu\u1EA9n) \xB7 L\u1ECBch \xE2m Vi\u1EC7t Nam UTC+7"
+    ruleSource: "T\u1EED Vi \u0110\u1EA9u S\u1ED1 Nam Ph\xE1i (M\u1EC7nh/Th\xE2n/C\u1EE5c/14 Ch\xEDnh Tinh/15 Ph\u1EE5 Tinh/Tr\xE0ng Sinh/T\u1EE9 H\xF3a) \xB7 L\u1ECBch \xE2m Vi\u1EC7t Nam UTC+7"
   };
 }
 
@@ -5102,8 +5553,340 @@ async function runSmartCouncilGateway(params) {
   }
 }
 
-// server/mcpServer.ts
+// server/physiognomy.ts
+import crypto6 from "crypto";
+import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
 import { z as z2 } from "zod";
+var PHYSIOGNOMY_MODEL = "gemini-helium";
+var MAX_PHYSIOGNOMY_IMAGES = 3;
+var MAX_IMAGE_BYTES = 15e5;
+var ALLOWED_MIMES = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp"]);
+var cachedAiClient = null;
+var cachedApiKey = "";
+function getGeminiClient() {
+  const key = (process.env.GEMINI_API_KEY || "").trim();
+  if (!cachedAiClient || cachedApiKey !== key) {
+    cachedAiClient = new GoogleGenAI2({
+      apiKey: key,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+    });
+    cachedApiKey = key;
+  }
+  return cachedAiClient;
+}
+function verifyImageMagicBytes(buffer, declaredMime) {
+  if (!buffer || buffer.length < 12) return false;
+  const mime = declaredMime.toLowerCase();
+  if (mime === "image/jpeg") {
+    return buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255;
+  }
+  if (mime === "image/png") {
+    return buffer[0] === 137 && buffer[1] === 80 && buffer[2] === 78 && buffer[3] === 71 && buffer[4] === 13 && buffer[5] === 10 && buffer[6] === 26 && buffer[7] === 10;
+  }
+  if (mime === "image/webp") {
+    return buffer[0] === 82 && buffer[1] === 73 && buffer[2] === 70 && buffer[3] === 70 && buffer[8] === 87 && buffer[9] === 69 && buffer[10] === 66 && buffer[11] === 80;
+  }
+  return false;
+}
+function decodeAndValidatePortrait(input) {
+  const mime = input.mimeType.trim().toLowerCase() === "image/jpg" ? "image/jpeg" : input.mimeType.trim().toLowerCase();
+  if (!ALLOWED_MIMES.has(mime)) {
+    return { ok: false, code: "UNSUPPORTED_MIME", message: "Ch\u1EC9 h\u1ED7 tr\u1EE3 \u1EA3nh JPEG, PNG ho\u1EB7c WebP." };
+  }
+  let raw = input.dataBase64.trim();
+  const dataUrlMatch = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(raw);
+  if (dataUrlMatch) {
+    raw = dataUrlMatch[2];
+  }
+  const cleanBase64 = raw.replace(/\s+/g, "");
+  if (!cleanBase64 || cleanBase64.length % 4 === 1 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanBase64)) {
+    return { ok: false, code: "INVALID_BASE64", message: "D\u1EEF li\u1EC7u \u1EA3nh kh\xF4ng h\u1EE3p l\u1EC7." };
+  }
+  const approxBytes = Math.floor(cleanBase64.length * 3 / 4);
+  if (approxBytes > MAX_IMAGE_BYTES) {
+    return { ok: false, code: "IMAGE_TOO_LARGE", message: "M\u1ED7i \u1EA3nh t\u1ED1i \u0111a 1.5MB sau khi n\xE9n." };
+  }
+  const buffer = Buffer.from(cleanBase64, "base64");
+  if (buffer.length > MAX_IMAGE_BYTES) {
+    return { ok: false, code: "IMAGE_TOO_LARGE", message: "M\u1ED7i \u1EA3nh t\u1ED1i \u0111a 1.5MB sau khi n\xE9n." };
+  }
+  if (!verifyImageMagicBytes(buffer, mime)) {
+    return { ok: false, code: "INVALID_IMAGE_SIGNATURE", message: "T\u1EC7p t\u1EA3i l\xEAn kh\xF4ng \u0111\xFAng \u0111\u1ECBnh d\u1EA1ng \u1EA3nh th\u1EF1c t\u1EBF." };
+  }
+  return {
+    ok: true,
+    mimeType: mime,
+    cleanBase64,
+    byteLength: buffer.length
+  };
+}
+var physiognomyRequestSchema = z2.object({
+  language: z2.enum(["vi", "en"]).default("vi"),
+  consentAccepted: z2.literal(true),
+  images: z2.array(
+    z2.object({
+      angle: z2.enum(["front", "left45", "right45"]),
+      mimeType: z2.string().min(6).max(32),
+      dataBase64: z2.string().min(100).max(22e5)
+    })
+  ).min(1).max(MAX_PHYSIOGNOMY_IMAGES).refine(
+    (arr) => new Set(arr.map((i) => i.angle)).size === arr.length,
+    { message: "Duplicate capture angles are not allowed." }
+  ),
+  birthContext: z2.object({
+    dayMasterElement: z2.string().max(32).optional(),
+    weakestElement: z2.string().max(32).optional(),
+    strongestElement: z2.string().max(32).optional(),
+    tuViMenhStars: z2.string().max(120).optional(),
+    lifePath: z2.number().int().min(1).max(33).optional()
+  }).optional()
+});
+var PHYSIOGNOMY_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    faceDetected: { type: "boolean" },
+    imageQualitySummary: { type: "string" },
+    anglesReceived: { type: "array", items: { type: "string" } },
+    retakeAdvice: { type: "array", items: { type: "string" } },
+    elementArchetype: {
+      type: "object",
+      properties: {
+        primaryElement: { type: "string", enum: ["Kim", "M\u1ED9c", "Th\u1EE7y", "H\u1ECFa", "Th\u1ED5", "Ch\u01B0a \u0111\u1EE7 d\u1EEF li\u1EC7u"] },
+        secondaryElement: { type: "string" },
+        faceShape: { type: "string" },
+        visualEvidence: { type: "string" },
+        classicalInterpretation: { type: "string" }
+      },
+      required: ["primaryElement", "secondaryElement", "faceShape", "visualEvidence", "classicalInterpretation"]
+    },
+    tamDinh: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          zone: { type: "string", enum: ["Th\u01B0\u1EE3ng \u0110\xECnh", "Trung \u0110\xECnh", "H\u1EA1 \u0110\xECnh"] },
+          span: { type: "string" },
+          status: { type: "string", enum: ["OBSERVED", "PARTIAL", "UNOBSERVABLE"] },
+          visualObservation: { type: "string" },
+          symbolicMeaning: { type: "string" },
+          proportionNote: { type: "string" }
+        },
+        required: ["zone", "span", "status", "visualObservation", "symbolicMeaning", "proportionNote"]
+      }
+    },
+    nguQuan: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          organ: { type: "string" },
+          classicalName: { type: "string" },
+          status: { type: "string", enum: ["OBSERVED", "PARTIAL", "UNOBSERVABLE"] },
+          visualObservation: { type: "string" },
+          classicalMeaning: { type: "string" },
+          temperamentReflection: { type: "string" }
+        },
+        required: [
+          "organ",
+          "classicalName",
+          "status",
+          "visualObservation",
+          "classicalMeaning",
+          "temperamentReflection"
+        ]
+      }
+    },
+    twelvePalaces: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          palace: { type: "string" },
+          area: { type: "string" },
+          status: { type: "string", enum: ["OBSERVED", "PARTIAL", "UNOBSERVABLE"] },
+          observation: { type: "string" },
+          symbolicReading: { type: "string" }
+        },
+        required: ["palace", "area", "status", "observation", "symbolicReading"]
+      }
+    },
+    tuongMenhCrossCheck: {
+      type: "object",
+      properties: {
+        hasBirthContext: { type: "boolean" },
+        alignmentLabel: { type: "string" },
+        synthesis: { type: "string" }
+      },
+      required: ["hasBirthContext", "alignmentLabel", "synthesis"]
+    },
+    keyStrengths: { type: "array", items: { type: "string" } },
+    growthSuggestions: { type: "array", items: { type: "string" } },
+    limitationsAndHonesty: { type: "array", items: { type: "string" } },
+    ethicsNote: { type: "string" }
+  },
+  required: [
+    "faceDetected",
+    "imageQualitySummary",
+    "anglesReceived",
+    "retakeAdvice",
+    "elementArchetype",
+    "tamDinh",
+    "nguQuan",
+    "twelvePalaces",
+    "tuongMenhCrossCheck",
+    "keyStrengths",
+    "growthSuggestions",
+    "limitationsAndHonesty",
+    "ethicsNote"
+  ]
+};
+function inferStreamStage(charsReceived) {
+  if (charsReceived < 280) return "scanning_features";
+  if (charsReceived < 1500) return "mapping_palaces";
+  return "cross_checking";
+}
+function finalizeAnalysis(rawText, angleList, hasBirth, elapsedMs) {
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error("INVALID_JSON_FROM_GEMINI");
+  }
+  if (typeof parsed.faceDetected !== "boolean" || !Array.isArray(parsed.tamDinh) || !Array.isArray(parsed.nguQuan)) {
+    throw new Error("INVALID_PHYSIOGNOMY_STRUCTURE");
+  }
+  return {
+    analysisId: `NT-${crypto6.randomBytes(4).toString("hex").toUpperCase()}`,
+    modelVersion: PHYSIOGNOMY_MODEL,
+    epistemicClass: "SYMBOLIC",
+    analyzedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    processingMs: Math.max(1, Math.round(elapsedMs)),
+    faceDetected: parsed.faceDetected,
+    imageQualitySummary: String(parsed.imageQualitySummary || ""),
+    anglesReceived: angleList,
+    retakeAdvice: Array.isArray(parsed.retakeAdvice) ? parsed.retakeAdvice.slice(0, 4) : [],
+    elementArchetype: parsed.elementArchetype,
+    tamDinh: parsed.tamDinh.slice(0, 3),
+    nguQuan: parsed.nguQuan.slice(0, 5),
+    twelvePalaces: Array.isArray(parsed.twelvePalaces) ? parsed.twelvePalaces.slice(0, 12) : [],
+    tuongMenhCrossCheck: {
+      hasBirthContext: hasBirth,
+      alignmentLabel: String(parsed.tuongMenhCrossCheck?.alignmentLabel || ""),
+      synthesis: String(parsed.tuongMenhCrossCheck?.synthesis || "")
+    },
+    keyStrengths: Array.isArray(parsed.keyStrengths) ? parsed.keyStrengths.slice(0, 4) : [],
+    growthSuggestions: Array.isArray(parsed.growthSuggestions) ? parsed.growthSuggestions.slice(0, 4) : [],
+    limitationsAndHonesty: Array.isArray(parsed.limitationsAndHonesty) ? parsed.limitationsAndHonesty.slice(0, 5) : [],
+    ethicsNote: String(parsed.ethicsNote || "")
+  };
+}
+async function runPhysiognomyAnalysis(params) {
+  if (!isGeminiConfigured()) {
+    const err = new Error("GEMINI_API_KEY_NOT_CONFIGURED");
+    err.code = "GEMINI_API_KEY_NOT_CONFIGURED";
+    throw err;
+  }
+  const startedAt = Date.now();
+  const ai = getGeminiClient();
+  const langLabel = params.language === "en" ? "English" : "Ti\u1EBFng Vi\u1EC7t";
+  const angleList = params.images.map((i) => i.angle);
+  const hasBirth = Boolean(
+    params.birthContext && (params.birthContext.dayMasterElement || params.birthContext.tuViMenhStars || params.birthContext.lifePath)
+  );
+  const systemInstruction = [
+    `Classical Eastern Physiognomy analyst (Ma Y & Li\u1EC5u Trang Th\u1EA7n T\u01B0\u1EDBng) for Thi\xEAn M\u1EC7nh AI. Respond strictly in ${langLabel} as valid JSON matching schema.`,
+    `ACCURACY & NO FABRICATION:`,
+    `- Describe ONLY clearly visible contours, ratios, and features in the image(s). Never guess hidden areas.`,
+    `- Hair/glasses/shadow/missing side angle -> set status="UNOBSERVABLE" (or "PARTIAL") and state why concisely.`,
+    `- If no clear human face is visible -> faceDetected=false, explain in imageQualitySummary, list retakeAdvice, all statuses="UNOBSERVABLE".`,
+    `- Separate visualObservation (objective shape) from classicalMeaning/symbolicReading (cultural symbolism). No fake mm measurements or fortune %.`,
+    `BREVITY FOR SPEED & CLARITY: Keep every text field crisp and punchy (1 concise sentence max, 12-28 words; zero repetition).`,
+    `SECTIONS: tamDinh (3: Th\u01B0\u1EE3ng \u0110\xECnh, Trung \u0110\xECnh, H\u1EA1 \u0110\xECnh), nguQuan (5: Tai/Th\xEDnh Quan, L\xF4ng m\xE0y/B\u1EA3o Th\u1ECD Quan, M\u1EAFt/Gi\xE1m S\xE1t Quan, M\u0169i/Th\u1EA9m Bi\u1EC7n Quan, Mi\u1EC7ng/Xu\u1EA5t N\u1EA1p Quan), twelvePalaces (12 classical palaces), elementArchetype (Kim/M\u1ED9c/Th\u1EE7y/H\u1ECFa/Th\u1ED5 or "Ch\u01B0a \u0111\u1EE7 d\u1EEF li\u1EC7u"), keyStrengths (3), growthSuggestions (3), limitationsAndHonesty (2-3).`,
+    `tuongMenhCrossCheck: ${hasBirth ? "Compare outer facial element vs provided birthContext (T\u01B0\u01A1ng sinh/T\u01B0\u01A1ng h\u1EE3p/B\u1ED5 khuy\u1EBFt)." : "Set hasBirthContext=false and briefly invite entering birth data."}`,
+    `ETHICS (Decree 147/2024 & 13/2023): Cultural reflection only; never predict lifespan, illness, curses, criminality, or guaranteed wealth; avoid body-shaming.`
+  ].join("\n");
+  const inputBlocks = [];
+  for (const img of params.images) {
+    inputBlocks.push({
+      type: "text",
+      text: img.angle === "front" ? "FRONT 0\xB0" : img.angle === "left45" ? "LEFT ~45\xB0" : "RIGHT ~45\xB0"
+    });
+    inputBlocks.push({
+      type: "image",
+      mime_type: img.mimeType,
+      data: img.cleanBase64
+    });
+  }
+  inputBlocks.push({
+    type: "text",
+    text: JSON.stringify({
+      angles: angleList,
+      lang: params.language,
+      birth: hasBirth ? params.birthContext : null
+    })
+  });
+  if (params.onProgress) {
+    params.onProgress({ stage: "scanning_features", charsReceived: 0, elapsedMs: Date.now() - startedAt });
+    const stream = await ai.interactions.create({
+      model: PHYSIOGNOMY_MODEL,
+      system_instruction: systemInstruction,
+      input: inputBlocks,
+      store: false,
+      stream: true,
+      generation_config: {
+        thinking_level: "minimal"
+      },
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: PHYSIOGNOMY_JSON_SCHEMA
+      }
+    });
+    let accumulated = "";
+    let lastEmit = 0;
+    for await (const event of stream) {
+      if (event.event_type === "step.delta" && event.delta.type === "text" && event.delta.text) {
+        accumulated += event.delta.text;
+        const now = Date.now();
+        if (now - lastEmit >= 160) {
+          lastEmit = now;
+          params.onProgress({
+            stage: inferStreamStage(accumulated.length),
+            charsReceived: accumulated.length,
+            elapsedMs: now - startedAt
+          });
+        }
+      }
+    }
+    const finalText = accumulated.trim();
+    if (!finalText) {
+      throw new Error("EMPTY_GEMINI_RESPONSE");
+    }
+    return finalizeAnalysis(finalText, angleList, hasBirth, Date.now() - startedAt);
+  }
+  const interaction = await ai.interactions.create({
+    model: PHYSIOGNOMY_MODEL,
+    system_instruction: systemInstruction,
+    input: inputBlocks,
+    store: false,
+    generation_config: {
+      thinking_level: "minimal"
+    },
+    response_format: {
+      type: "text",
+      mime_type: "application/json",
+      schema: PHYSIOGNOMY_JSON_SCHEMA
+    }
+  });
+  const text = interaction.output_text?.trim();
+  if (!text) {
+    throw new Error("EMPTY_GEMINI_RESPONSE");
+  }
+  return finalizeAnalysis(text, angleList, hasBirth, Date.now() - startedAt);
+}
+
+// server/mcpServer.ts
+import { z as z3 } from "zod";
 var MCP_PROTOCOL_VERSION = "2025-03-26";
 var MCP_SERVER_INFO = {
   name: "thien-menh-ai",
@@ -5113,28 +5896,28 @@ var MCP_SERVER_INFO = {
   founder: "Gi\xE1o S\u01B0 \u2013 Prof.TOAN"
 };
 var isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
-var birthDateSchema = z2.string().regex(isoDateRegex, "Date must follow YYYY-MM-DD format.").refine((value) => {
+var birthDateSchema = z3.string().regex(isoDateRegex, "Date must follow YYYY-MM-DD format.").refine((value) => {
   const [y, m, d] = value.split("-").map(Number);
   if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
   const dt = new Date(Date.UTC(y, m - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }, "Date must be a valid calendar date between 1900-01-01 and 2100-12-31.");
-var dailyPulseInputSchema = z2.object({
+var dailyPulseInputSchema = z3.object({
   date: birthDateSchema.optional(),
   birthDate: birthDateSchema.optional(),
-  birthHour: z2.number().int().min(0).max(23).optional(),
-  timeZoneOffsetHours: z2.number().min(-12).max(14).optional()
+  birthHour: z3.number().int().min(0).max(23).optional(),
+  timeZoneOffsetHours: z3.number().min(-12).max(14).optional()
 });
-var batTuInputSchema = z2.object({
+var batTuInputSchema = z3.object({
   birthDate: birthDateSchema,
-  birthHour: z2.number().int().min(0).max(23).default(9),
-  gender: z2.enum(["male", "female"]).default("male"),
-  timeZoneOffsetHours: z2.number().min(-12).max(14).default(7)
+  birthHour: z3.number().int().min(0).max(23).default(9),
+  gender: z3.enum(["male", "female"]).default("male"),
+  timeZoneOffsetHours: z3.number().min(-12).max(14).default(7)
 });
-var numerologyInputSchema = z2.object({
+var numerologyInputSchema = z3.object({
   birthDate: birthDateSchema,
-  fullName: z2.string().trim().max(120).optional(),
-  referenceYear: z2.number().int().min(1900).max(2100).optional()
+  fullName: z3.string().trim().max(120).optional(),
+  referenceYear: z3.number().int().min(1900).max(2100).optional()
 });
 var PUBLIC_PLATFORM_MODULES = [
   {
@@ -5694,7 +6477,7 @@ async function submitIndexNow(customUrls) {
 }
 
 // server/securityShield.ts
-import crypto6 from "crypto";
+import crypto7 from "crypto";
 var MAX_JSON_DEPTH = 12;
 var MAX_ARRAY_LENGTH = 200;
 var MAX_BUCKETS = 1e4;
@@ -5710,7 +6493,7 @@ var TRAVERSAL_REGEX = /(?:\.\.[\\/]|%2e%2e|%252e%252e|\\x00|%00|\0)/i;
 var SUSPICIOUS_QUERY_REGEX = /(?:<script\b|javascript:|vbscript:|onerror\s*=|onload\s*=|\bunion\s+select\b|\bdrop\s+table\b|\binformation_schema\b|\bsleep\s*\(|\bbenchmark\s*\(|\bexec\s*\()/i;
 var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 function hashActor(raw) {
-  return crypto6.createHash("sha256").update(`tm-shield-v1:${raw.slice(0, 200)}`).digest("hex").slice(0, 14);
+  return crypto7.createHash("sha256").update(`tm-shield-v1:${raw.slice(0, 200)}`).digest("hex").slice(0, 14);
 }
 function extractClientIp(req) {
   const forwarded = req.headers["x-forwarded-for"];
@@ -5783,7 +6566,7 @@ function validateSafePayload(value, maxDepth = MAX_JSON_DEPTH, maxArrayLength = 
 }
 function computeOriginProof(params) {
   const tsSec = Math.floor(params.timestampMs / 1e3);
-  const sig = crypto6.createHmac("sha256", params.secretKey).update(`tm-origin-v1:${params.method.toUpperCase()}:${params.path.slice(0, 120)}:${tsSec}`).digest("base64url").slice(0, 22);
+  const sig = crypto7.createHmac("sha256", params.secretKey).update(`tm-origin-v1:${params.method.toUpperCase()}:${params.path.slice(0, 120)}:${tsSec}`).digest("base64url").slice(0, 22);
   return `v1.${tsSec}.${sig}`;
 }
 var SecurityShield = class {
@@ -5802,7 +6585,7 @@ var SecurityShield = class {
   }
   recordEvent(kind, actorHash, target, nowMs) {
     this.recentEvents.unshift({
-      id: crypto6.randomUUID(),
+      id: crypto7.randomUUID(),
       kind,
       actorHash,
       target: target.slice(0, 96),
@@ -6167,37 +6950,37 @@ function readFirebaseConfig() {
     return null;
   }
 }
-var registerSchema = z3.object({
-  email: z3.string().email().max(160),
-  password: z3.string().min(8).max(128),
-  fullName: z3.string().min(2).max(120),
-  consentAccepted: z3.literal(true)
+var registerSchema = z4.object({
+  email: z4.string().email().max(160),
+  password: z4.string().min(8).max(128),
+  fullName: z4.string().min(2).max(120),
+  consentAccepted: z4.literal(true)
 });
-var loginSchema = z3.object({
-  email: z3.string().email().max(160),
-  password: z3.string().min(1).max(128)
+var loginSchema = z4.object({
+  email: z4.string().email().max(160),
+  password: z4.string().min(1).max(128)
 });
-var googleAuthSchema = z3.object({
-  idToken: z3.string().min(20).max(4096)
+var googleAuthSchema = z4.object({
+  idToken: z4.string().min(20).max(4096)
 });
-var birthProfileSchema = z3.object({
-  label: z3.string().min(1).max(80).default("H\u1ED3 s\u01A1 ch\xEDnh"),
-  fullName: z3.string().min(1).max(120),
-  inputType: z3.enum(["solar", "lunar"]),
-  year: z3.number().int().min(1900).max(2100),
-  month: z3.number().int().min(1).max(12),
-  day: z3.number().int().min(1).max(31),
-  hour: z3.number().int().min(0).max(23),
-  minute: z3.number().int().min(0).max(59),
-  isLunarLeapMonth: z3.boolean().optional(),
-  timeCertainty: z3.enum(["exact", "approximate", "unknown"]),
-  genderConvention: z3.enum(["male", "female"]),
-  birthPlace: z3.string().min(1).max(160),
-  latitude: z3.number().min(-90).max(90),
-  longitude: z3.number().min(-180).max(180),
-  timezoneOffsetHours: z3.number().min(-12).max(14),
-  timezoneIana: z3.string().min(1).max(80),
-  currentGoals: z3.array(z3.string().max(200)).max(10)
+var birthProfileSchema = z4.object({
+  label: z4.string().min(1).max(80).default("H\u1ED3 s\u01A1 ch\xEDnh"),
+  fullName: z4.string().min(1).max(120),
+  inputType: z4.enum(["solar", "lunar"]),
+  year: z4.number().int().min(1900).max(2100),
+  month: z4.number().int().min(1).max(12),
+  day: z4.number().int().min(1).max(31),
+  hour: z4.number().int().min(0).max(23),
+  minute: z4.number().int().min(0).max(59),
+  isLunarLeapMonth: z4.boolean().optional(),
+  timeCertainty: z4.enum(["exact", "approximate", "unknown"]),
+  genderConvention: z4.enum(["male", "female"]),
+  birthPlace: z4.string().min(1).max(160),
+  latitude: z4.number().min(-90).max(90),
+  longitude: z4.number().min(-180).max(180),
+  timezoneOffsetHours: z4.number().min(-12).max(14),
+  timezoneIana: z4.string().min(1).max(80),
+  currentGoals: z4.array(z4.string().max(200)).max(10)
 }).refine(
   (d) => {
     if (d.inputType === "lunar") {
@@ -6221,42 +7004,42 @@ var birthProfileSchema = z3.object({
   },
   { message: "Ng\xE0y sinh ho\u1EB7c th\xE1ng nhu\u1EADn \xE2m l\u1ECBch kh\xF4ng h\u1EE3p l\u1EC7 cho n\u0103m \u0111\xE3 ch\u1ECDn." }
 );
-var bigFiveSchema = z3.object({
-  openness: z3.number().min(0).max(100),
-  conscientiousness: z3.number().min(0).max(100),
-  extraversion: z3.number().min(0).max(100),
-  agreeableness: z3.number().min(0).max(100),
-  neuroticism: z3.number().min(0).max(100),
-  itemCount: z3.number().int().min(5).max(120)
+var bigFiveSchema = z4.object({
+  openness: z4.number().min(0).max(100),
+  conscientiousness: z4.number().min(0).max(100),
+  extraversion: z4.number().min(0).max(100),
+  agreeableness: z4.number().min(0).max(100),
+  neuroticism: z4.number().min(0).max(100),
+  itemCount: z4.number().int().min(5).max(120)
 });
-var behaviorSchema = z3.object({
-  decisionStyle: z3.enum(["analytical", "intuitive", "balanced", "cautious"]),
-  financialHabit: z3.enum(["conservative", "balanced", "growth", "opportunistic"]),
-  disciplineScore: z3.number().int().min(1).max(10),
-  resilienceScore: z3.number().int().min(1).max(10),
-  primarySkills: z3.array(z3.string().max(80)).max(15),
-  socialBoundaryStyle: z3.enum(["open", "selective", "structured"])
+var behaviorSchema = z4.object({
+  decisionStyle: z4.enum(["analytical", "intuitive", "balanced", "cautious"]),
+  financialHabit: z4.enum(["conservative", "balanced", "growth", "opportunistic"]),
+  disciplineScore: z4.number().int().min(1).max(10),
+  resilienceScore: z4.number().int().min(1).max(10),
+  primarySkills: z4.array(z4.string().max(80)).max(15),
+  socialBoundaryStyle: z4.enum(["open", "selective", "structured"])
 });
-var scenarioSchema = z3.object({
-  label: z3.enum(["OPTIMISTIC", "BASELINE", "ADVERSE"]),
-  title: z3.string().min(1).max(120),
-  description: z3.string().min(1).max(500),
-  probabilityShare: z3.number().min(0).max(100),
-  triggers: z3.array(z3.string().max(160)).max(6)
+var scenarioSchema = z4.object({
+  label: z4.enum(["OPTIMISTIC", "BASELINE", "ADVERSE"]),
+  title: z4.string().min(1).max(120),
+  description: z4.string().min(1).max(500),
+  probabilityShare: z4.number().min(0).max(100),
+  triggers: z4.array(z4.string().max(160)).max(6)
 });
-var predictionSchema = z3.object({
-  predictionCategory: z3.enum(["career", "finance", "learning", "habit", "relationship", "project", "other"]),
-  targetEvent: z3.string().min(8).max(400),
-  successDefinition: z3.string().min(5).max(400),
-  predictionProbability: z3.number().min(0.01).max(0.99),
-  baselineProbability: z3.number().min(0.01).max(0.99).default(0.5),
-  forecastHorizonDays: z3.number().int().min(1).max(1825),
-  targetDueDate: z3.string().min(8).max(32).refine((v) => !Number.isNaN(Date.parse(v)), { message: "Ng\xE0y \u0111\xE1o h\u1EA1n d\u1EF1 b\xE1o kh\xF4ng h\u1EE3p l\u1EC7." }),
-  evidenceSnapshot: z3.string().min(3).max(800),
-  assumptions: z3.array(z3.string().max(240)).max(10),
-  uncertaintyFactors: z3.array(z3.string().max(240)).max(10),
-  verificationMethod: z3.string().min(3).max(240),
-  scenarios: z3.array(scenarioSchema).length(3).refine(
+var predictionSchema = z4.object({
+  predictionCategory: z4.enum(["career", "finance", "learning", "habit", "relationship", "project", "other"]),
+  targetEvent: z4.string().min(8).max(400),
+  successDefinition: z4.string().min(5).max(400),
+  predictionProbability: z4.number().min(0.01).max(0.99),
+  baselineProbability: z4.number().min(0.01).max(0.99).default(0.5),
+  forecastHorizonDays: z4.number().int().min(1).max(1825),
+  targetDueDate: z4.string().min(8).max(32).refine((v) => !Number.isNaN(Date.parse(v)), { message: "Ng\xE0y \u0111\xE1o h\u1EA1n d\u1EF1 b\xE1o kh\xF4ng h\u1EE3p l\u1EC7." }),
+  evidenceSnapshot: z4.string().min(3).max(800),
+  assumptions: z4.array(z4.string().max(240)).max(10),
+  uncertaintyFactors: z4.array(z4.string().max(240)).max(10),
+  verificationMethod: z4.string().min(3).max(240),
+  scenarios: z4.array(scenarioSchema).length(3).refine(
     (arr) => {
       const sum = arr.reduce((a, b) => a + b.probabilityShare, 0);
       return Math.abs(sum - 100) <= 1;
@@ -6264,66 +7047,66 @@ var predictionSchema = z3.object({
     { message: "T\u1ED5ng t\u1EF7 tr\u1ECDng 3 k\u1ECBch b\u1EA3n ph\u1EA3i b\u1EB1ng 100%." }
   )
 });
-var verifyOutcomeSchema = z3.object({
-  status: z3.enum(["SUCCEEDED", "FAILED", "INSUFFICIENT_DATA"]),
-  observedResult: z3.string().min(3).max(600),
-  verificationMethod: z3.string().min(2).max(200),
-  verifierNote: z3.string().max(500).default("")
+var verifyOutcomeSchema = z4.object({
+  status: z4.enum(["SUCCEEDED", "FAILED", "INSUFFICIENT_DATA"]),
+  observedResult: z4.string().min(3).max(600),
+  verificationMethod: z4.string().min(2).max(200),
+  verifierNote: z4.string().max(500).default("")
 });
-var councilSchema = z3.object({
-  question: z3.string().trim().min(8).max(800),
-  domain: z3.string().trim().min(2).max(120),
-  language: z3.enum(["vi", "en"]).default("vi"),
-  enginePreference: z3.enum(["auto", "local"]).default("auto")
+var councilSchema = z4.object({
+  question: z4.string().trim().min(8).max(800),
+  domain: z4.string().trim().min(2).max(120),
+  language: z4.enum(["vi", "en"]).default("vi"),
+  enginePreference: z4.enum(["auto", "local"]).default("auto")
 });
-var consentSchema = z3.object({
-  storeBirthData: z3.boolean(),
-  storeAssessmentData: z3.boolean(),
-  personalIntelligenceMemory: z3.boolean(),
-  aiCouncilProcessing: z3.boolean()
+var consentSchema = z4.object({
+  storeBirthData: z4.boolean(),
+  storeAssessmentData: z4.boolean(),
+  personalIntelligenceMemory: z4.boolean(),
+  aiCouncilProcessing: z4.boolean()
 });
-var visitTelemetrySchema = z3.object({
-  sessionId: z3.string().min(6).max(128),
-  screen: z3.string().min(1).max(40),
-  device: z3.enum(["mobile", "desktop", "tablet"]).default("desktop"),
-  lang: z3.enum(["vi", "en"]).default("vi"),
-  referrerHost: z3.string().max(120).optional().nullable()
+var visitTelemetrySchema = z4.object({
+  sessionId: z4.string().min(6).max(128),
+  screen: z4.string().min(1).max(40),
+  device: z4.enum(["mobile", "desktop", "tablet"]).default("desktop"),
+  lang: z4.enum(["vi", "en"]).default("vi"),
+  referrerHost: z4.string().max(120).optional().nullable()
 });
-var presenceHeartbeatSchema = z3.object({
-  sessionId: z3.string().min(6).max(128),
-  screen: z3.string().min(1).max(40),
-  device: z3.enum(["mobile", "desktop", "tablet"]).default("desktop"),
-  lang: z3.enum(["vi", "en"]).default("vi")
+var presenceHeartbeatSchema = z4.object({
+  sessionId: z4.string().min(6).max(128),
+  screen: z4.string().min(1).max(40),
+  device: z4.enum(["mobile", "desktop", "tablet"]).default("desktop"),
+  lang: z4.enum(["vi", "en"]).default("vi")
 });
-var presenceLeaveSchema = z3.object({
-  sessionId: z3.string().min(6).max(128)
+var presenceLeaveSchema = z4.object({
+  sessionId: z4.string().min(6).max(128)
 });
-var notificationPrefsSchema = z3.object({
-  pushEnabled: z3.boolean(),
-  dailyBriefing: z3.boolean().default(true),
-  goldenWindow: z3.boolean().default(true),
-  streakSaver: z3.boolean().default(true),
-  predictionDue: z3.boolean(),
-  solarTerm: z3.boolean(),
-  calibrationCheck: z3.boolean(),
-  profileNudge: z3.boolean(),
-  adminAnnouncements: z3.boolean(),
-  quietHoursEnabled: z3.boolean(),
-  quietStartHour: z3.number().int().min(0).max(23),
-  quietEndHour: z3.number().int().min(0).max(23),
-  preferredHour: z3.number().int().min(0).max(23),
-  maxDailyAlerts: z3.number().int().min(1).max(8)
+var notificationPrefsSchema = z4.object({
+  pushEnabled: z4.boolean(),
+  dailyBriefing: z4.boolean().default(true),
+  goldenWindow: z4.boolean().default(true),
+  streakSaver: z4.boolean().default(true),
+  predictionDue: z4.boolean(),
+  solarTerm: z4.boolean(),
+  calibrationCheck: z4.boolean(),
+  profileNudge: z4.boolean(),
+  adminAnnouncements: z4.boolean(),
+  quietHoursEnabled: z4.boolean(),
+  quietStartHour: z4.number().int().min(0).max(23),
+  quietEndHour: z4.number().int().min(0).max(23),
+  preferredHour: z4.number().int().min(0).max(23),
+  maxDailyAlerts: z4.number().int().min(1).max(8)
 });
-var pushSubscriptionSchema = z3.object({
-  endpoint: z3.string().url().max(2048),
-  expirationTime: z3.number().nullable().optional(),
-  keys: z3.object({
-    p256dh: z3.string().min(16).max(256),
-    auth: z3.string().min(8).max(128)
+var pushSubscriptionSchema = z4.object({
+  endpoint: z4.string().url().max(2048),
+  expirationTime: z4.number().nullable().optional(),
+  keys: z4.object({
+    p256dh: z4.string().min(16).max(256),
+    auth: z4.string().min(8).max(128)
   })
 });
-var adminUserStatusSchema = z3.object({
-  status: z3.enum(["active", "suspended"])
+var adminUserStatusSchema = z4.object({
+  status: z4.enum(["active", "suspended"])
 });
 var ALLOWED_SCREENS = /* @__PURE__ */ new Set([
   "landing",
@@ -6336,6 +7119,7 @@ var ALLOWED_SCREENS = /* @__PURE__ */ new Set([
   "tu-vi",
   "bat-tu",
   "kinh-dich",
+  "physiognomy",
   "numerology",
   "astrology",
   "psychology",
@@ -6350,18 +7134,18 @@ var ALLOWED_SCREENS = /* @__PURE__ */ new Set([
   "settings",
   "admin"
 ]);
-var adminBroadcastSchema = z3.object({
-  audience: z3.enum(["all", "pending_predictions", "missing_birth", "push_only", "single"]),
-  targetUserId: z3.string().max(120).optional(),
-  titleVi: z3.string().min(3).max(120),
-  bodyVi: z3.string().min(5).max(500),
-  titleEn: z3.string().max(120).optional(),
-  bodyEn: z3.string().max(500).optional(),
-  targetScreen: z3.string().default("dashboard"),
-  priority: z3.enum(["high", "normal", "low"]).default("normal")
+var adminBroadcastSchema = z4.object({
+  audience: z4.enum(["all", "pending_predictions", "missing_birth", "push_only", "single"]),
+  targetUserId: z4.string().max(120).optional(),
+  titleVi: z4.string().min(3).max(120),
+  bodyVi: z4.string().min(5).max(500),
+  titleEn: z4.string().max(120).optional(),
+  bodyEn: z4.string().max(500).optional(),
+  targetScreen: z4.string().default("dashboard"),
+  priority: z4.enum(["high", "normal", "low"]).default("normal")
 });
-var indexNowSubmitSchema = z3.object({
-  urls: z3.array(z3.string().url().max(512)).max(100).optional()
+var indexNowSubmitSchema = z4.object({
+  urls: z4.array(z4.string().url().max(512)).max(100).optional()
 });
 function createApiApp() {
   const app2 = express();
@@ -6374,7 +7158,7 @@ function createApiApp() {
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
     res.setHeader(
       "Permissions-Policy",
-      "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), browsing-topics=()"
+      "camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), browsing-topics=()"
     );
     const isLocalHttp = req.hostname === "localhost" || req.hostname === "127.0.0.1" || process.env.NODE_ENV !== "production";
     const cspDirectives = [
@@ -6408,7 +7192,15 @@ function createApiApp() {
     next();
   });
   app2.use(createShieldMiddleware(securityShield));
-  app2.use(express.json({ limit: "100kb", strict: true }));
+  const physiognomyJsonParser = express.json({ limit: "6mb", strict: true });
+  const defaultJsonParser = express.json({ limit: "100kb", strict: true });
+  app2.use((req, res, next) => {
+    if (req.method === "POST" && req.path === "/api/physiognomy/analyze") {
+      physiognomyJsonParser(req, res, next);
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
   app2.use(express.text({ type: "text/plain", limit: "4kb" }));
   app2.use(createPayloadGuardMiddleware(securityShield));
   app2.use((req, res, next) => {
@@ -6772,6 +7564,101 @@ function createApiApp() {
         error: "COUNCIL_ENGINE_ERROR",
         message: "Kh\xF4ng th\u1EC3 kh\u1EDFi t\u1EA1o phi\xEAn ph\xE2n t\xEDch H\u1ED9i \u0111\u1ED3ng l\xFAc n\xE0y."
       });
+    }
+  });
+  app2.post("/api/physiognomy/analyze", rateLimit(8, 6e4, true), async (req, res) => {
+    const parsed = physiognomyRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "VALIDATION_ERROR",
+        message: parsed.error.issues[0]?.message || "Vui l\xF2ng \u0111\u1ED3ng \xFD \u0111i\u1EC1u kho\u1EA3n x\u1EED l\xFD \u1EA3nh t\u1EA1m th\u1EDDi v\xE0 cung c\u1EA5p t\u1ED1i thi\u1EC3u 1 \u1EA3nh khu\xF4n m\u1EB7t h\u1EE3p l\u1EC7 (t\u1ED1i \u0111a 3 g\xF3c)."
+      });
+      return;
+    }
+    const validatedImages = [];
+    for (const img of parsed.data.images) {
+      const check = decodeAndValidatePortrait(img);
+      if (!check.ok) {
+        res.status(400).json({ error: check.code, message: check.message });
+        return;
+      }
+      validatedImages.push({
+        angle: img.angle,
+        mimeType: check.mimeType,
+        cleanBase64: check.cleanBase64
+      });
+    }
+    const wantsStream = (req.headers.accept || "").includes("text/event-stream");
+    const lang = parsed.data.language;
+    const mapError = (err) => {
+      const code = err?.code;
+      const status = err?.status;
+      if (code === "GEMINI_API_KEY_NOT_CONFIGURED") {
+        return {
+          httpStatus: 503,
+          error: "GEMINI_NOT_CONFIGURED",
+          message: lang === "en" ? "Live vision analysis service is not configured yet. Please configure GEMINI_API_KEY in Settings > Secrets." : "D\u1ECBch v\u1EE5 ph\xE2n t\xEDch \u1EA3nh tr\u1EF1c ti\u1EBFp ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5u h\xECnh kh\xF3a API tr\xEAn m\xE1y ch\u1EE7. Vui l\xF2ng thi\u1EBFt l\u1EADp GEMINI_API_KEY trong Settings > Secrets."
+        };
+      }
+      if (status === 429) {
+        return {
+          httpStatus: 429,
+          error: "QUOTA_EXCEEDED",
+          message: lang === "en" ? "Vision service quota reached. Please try again shortly." : "D\u1ECBch v\u1EE5 ph\xE2n t\xEDch \u0111ang \u0111\u1EA1t gi\u1EDBi h\u1EA1n l\u01B0\u1EE3t g\u1ECDi. Vui l\xF2ng th\u1EED l\u1EA1i sau \xEDt ph\xFAt."
+        };
+      }
+      console.error("Physiognomy analysis error:", err);
+      return {
+        httpStatus: 502,
+        error: "PHYSIOGNOMY_ENGINE_ERROR",
+        message: lang === "en" ? "Could not analyze the portrait right now. Please try again with a clearer image." : "Kh\xF4ng th\u1EC3 ho\xE0n t\u1EA5t ph\xE2n t\xEDch h\xECnh \u1EA3nh l\xFAc n\xE0y. Vui l\xF2ng th\u1EED l\u1EA1i v\u1EDBi \u1EA3nh r\xF5 n\xE9t h\u01A1n."
+      };
+    };
+    if (wantsStream) {
+      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-store, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders();
+      let closed = false;
+      res.on("close", () => {
+        closed = true;
+      });
+      const emit = (event, data) => {
+        if (closed) return;
+        res.write(`event: ${event}
+data: ${JSON.stringify(data)}
+
+`);
+      };
+      emit("progress", { stage: "validating", charsReceived: 0, elapsedMs: 0 });
+      try {
+        const analysis = await runPhysiognomyAnalysis({
+          language: lang,
+          images: validatedImages,
+          birthContext: parsed.data.birthContext,
+          onProgress: (evt) => emit("progress", evt)
+        });
+        emit("result", { analysis });
+      } catch (err) {
+        const mapped = mapError(err);
+        emit("error", { error: mapped.error, message: mapped.message });
+      } finally {
+        if (!closed) res.end();
+      }
+      return;
+    }
+    try {
+      const analysis = await runPhysiognomyAnalysis({
+        language: lang,
+        images: validatedImages,
+        birthContext: parsed.data.birthContext
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ analysis });
+    } catch (err) {
+      const mapped = mapError(err);
+      res.status(mapped.httpStatus).json({ error: mapped.error, message: mapped.message });
     }
   });
   app2.put("/api/user/consent", requireAuth, (req, res) => {

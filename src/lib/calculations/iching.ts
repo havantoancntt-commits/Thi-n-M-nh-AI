@@ -124,8 +124,47 @@ export interface IChingCastingResult {
   primaryHexagram: HexagramEntry & { lowerTrigram: Trigram; upperTrigram: Trigram; bits: string };
   transformedHexagram: HexagramEntry & { lowerTrigram: Trigram; upperTrigram: Trigram; bits: string };
   nuclearHexagram: HexagramEntry & { lowerTrigram: Trigram; upperTrigram: Trigram; bits: string };
+  elementDynamic: { relation: string; note: string };
+  yangCount: number;
+  yinCount: number;
   reflectionNote: string;
   castedAt: string;
+}
+
+const ELEMENT_ORDER_IC = ['Mộc', 'Hỏa', 'Thổ', 'Kim', 'Thủy'] as const;
+
+function computeTrigramElementDynamic(upperEl: string, lowerEl: string): { relation: string; note: string } {
+  const ui = ELEMENT_ORDER_IC.indexOf(upperEl as (typeof ELEMENT_ORDER_IC)[number]);
+  const li = ELEMENT_ORDER_IC.indexOf(lowerEl as (typeof ELEMENT_ORDER_IC)[number]);
+  if (ui === -1 || li === -1 || ui === li) {
+    return {
+      relation: 'Tỷ hòa (Đồng hành)',
+      note: `Ngoại quái (${upperEl}) và Nội quái (${lowerEl}) cùng hành — khí lực đồng nhất, nhấn mạnh sự nhất quán.`,
+    };
+  }
+  const diff = (li - ui + 5) % 5;
+  if (diff === 1) {
+    return {
+      relation: 'Ngoại sinh Nội (Tương sinh)',
+      note: `Hoàn cảnh (${upperEl}) nuôi dưỡng nền tảng bên trong (${lowerEl}) — thuận lợi tích lũy và tiếp nhận.`,
+    };
+  }
+  if (diff === 4) {
+    return {
+      relation: 'Nội sinh Ngoại (Tiết khí)',
+      note: `Nội lực (${lowerEl}) thúc đẩy biểu hiện ra ngoài (${upperEl}) — cần cân đối năng lượng, tránh dốc sức quá nhanh.`,
+    };
+  }
+  if (diff === 2) {
+    return {
+      relation: 'Ngoại khắc Nội (Áp lực)',
+      note: `Bối cảnh bên ngoài (${upperEl}) thử thách nền tảng bên trong (${lowerEl}) — ưu tiên phòng thủ và củng cố nội tại.`,
+    };
+  }
+  return {
+    relation: 'Nội khắc Ngoại (Chủ động)',
+    note: `Nội lực (${lowerEl}) kiểm soát hoàn cảnh (${upperEl}) — phù hợp hành động có kỷ luật và ranh giới rõ.`,
+  };
 }
 
 function enrichHex(bits: string) {
@@ -163,6 +202,12 @@ export function interpretIChingLines(
   const primaryHexagram = enrichHex(primaryBits);
   const transformedHexagram = enrichHex(transformedBits);
   const nuclearHexagram = enrichHex(nuclearBits);
+  const yangCount = primaryBits.split('').filter((b) => b === '1').length;
+  const yinCount = 6 - yangCount;
+  const elementDynamic = computeTrigramElementDynamic(
+    primaryHexagram.upperTrigram.element,
+    primaryHexagram.lowerTrigram.element
+  );
 
   return {
     epistemicClass: 'SYMBOLIC',
@@ -173,6 +218,9 @@ export function interpretIChingLines(
     primaryHexagram,
     transformedHexagram,
     nuclearHexagram,
+    elementDynamic,
+    yangCount,
+    yinCount,
     reflectionNote:
       movingLineIndices.length === 0
         ? 'Không có hào động: trọng tâm đặt vào tượng và lời khuyên tổng quát của Quẻ Chủ.'
