@@ -6,6 +6,8 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Flashlight,
+  FlashlightOff,
   FlipHorizontal2,
   Hand,
   Heart,
@@ -15,8 +17,11 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  SwitchCamera,
   Trash2,
   Upload,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type { BatTuChart } from '../../lib/calculations/battu';
 import type { TuViChart } from '../../lib/calculations/tuvi';
@@ -35,6 +40,8 @@ import {
   LOCAL_PALM_MODEL,
   PALM_HAND_SPECS,
   analyzePalmFramePixels,
+  computeFrameMotionDelta,
+  extractLuminanceBuffer,
   runLocalPalmistryAnalysis,
   type CapturedPalmPhoto,
   type PalmFrameQuality,
@@ -122,16 +129,22 @@ function encodeCompressedPalmPhoto(
         sharpness: 52,
         skinCoverage: 0.35,
         creaseDensity: 45,
+        glareRatio: 0,
+        centerOffsetX: 0,
+        centerOffsetY: 0,
+        palmBox: null,
+        stabilityScore: 100,
         lightStatus: 'ok',
         sharpStatus: 'ok',
         framingStatus: 'ok',
+        steadyStatus: 'ok',
         readyForAutoCapture: true,
         overallScore: 72,
         guidanceVi: 'Đã ghi nhận ảnh lòng bàn tay.',
         guidanceEn: 'Palm photo captured.',
       };
 
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
   const commaIdx = dataUrl.indexOf(',');
   const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
   const byteSize = Math.floor((base64.length * 3) / 4);
@@ -149,36 +162,81 @@ function encodeCompressedPalmPhoto(
   };
 }
 
-/** Crisp SVG open-palm framing silhouette guide for smart camera capture. */
-function PalmOutlineGuide({ hand, ready }: { hand: PalmHandId; ready: boolean }) {
+/** Optional soft Web Audio confirmation chime on auto-capture lock. */
+function playCaptureChime(): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(784, now);
+    osc.frequency.exponentialRampToValueAtTime(1174.66, now + 0.09);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.09, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+    window.setTimeout(() => void ctx.close().catch(() => {}), 350);
+  } catch {
+    // Ignore audio context blocks silently
+  }
+}
+
+/** Crisp AR-style SVG open-palm framing silhouette guide with corner lock brackets. */
+function PalmOutlineGuide({ hand, ready, locked }: { hand: PalmHandId; ready: boolean; locked: boolean }) {
   const stroke = ready ? '#34D399' : '#D4AF37';
   const isLeft = hand === 'left';
   return (
-    <svg
-      viewBox="0 0 240 300"
-      aria-hidden="true"
-      className={`pointer-events-none h-[78%] max-h-[340px] w-auto transition-transform duration-300 ${
-        isLeft ? '-scale-x-100' : ''
-      }`}
-    >
-      {/* Subtle palm framing silhouette */}
-      <path
-        d="M84 268 C78 232 62 204 52 172 C44 148 54 134 66 144 L78 158 C78 122 80 86 84 68 C87 54 102 54 104 68 L108 118 L112 46 C113 30 130 30 132 46 L136 116 L142 54 C144 38 160 40 162 56 L162 126 L170 84 C173 70 188 74 188 88 L184 166 C182 214 164 242 158 268"
-        fill="none"
-        stroke={stroke}
-        strokeWidth={ready ? 2.8 : 2}
-        strokeDasharray={ready ? 'none' : '8 6'}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        opacity={0.9}
+    <div className="pointer-events-none relative flex h-[78%] max-h-[340px] w-[72%] max-w-[280px] items-center justify-center">
+      {/* 4 AR corner targeting brackets */}
+      <span
+        className={`absolute left-0 top-0 h-6 w-6 rounded-tl-lg border-l-2 border-t-2 transition-colors duration-200 ${
+          ready ? 'border-emerald-400' : 'border-[#D4AF37]/80'
+        }`}
       />
-      {/* Faint crease hints inside the guide */}
-      <path d="M88 152 Q126 158 176 142" fill="none" stroke={stroke} strokeWidth="1" opacity="0.35" />
-      <path d="M86 168 Q128 180 168 192" fill="none" stroke={stroke} strokeWidth="1" opacity="0.35" />
-      <path d="M86 166 Q116 196 114 246" fill="none" stroke={stroke} strokeWidth="1" opacity="0.35" />
-      {/* Wrist baseline */}
-      <line x1="80" y1="268" x2="162" y2="268" stroke={stroke} strokeWidth="1.4" opacity="0.55" strokeDasharray="4 4" />
-    </svg>
+      <span
+        className={`absolute right-0 top-0 h-6 w-6 rounded-tr-lg border-r-2 border-t-2 transition-colors duration-200 ${
+          ready ? 'border-emerald-400' : 'border-[#D4AF37]/80'
+        }`}
+      />
+      <span
+        className={`absolute bottom-0 left-0 h-6 w-6 rounded-bl-lg border-b-2 border-l-2 transition-colors duration-200 ${
+          ready ? 'border-emerald-400' : 'border-[#D4AF37]/80'
+        }`}
+      />
+      <span
+        className={`absolute bottom-0 right-0 h-6 w-6 rounded-br-lg border-b-2 border-r-2 transition-colors duration-200 ${
+          ready ? 'border-emerald-400' : 'border-[#D4AF37]/80'
+        }`}
+      />
+      <svg
+        viewBox="0 0 240 300"
+        aria-hidden="true"
+        className={`h-[92%] w-auto transition-transform duration-300 ${
+          isLeft ? '-scale-x-100' : ''
+        }`}
+      >
+        <path
+          d="M84 268 C78 232 62 204 52 172 C44 148 54 134 66 144 L78 158 C78 122 80 86 84 68 C87 54 102 54 104 68 L108 118 L112 46 C113 30 130 30 132 46 L136 116 L142 54 C144 38 160 40 162 56 L162 126 L170 84 C173 70 188 74 188 88 L184 166 C182 214 164 242 158 268"
+          fill={ready ? 'rgba(52, 211, 153, 0.06)' : 'rgba(212, 175, 55, 0.03)'}
+          stroke={stroke}
+          strokeWidth={ready ? 2.8 : 2}
+          strokeDasharray={ready ? 'none' : '8 6'}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={locked ? 1 : 0.88}
+        />
+        <path d="M88 152 Q126 158 176 142" fill="none" stroke={stroke} strokeWidth="1.1" opacity="0.38" />
+        <path d="M86 168 Q128 180 168 192" fill="none" stroke={stroke} strokeWidth="1.1" opacity="0.38" />
+        <path d="M86 166 Q116 196 114 246" fill="none" stroke={stroke} strokeWidth="1.1" opacity="0.38" />
+        <line x1="80" y1="268" x2="162" y2="268" stroke={stroke} strokeWidth="1.4" opacity="0.55" strokeDasharray="4 4" />
+      </svg>
+    </div>
   );
 }
 
@@ -206,7 +264,14 @@ export function PalmistryScreen({
   const [activeHand, setActiveHand] = useState<PalmHandId>('right');
   const [photos, setPhotos] = useState<Partial<Record<PalmHandId, CapturedPalmPhoto>>>({});
   const [mirror, setMirror] = useState(false);
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [autoCapture, setAutoCapture] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [shutterFlash, setShutterFlash] = useState(false);
+  const [bursting, setBursting] = useState(false);
+  const [captureToast, setCaptureToast] = useState<string | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [quality, setQuality] = useState<PalmFrameQuality | null>(null);
@@ -235,7 +300,9 @@ export function PalmistryScreen({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const probeCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const prevLumRef = useRef<Float32Array | null>(null);
   const steadySinceRef = useRef<number | null>(null);
+  const burstLockRef = useRef(false);
   const resultsRef = useRef<HTMLElement | null>(null);
 
   // Check server Gemini availability once on mount — defaults cleanly to zero-key on-device engine
@@ -266,72 +333,160 @@ export function PalmistryScreen({
     }
     if (videoRef.current) videoRef.current.srcObject = null;
     setCameraActive(false);
+    setTorchSupported(false);
+    setTorchOn(false);
     setCountdownProgress(0);
+    setBursting(false);
+    burstLockRef.current = false;
+    prevLumRef.current = null;
     steadySinceRef.current = null;
   }, []);
 
   useEffect(() => stopCamera, [stopCamera]);
 
-  const startCamera = useCallback(async () => {
-    setCameraError(null);
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError(
-        isVi
-          ? 'Trình duyệt này chưa hỗ trợ Camera trực tiếp. Hãy chuyển sang tab Tải ảnh lên.'
-          : 'This browser does not support live camera access. Please switch to Upload.'
-      );
-      return;
-    }
-    try {
-      stopCamera();
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: 'environment',
-          width: { ideal: 1280 },
-          height: { ideal: 960 },
-        },
-        audio: false,
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+  const startCamera = useCallback(
+    async (overrideFacing?: 'environment' | 'user') => {
+      const targetFacing = overrideFacing ?? facingMode;
+      setCameraError(null);
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraError(
+          isVi
+            ? 'Trình duyệt này chưa hỗ trợ Camera trực tiếp. Hãy chuyển sang tab Tải ảnh lên.'
+            : 'This browser does not support live camera access. Please switch to Upload.'
+        );
+        return;
       }
-      setCameraActive(true);
+      try {
+        stopCamera();
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: targetFacing,
+            width: { ideal: 1920 },
+            height: { ideal: 1440 },
+          },
+          audio: false,
+        });
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+        // Detect hardware torch capability safely
+        const track = stream.getVideoTracks()[0];
+        if (track && typeof track.getCapabilities === 'function') {
+          const caps = track.getCapabilities() as { torch?: boolean };
+          setTorchSupported(Boolean(caps?.torch));
+        }
+        setFacingMode(targetFacing);
+        setMirror(targetFacing === 'user');
+        setCameraActive(true);
+      } catch {
+        setCameraError(
+          isVi
+            ? 'Không thể mở Camera (chưa cấp quyền hoặc thiết bị không có camera phù hợp). Bạn có thể tải ảnh từ thư viện.'
+            : 'Unable to access camera. Check browser permissions or upload a photo from your gallery.'
+        );
+      }
+    },
+    [facingMode, isVi, stopCamera]
+  );
+
+  const toggleTorch = useCallback(async () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track || !torchSupported) return;
+    const next = !torchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet] });
+      setTorchOn(next);
     } catch {
-      setCameraError(
-        isVi
-          ? 'Không thể mở Camera (chưa cấp quyền hoặc thiết bị không có camera sau). Bạn có thể tải ảnh từ thư viện.'
-          : 'Unable to access camera. Check browser permissions or upload a photo from your gallery.'
-      );
+      setTorchSupported(false);
+      setTorchOn(false);
     }
-  }, [isVi, stopCamera]);
+  }, [torchOn, torchSupported]);
 
   useEffect(() => {
     if (mode !== 'camera') stopCamera();
   }, [mode, stopCamera]);
 
-  const captureFromVideo = useCallback(
-    (hand: PalmHandId) => {
+  const showToast = useCallback((msg: string) => {
+    setCaptureToast(msg);
+    window.setTimeout(() => setCaptureToast((curr) => (curr === msg ? null : curr)), 2600);
+  }, []);
+
+  /** Best-frame burst capture: samples 3 rapid frames and keeps the sharpest + highest crease contrast. */
+  const captureBestFrame = useCallback(
+    async (hand: PalmHandId, useBurst = true) => {
       const video = videoRef.current;
-      if (!video || !video.videoWidth) return;
-      const photo = encodeCompressedPalmPhoto(video, hand, { mirror, sourceType: 'camera' });
-      setPhotos((prev) => ({ ...prev, [hand]: photo }));
-      setErrorMsg(null);
-      steadySinceRef.current = null;
-      setCountdownProgress(0);
-      const next: PalmHandId | null = hand === 'right' && !photos.left ? 'left' : hand === 'left' && !photos.right ? 'right' : null;
-      if (next) setActiveHand(next);
+      if (!video || !video.videoWidth || burstLockRef.current) return;
+      burstLockRef.current = true;
+      setBursting(true);
+      try {
+        const samples: CapturedPalmPhoto[] = [];
+        const totalFrames = useBurst ? 3 : 1;
+        for (let i = 0; i < totalFrames; i++) {
+          if (!video.videoWidth) break;
+          samples.push(encodeCompressedPalmPhoto(video, hand, { mirror, sourceType: 'camera' }));
+          if (i < totalFrames - 1) {
+            await new Promise((r) => window.setTimeout(r, 85));
+          }
+        }
+        if (samples.length === 0) return;
+        const best = samples.reduce((acc, cur) => {
+          const accScore = acc.quality.sharpness * 0.65 + acc.quality.creaseDensity * 0.35;
+          const curScore = cur.quality.sharpness * 0.65 + cur.quality.creaseDensity * 0.35;
+          return curScore > accScore ? cur : acc;
+        });
+
+        setShutterFlash(true);
+        window.setTimeout(() => setShutterFlash(false), 180);
+        if (soundEnabled) playCaptureChime();
+        try {
+          navigator.vibrate?.(35);
+        } catch {
+          // ignore unsupported vibrate
+        }
+
+        setPhotos((prev) => ({ ...prev, [hand]: best }));
+        setErrorMsg(null);
+        steadySinceRef.current = null;
+        setCountdownProgress(0);
+
+        const next: PalmHandId | null =
+          hand === 'right' && !photos.left
+            ? 'left'
+            : hand === 'left' && !photos.right
+            ? 'right'
+            : null;
+        const handLabel = hand === 'right' ? (isVi ? 'tay Phải' : 'Right palm') : isVi ? 'tay Trái' : 'Left palm';
+        if (next) {
+          setActiveHand(next);
+          const nextLabel = next === 'right' ? (isVi ? 'tay Phải' : 'Right') : isVi ? 'tay Trái' : 'Left';
+          showToast(
+            isVi
+              ? `Đã lưu ảnh ${handLabel} (${best.quality.overallScore}/100) · Đưa ${nextLabel} vào khung`
+              : `Saved ${handLabel} (${best.quality.overallScore}/100) · Next: ${nextLabel}`
+          );
+        } else {
+          showToast(
+            isVi
+              ? `Đã lưu đủ 2 bàn tay! Sẵn sàng phân tích ngay.`
+              : `Both palms captured! Ready to analyze.`
+          );
+        }
+      } finally {
+        setBursting(false);
+        burstLockRef.current = false;
+      }
     },
-    [mirror, photos.left, photos.right]
+    [isVi, mirror, photos.left, photos.right, showToast, soundEnabled]
   );
 
-  // Live smart framing + auto-capture loop
+  // Live smart framing + motion-stability + auto-capture loop
   useEffect(() => {
     if (!cameraActive || mode !== 'camera') return;
     const timer = window.setInterval(() => {
       const video = videoRef.current;
-      if (!video || video.readyState < 2 || !video.videoWidth) return;
+      if (!video || video.readyState < 2 || !video.videoWidth || burstLockRef.current) return;
       let canvas = probeCanvasRef.current;
       if (!canvas) {
         canvas = document.createElement('canvas');
@@ -344,24 +499,29 @@ export function PalmistryScreen({
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) return;
       ctx.drawImage(video, 0, 0, pw, ph);
-      const report = analyzePalmFramePixels(ctx.getImageData(0, 0, pw, ph).data, pw, ph);
+      const rgba = ctx.getImageData(0, 0, pw, ph).data;
+      const nextLum = extractLuminanceBuffer(rgba, pw, ph);
+      const motionDelta = computeFrameMotionDelta(prevLumRef.current, nextLum);
+      prevLumRef.current = nextLum;
+
+      const report = analyzePalmFramePixels(rgba, pw, ph, motionDelta);
       setQuality(report);
 
       if (autoCapture && report.readyForAutoCapture && !photos[activeHand]) {
         const now = performance.now();
         if (steadySinceRef.current === null) steadySinceRef.current = now;
-        const pct = Math.min(100, ((now - steadySinceRef.current) / 1400) * 100);
+        const pct = Math.min(100, ((now - steadySinceRef.current) / 1150) * 100);
         setCountdownProgress(pct);
         if (pct >= 100) {
-          captureFromVideo(activeHand);
+          void captureBestFrame(activeHand, true);
         }
       } else {
         steadySinceRef.current = null;
         setCountdownProgress(0);
       }
-    }, 220);
+    }, 180);
     return () => window.clearInterval(timer);
-  }, [activeHand, autoCapture, cameraActive, captureFromVideo, mode, photos]);
+  }, [activeHand, autoCapture, cameraActive, captureBestFrame, mode, photos]);
 
   const handleFileUpload = async (hand: PalmHandId, file: File | undefined) => {
     if (!file) return;
@@ -712,11 +872,12 @@ export function PalmistryScreen({
             </div>
           </div>
 
-          {/* Smart Camera View */}
+          {/* Smart Camera View v2 */}
           {mode === 'camera' ? (
-            <div className="overflow-hidden rounded-2xl border border-[#D4AF37]/25 bg-[#0A1020]">
-              <div className="flex items-center justify-between border-b border-slate-800/80 px-4 py-3 text-xs">
-                <div className="flex items-center gap-2">
+            <div className="overflow-hidden rounded-2xl border border-[#D4AF37]/30 bg-[#0A1020]">
+              {/* Top control toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-3.5 py-2.5 text-xs">
+                <div className="flex items-center gap-1.5">
                   {PALM_HAND_SPECS.map((spec) => {
                     const done = Boolean(photos[spec.id]);
                     const active = activeHand === spec.id;
@@ -730,7 +891,7 @@ export function PalmistryScreen({
                             ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#E5C76B]'
                             : done
                             ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                            : 'border-slate-700 text-slate-400'
+                            : 'border-slate-700 text-slate-400 hover:border-slate-500'
                         }`}
                       >
                         {done && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -739,19 +900,56 @@ export function PalmistryScreen({
                     );
                   })}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  {torchSupported && cameraActive && (
+                    <button
+                      type="button"
+                      onClick={() => void toggleTorch()}
+                      className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-2.5 transition cursor-pointer ${
+                        torchOn
+                          ? 'border-[#E5C76B] bg-[#D4AF37]/20 text-[#E5C76B]'
+                          : 'border-slate-700 text-slate-300 hover:border-[#D4AF37]/50'
+                      }`}
+                      aria-label={isVi ? 'Bật hoặc tắt đèn hỗ trợ' : 'Toggle torch'}
+                    >
+                      {torchOn ? <Flashlight className="h-3.5 w-3.5" /> : <FlashlightOff className="h-3.5 w-3.5" />}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextFacing = facingMode === 'environment' ? 'user' : 'environment';
+                      if (cameraActive) void startCamera(nextFacing);
+                      else {
+                        setFacingMode(nextFacing);
+                        setMirror(nextFacing === 'user');
+                      }
+                    }}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-slate-700 px-2.5 text-slate-300 hover:border-[#D4AF37]/50 cursor-pointer"
+                    aria-label={isVi ? 'Đổi camera trước hoặc sau' : 'Switch front or rear camera'}
+                  >
+                    <SwitchCamera className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => setMirror((v) => !v)}
                     className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-slate-700 px-2.5 text-slate-300 hover:border-[#D4AF37]/50 cursor-pointer"
-                    title={isVi ? 'Lật gương' : 'Mirror'}
+                    aria-label={isVi ? 'Lật gương khung hình' : 'Mirror preview'}
                   >
                     <FlipHorizontal2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
+                    onClick={() => setSoundEnabled((v) => !v)}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-slate-700 px-2.5 text-slate-300 hover:border-[#D4AF37]/50 cursor-pointer"
+                    aria-label={isVi ? 'Bật hoặc tắt âm báo chụp' : 'Toggle capture chime'}
+                  >
+                    {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5 text-slate-500" />}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setAutoCapture((v) => !v)}
-                    className={`inline-flex min-h-[32px] items-center rounded-lg border px-2.5 text-[11px] transition cursor-pointer ${
+                    className={`inline-flex min-h-[32px] items-center rounded-lg border px-2.5 text-[11px] font-medium transition cursor-pointer ${
                       autoCapture
                         ? 'border-emerald-500/45 bg-emerald-500/10 text-emerald-300'
                         : 'border-slate-700 text-slate-400'
@@ -762,7 +960,8 @@ export function PalmistryScreen({
                 </div>
               </div>
 
-              <div className="relative flex aspect-[4/3] w-full items-center justify-center bg-[#040710]">
+              {/* Camera Viewport */}
+              <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-[#040710]">
                 <video
                   ref={videoRef}
                   playsInline
@@ -772,66 +971,219 @@ export function PalmistryScreen({
                   }`}
                 />
 
+                {/* Optical shutter flash */}
+                {shutterFlash && (
+                  <div className="pointer-events-none absolute inset-0 bg-white/80 transition-opacity duration-150" />
+                )}
+
+                {/* Floating transition toast */}
+                {captureToast && (
+                  <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border border-emerald-400/50 bg-[#060913]/90 px-3.5 py-1.5 text-[11px] font-medium text-emerald-200 backdrop-blur-sm">
+                    {captureToast}
+                  </div>
+                )}
+
                 {!cameraActive ? (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 p-6 text-center">
-                    <Hand className="h-12 w-12 text-[#D4AF37]/70" aria-hidden="true" />
-                    <p className="max-w-sm text-xs leading-relaxed text-slate-300">
-                      {cameraError ||
-                        (isVi
-                          ? 'Mở camera sau, đặt lòng bàn tay mở phẳng cách ống kính 18–25cm. Khung dẫn tự nhận biết độ sáng và độ nét để tự động chụp.'
-                          : 'Open camera and hold your palm flat 18–25cm away. Auto-shutter captures once light and sharpness align.')}
-                    </p>
+                    <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[#D4AF37]/35 bg-[#D4AF37]/10">
+                      <Hand className="h-8 w-8 text-[#E5C76B]" aria-hidden="true" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <p className="font-display text-lg font-semibold leading-[1.2] text-[#F5F2EA]">
+                        {isVi ? 'Quét bàn tay thông minh AR' : 'Smart AR Palm Scanner'}
+                      </p>
+                      <p className="max-w-sm text-xs leading-relaxed text-slate-300">
+                        {cameraError ||
+                          (isVi
+                            ? 'Tự kiểm tra ánh sáng, chống lóa, đo độ rung tay và chụp liên tiếp 3 ảnh chọn khoảnh khắc nét nhất.'
+                            : 'Live light, glare & steadiness tracking with 3-frame sharpest burst auto-capture.')}
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => void startCamera()}
-                      className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#D4AF37] px-5 text-sm font-semibold text-[#060913] transition hover:bg-[#E5C76B] cursor-pointer"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#D4AF37] px-5 text-sm font-semibold text-[#060913] transition hover:bg-[#E5C76B] cursor-pointer"
                     >
                       <Camera className="h-4 w-4" aria-hidden="true" />
-                      <span>{isVi ? 'Bật Camera quét chỉ tay' : 'Start Palm Camera'}</span>
+                      <span>{isVi ? 'Bật Camera quét thông minh' : 'Launch Smart Camera'}</span>
                     </button>
                   </div>
                 ) : (
                   <>
+                    {/* Live detected palm bounding indicator */}
+                    {quality?.palmBox && (
+                      <div
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute rounded-xl border transition-all duration-150 ${
+                          quality.readyForAutoCapture
+                            ? 'border-emerald-400/75 bg-emerald-400/5'
+                            : 'border-[#D4AF37]/45'
+                        }`}
+                        style={{
+                          left: `${(mirror ? 1 - quality.palmBox.x1 : quality.palmBox.x0) * 100}%`,
+                          top: `${quality.palmBox.y0 * 100}%`,
+                          width: `${(quality.palmBox.x1 - quality.palmBox.x0) * 100}%`,
+                          height: `${(quality.palmBox.y1 - quality.palmBox.y0) * 100}%`,
+                        }}
+                      />
+                    )}
+
+                    {/* AR silhouette reticle */}
                     <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                      <PalmOutlineGuide hand={activeHand} ready={Boolean(quality?.readyForAutoCapture)} />
+                      <PalmOutlineGuide
+                        hand={activeHand}
+                        ready={Boolean(quality?.readyForAutoCapture)}
+                        locked={countdownProgress > 15}
+                      />
                     </div>
-                    <div className="absolute inset-x-3 bottom-3 flex flex-col gap-2 rounded-xl border border-slate-700/70 bg-[#060913]/85 p-3 backdrop-blur-sm">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className={quality?.readyForAutoCapture ? 'text-emerald-300' : 'text-[#E5C76B]'}>
-                          {isVi
-                            ? quality?.guidanceVi || 'Đang căn khung lòng bàn tay…'
-                            : quality?.guidanceEn || 'Aligning palm frame…'}
-                        </span>
-                        <span className="font-mono text-[11px] tabular-nums text-slate-300">
-                          {quality ? `${quality.overallScore}/100` : '—'}
-                        </span>
-                      </div>
-                      {autoCapture && countdownProgress > 0 && (
-                        <div className="h-1 w-full overflow-hidden rounded-full bg-slate-800">
+
+                    {/* Smart HUD Bottom Overlay */}
+                    <div className="absolute inset-x-3 bottom-3 flex flex-col gap-2.5 rounded-xl border border-slate-700/80 bg-[#060913]/88 p-3 backdrop-blur-md">
+                      {/* 4 live readiness pills */}
+                      <div className="grid grid-cols-4 gap-1.5 text-[10px]">
+                        {[
+                          {
+                            label: isVi ? 'Ánh sáng' : 'Light',
+                            ok: quality?.lightStatus === 'ok',
+                          },
+                          {
+                            label: isVi ? 'Độ nét' : 'Focus',
+                            ok: quality?.sharpStatus === 'ok',
+                          },
+                          {
+                            label: isVi ? 'Cân khung' : 'Frame',
+                            ok: quality?.framingStatus === 'ok',
+                          },
+                          {
+                            label: isVi ? 'Ổn định' : 'Steady',
+                            ok: quality?.steadyStatus === 'ok',
+                          },
+                        ].map((item) => (
                           <div
-                            className="h-full bg-emerald-400 transition-all duration-150"
-                            style={{ width: `${countdownProgress}%` }}
-                          />
+                            key={item.label}
+                            className={`flex items-center justify-center gap-1 rounded-md border px-1.5 py-1 font-medium transition-colors ${
+                              item.ok
+                                ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-300'
+                                : 'border-slate-700/80 bg-slate-900/70 text-slate-400'
+                            }`}
+                          >
+                            {item.ok && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                            <span className="truncate">{item.label}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p
+                            className={`truncate text-xs font-medium ${
+                              quality?.readyForAutoCapture ? 'text-emerald-300' : 'text-[#E5C76B]'
+                            }`}
+                          >
+                            {isVi
+                              ? quality?.guidanceVi || 'Đang căn khung lòng bàn tay…'
+                              : quality?.guidanceEn || 'Aligning palm frame…'}
+                          </p>
+                          <p className="font-mono text-[10px] text-slate-400 tabular-nums">
+                            {isVi ? 'Điểm' : 'Score'} {quality?.overallScore ?? '—'}/100 · {isVi ? 'Nét' : 'Sharp'}{' '}
+                            {quality?.sharpness ?? '—'} · {isVi ? 'Chỉ' : 'Crease'} {quality?.creaseDensity ?? '—'} ·{' '}
+                            {isVi ? 'Vững' : 'Steady'} {quality?.stabilityScore ?? '—'}
+                          </p>
                         </div>
-                      )}
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                          {isVi ? 'Sáng' : 'Light'}: {quality?.brightness ?? '—'} · {isVi ? 'Nét' : 'Sharp'}:{' '}
-                          {quality?.sharpness ?? '—'} · {isVi ? 'Chỉ' : 'Crease'}: {quality?.creaseDensity ?? '—'}
-                        </span>
+
+                        {/* Circular SVG Countdown Shutter Button */}
                         <button
                           type="button"
-                          onClick={() => captureFromVideo(activeHand)}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#D4AF37] px-4 text-xs font-semibold text-[#060913] cursor-pointer"
+                          disabled={bursting}
+                          onClick={() => void captureBestFrame(activeHand, true)}
+                          aria-label={isVi ? 'Chụp ảnh lòng bàn tay nét nhất' : 'Capture sharpest palm frame'}
+                          className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#0A1020] transition hover:scale-105 active:scale-95 disabled:opacity-60 cursor-pointer"
                         >
-                          <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{isVi ? 'Chụp ngay' : 'Capture'}</span>
+                          <svg className="absolute inset-0 h-14 w-14 -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
+                            <circle
+                              cx="28"
+                              cy="28"
+                              r="24"
+                              fill="none"
+                              stroke="rgba(212,175,55,0.28)"
+                              strokeWidth="3.5"
+                            />
+                            <circle
+                              cx="28"
+                              cy="28"
+                              r="24"
+                              fill="none"
+                              stroke={countdownProgress > 0 ? '#34D399' : '#D4AF37'}
+                              strokeWidth="3.5"
+                              strokeLinecap="round"
+                              strokeDasharray={150.8}
+                              strokeDashoffset={150.8 - (150.8 * countdownProgress) / 100}
+                              className="transition-all duration-150"
+                            />
+                          </svg>
+                          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#D4AF37] text-[#060913]">
+                            {bursting ? (
+                              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Camera className="h-4 w-4" aria-hidden="true" />
+                            )}
+                          </span>
                         </button>
                       </div>
                     </div>
                   </>
                 )}
               </div>
+
+              {/* Mini captured thumbnails strip directly beneath live scanner */}
+              {capturedHands.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 bg-[#060913]/60 px-3.5 py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    {PALM_HAND_SPECS.map((spec) => {
+                      const p = photos[spec.id];
+                      if (!p) return null;
+                      return (
+                        <div key={spec.id} className="flex items-center gap-2 rounded-lg border border-emerald-500/35 bg-[#0A1020] p-1 pr-2.5">
+                          <img
+                            src={p.dataUrl}
+                            alt={isVi ? spec.labelVi : spec.labelEn}
+                            className="h-10 w-10 rounded-md object-cover"
+                          />
+                          <div className="text-[10px]">
+                            <p className="font-semibold text-emerald-300">{isVi ? spec.shortVi : spec.shortEn}</p>
+                            <p className="font-mono text-slate-400 tabular-nums">{p.quality.overallScore}/100</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPhotos((prev) => {
+                                const next = { ...prev };
+                                delete next[spec.id];
+                                return next;
+                              });
+                              setActiveHand(spec.id);
+                            }}
+                            className="ml-0.5 text-slate-500 hover:text-rose-300 cursor-pointer"
+                            aria-label={isVi ? `Chụp lại ${spec.labelVi}` : `Retake ${spec.labelEn}`}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {capturedHands.length === 2 && consent && !analyzing && (
+                    <button
+                      type="button"
+                      onClick={() => void handleAnalyze()}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3.5 text-xs font-semibold text-[#060913] cursor-pointer"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{isVi ? 'Phân tích ngay' : 'Analyze now'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             /* Upload Dropzone Cards */

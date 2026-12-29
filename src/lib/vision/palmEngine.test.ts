@@ -4,6 +4,8 @@ import {
   analyzePalmFramePixels,
   buildLocalPalmistryAnalysis,
   classifyHandShape,
+  computeFrameMotionDelta,
+  extractLuminanceBuffer,
   extractPalmMetricsFromPixels,
   LOCAL_PALM_MODEL,
   PALM_HAND_SPECS,
@@ -97,3 +99,42 @@ test('buildLocalPalmistryAnalysis generates honest 4 lines, 8 mounts, overlay pa
   assert.ok(report.overlayPaths?.life.startsWith('M '));
   assert.ok(report.ethicsNote.includes('147/2024'));
 });
+
+test('computeFrameMotionDelta and analyzePalmFramePixels gate unsteady frames and flag glare/off-center', () => {
+  const palm = createSyntheticPalmBuffer(120, 160, 0.56, true);
+  const lum1 = extractLuminanceBuffer(palm, 120, 160);
+  assert.equal(computeFrameMotionDelta(lum1, lum1), 0);
+
+  const shifted = new Uint8ClampedArray(lum1.length);
+  for (let i = 0; i < lum1.length; i++) shifted[i] = Math.min(255, lum1[i] + 40);
+  const lum2 = Float32Array.from(shifted);
+  const delta = computeFrameMotionDelta(lum1, lum2);
+  assert.ok(delta > 0.1);
+
+  const movingReport = analyzePalmFramePixels(palm, 120, 160, delta);
+  assert.equal(movingReport.steadyStatus, 'moving');
+  assert.equal(movingReport.readyForAutoCapture, false);
+  assert.ok(movingReport.palmBox !== null);
+
+  // Off-center palm shifted hard to left edge
+  const offCenter = new Uint8ClampedArray(120 * 160 * 4);
+  for (let y = 0; y < 160; y++) {
+    for (let x = 0; x < 120; x++) {
+      const i = (y * 120 + x) * 4;
+      if (x >= 2 && x <= 44 && y >= 24 && y <= 136) {
+        offCenter[i] = 212;
+        offCenter[i + 1] = 166;
+        offCenter[i + 2] = 132;
+      } else {
+        offCenter[i] = 20;
+        offCenter[i + 1] = 28;
+        offCenter[i + 2] = 48;
+      }
+      offCenter[i + 3] = 255;
+    }
+  }
+  const qOff = analyzePalmFramePixels(offCenter, 120, 160, 0);
+  assert.equal(qOff.framingStatus, 'off_center');
+  assert.equal(qOff.readyForAutoCapture, false);
+});
+

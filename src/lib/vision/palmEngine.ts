@@ -79,13 +79,43 @@ export interface PalmFrameQuality {
   sharpness: number; // 0..100
   skinCoverage: number; // 0..1
   creaseDensity: number; // 0..100 dark-ridge edge contrast inside palm ROI
-  lightStatus: 'dark' | 'ok' | 'bright';
+  glareRatio: number; // 0..1 ratio of specular blown-out pixels inside palm ROI
+  centerOffsetX: number; // -1..1 horizontal drift from center
+  centerOffsetY: number; // -1..1 vertical drift from center
+  palmBox: { x0: number; y0: number; x1: number; y1: number } | null; // normalized 0..1
+  stabilityScore: number; // 0..100 (100 = rock steady between frames)
+  lightStatus: 'dark' | 'ok' | 'bright' | 'glare';
   sharpStatus: 'blurry' | 'ok';
-  framingStatus: 'missing' | 'too_far' | 'too_close' | 'ok';
+  framingStatus: 'missing' | 'too_far' | 'too_close' | 'off_center' | 'ok';
+  steadyStatus: 'moving' | 'ok';
   readyForAutoCapture: boolean;
   overallScore: number; // 0..100
   guidanceVi: string;
   guidanceEn: string;
+}
+
+/** Measures normalized luminance difference (0..1) between two equal-size frames for hand steadiness. */
+export function computeFrameMotionDelta(prevLum: Float32Array | null, nextLum: Float32Array): number {
+  if (!prevLum || prevLum.length !== nextLum.length || nextLum.length === 0) return 0;
+  let diffSum = 0;
+  const step = Math.max(1, Math.floor(nextLum.length / 2048));
+  let count = 0;
+  for (let i = 0; i < nextLum.length; i += step) {
+    diffSum += Math.abs(nextLum[i] - prevLum[i]);
+    count++;
+  }
+  return clamp(Number(((diffSum / Math.max(1, count)) / 255).toFixed(4)), 0, 1);
+}
+
+/** Extracts compact grayscale buffer from RGBA pixels for motion-stability tracking. */
+export function extractLuminanceBuffer(data: Uint8ClampedArray, width: number, height: number): Float32Array {
+  const total = Math.max(1, width) * Math.max(1, height);
+  const lum = new Float32Array(total);
+  for (let p = 0; p < total; p++) {
+    const i = p * 4;
+    lum[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  }
+  return lum;
 }
 
 export interface PalmGeometryMetrics {
@@ -143,11 +173,12 @@ const CONTROLS: Record<FiveElement, FiveElement> = {
   Kim: 'Mộc',
 };
 
-/** Evaluates live camera frame pixels for optimal palm capture guidance & auto-shutter readiness. */
+/** Evaluates live camera frame pixels for optimal palm capture guidance, glare check & auto-shutter readiness. */
 export function analyzePalmFramePixels(
   data: Uint8ClampedArray,
   width: number,
-  height: number
+  height: number,
+  motionDelta = 0
 ): PalmFrameQuality {
   const safeW = Math.max(1, width);
   const safeH = Math.max(1, height);
@@ -157,6 +188,9 @@ export function analyzePalmFramePixels(
   let sumLum = 0;
   let sumLumSq = 0;
   let skinCount = 0;
+  let sumSkinX = 0;
+  let sumSkinY = 0;
+  let glareCount = 0;
   let minX = safeW;
   let maxX = 0;
   let minY = safeH;
@@ -175,6 +209,9 @@ export function analyzePalmFramePixels(
       sumLumSq += l * l;
       if (isSkinTonePixel(r, g, b)) {
         skinCount++;
+        sumSkinX += x;
+        sumSkinY += y;
+        if (l >= 242) glareCount++;
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -187,12 +224,25 @@ export function analyzePalmFramePixels(
   const variance = Math.max(0, sumLumSq / total - brightness * brightness);
   const contrast = Math.sqrt(variance);
   const skinCoverage = skinCount / total;
+  const glareRatio = skinCount > 0 ? glareCount / skinCount : 0;
+
+  const hasPalmBox = skinCoverage >= 0.08 && maxX > minX + safeW * 0.1 && maxY > minY + safeH * 0.1;
+  const centerOffsetX = hasPalmBox ? ((sumSkinX / skinCount) / safeW - 0.5) * 2 : 0;
+  const centerOffsetY = hasPalmBox ? ((sumSkinY / skinCount) / safeH - 0.5) * 2 : 0;
+  const palmBox = hasPalmBox
+    ? {
+        x0: Number((minX / safeW).toFixed(3)),
+        y0: Number((minY / safeH).toFixed(3)),
+        x1: Number((maxX / safeW).toFixed(3)),
+        y1: Number((maxY / safeH).toFixed(3)),
+      }
+    : null;
 
   // Sharpness & dark-ridge crease energy in central region
-  const x0 = Math.max(1, Math.floor(safeW * 0.22));
-  const x1 = Math.min(safeW - 2, Math.floor(safeW * 0.78));
-  const y0 = Math.max(1, Math.floor(safeH * 0.22));
-  const y1 = Math.min(safeH - 2, Math.floor(safeH * 0.78));
+  const x0 = Math.max(2, hasPalmBox ? Math.floor(minX + (maxX - minX) * 0.12) : Math.floor(safeW * 0.22));
+  const x1 = Math.min(safeW - 3, hasPalmBox ? Math.ceil(minX + (maxX - minX) * 0.88) : Math.floor(safeW * 0.78));
+  const y0 = Math.max(2, hasPalmBox ? Math.floor(minY + (maxY - minY) * 0.18) : Math.floor(safeH * 0.22));
+  const y1 = Math.min(safeH - 3, hasPalmBox ? Math.ceil(minY + (maxY - minY) * 0.85) : Math.floor(safeH * 0.78));
   let lapSum = 0;
   let ridgeSum = 0;
   let samples = 0;
@@ -200,7 +250,7 @@ export function analyzePalmFramePixels(
     for (let x = x0; x <= x1; x++) {
       const p = y * safeW + x;
       const lap = Math.abs(4 * lum[p] - lum[p - 1] - lum[p + 1] - lum[p - safeW] - lum[p + safeW]);
-      const localAvg = (lum[p - 2] + lum[p + 2] + lum[Math.max(0, y - 2) * safeW + x] + lum[Math.min(safeH - 1, y + 2) * safeW + x]) * 0.25;
+      const localAvg = (lum[p - 2] + lum[p + 2] + lum[(y - 2) * safeW + x] + lum[(y + 2) * safeW + x]) * 0.25;
       const ridge = Math.max(0, localAvg - lum[p]);
       lapSum += lap;
       ridgeSum += ridge;
@@ -210,43 +260,75 @@ export function analyzePalmFramePixels(
 
   const sharpness = clamp(Math.round(((lapSum / Math.max(1, samples)) / 28) * 100), 0, 100);
   const creaseDensity = clamp(Math.round(((ridgeSum / Math.max(1, samples)) / 9) * 100), 0, 100);
+  const stabilityScore = clamp(Math.round((1 - Math.min(1, motionDelta / 0.085)) * 100), 0, 100);
 
-  const lightStatus: PalmFrameQuality['lightStatus'] =
-    brightness < 68 ? 'dark' : brightness > 218 ? 'bright' : 'ok';
+  let lightStatus: PalmFrameQuality['lightStatus'] = 'ok';
+  if (brightness < 68) lightStatus = 'dark';
+  else if (glareRatio > 0.14) lightStatus = 'glare';
+  else if (brightness > 218) lightStatus = 'bright';
+
   const sharpStatus: PalmFrameQuality['sharpStatus'] = sharpness >= 28 ? 'ok' : 'blurry';
+  const steadyStatus: PalmFrameQuality['steadyStatus'] = stabilityScore >= 62 ? 'ok' : 'moving';
 
   let framingStatus: PalmFrameQuality['framingStatus'] = 'ok';
   if (skinCoverage < 0.08) framingStatus = 'missing';
   else if (skinCoverage < 0.16) framingStatus = 'too_far';
   else if (skinCoverage > 0.78) framingStatus = 'too_close';
+  else if (Math.abs(centerOffsetX) > 0.42 || Math.abs(centerOffsetY) > 0.42) framingStatus = 'off_center';
 
   const readyForAutoCapture =
-    lightStatus === 'ok' && sharpStatus === 'ok' && framingStatus === 'ok';
+    lightStatus === 'ok' &&
+    sharpStatus === 'ok' &&
+    framingStatus === 'ok' &&
+    steadyStatus === 'ok';
 
   const lightScore = lightStatus === 'ok' ? 100 : brightness < 40 || brightness > 240 ? 25 : 62;
-  const frameScore = framingStatus === 'ok' ? 100 : framingStatus === 'missing' ? 10 : 58;
-  const overallScore = Math.round(lightScore * 0.3 + frameScore * 0.3 + sharpness * 0.25 + creaseDensity * 0.15);
+  const frameScore = framingStatus === 'ok' ? 100 : framingStatus === 'missing' ? 10 : framingStatus === 'off_center' ? 68 : 58;
+  const overallScore = Math.round(
+    lightScore * 0.24 +
+      frameScore * 0.24 +
+      sharpness * 0.24 +
+      creaseDensity * 0.14 +
+      stabilityScore * 0.14
+  );
 
-  let guidanceVi = 'Tuyệt vời! Giữ yên bàn tay để tự động chụp…';
-  let guidanceEn = 'Perfect! Hold palm steady for auto-capture…';
+  let guidanceVi = 'Khóa nét hoàn hảo! Giữ yên để tự động chụp…';
+  let guidanceEn = 'Locked! Hold steady for auto-capture…';
   if (framingStatus === 'missing') {
     guidanceVi = 'Đưa lòng bàn tay mở phẳng vào giữa khung dẫn.';
     guidanceEn = 'Place your open palm inside the center guide.';
   } else if (framingStatus === 'too_far') {
-    guidanceVi = 'Đưa bàn tay lại gần ống kính hơn để hiện rõ đường chỉ tay.';
-    guidanceEn = 'Move your palm closer so major creases appear sharply.';
+    guidanceVi = 'Đưa tay lại gần hơn (18–25cm) để hiện rõ đường chỉ.';
+    guidanceEn = 'Move closer (18–25cm) so palm creases sharpen.';
   } else if (framingStatus === 'too_close') {
     guidanceVi = 'Lùi nhẹ tay ra một chút để thu trọn cả lòng bàn tay.';
-    guidanceEn = 'Move back slightly to fit the entire palm inside the frame.';
+    guidanceEn = 'Move back slightly to fit your full palm.';
+  } else if (framingStatus === 'off_center') {
+    const dirVi =
+      Math.abs(centerOffsetX) >= Math.abs(centerOffsetY)
+        ? centerOffsetX > 0
+          ? 'dịch tay sang trái'
+          : 'dịch tay sang phải'
+        : centerOffsetY > 0
+        ? 'nâng tay lên chút'
+        : 'hạ tay xuống chút';
+    guidanceVi = `Căn giữa khung: ${dirVi}.`;
+    guidanceEn = 'Center your open palm inside the reticle.';
   } else if (lightStatus === 'dark') {
-    guidanceVi = 'Ánh sáng hơi yếu — hướng lòng bàn tay về phía cửa sổ hoặc đèn.';
-    guidanceEn = 'Too dim — tilt your palm toward soft frontal light.';
+    guidanceVi = 'Ánh sáng yếu — bật đèn hỗ trợ hoặc xoay tay về phía cửa sổ.';
+    guidanceEn = 'Too dim — toggle torch or tilt palm toward soft light.';
+  } else if (lightStatus === 'glare') {
+    guidanceVi = 'Lòng bàn tay bị lóa đèn — nghiêng nhẹ cổ tay tránh phản sáng.';
+    guidanceEn = 'Glare detected — tilt palm slightly away from direct glare.';
   } else if (lightStatus === 'bright') {
-    guidanceVi = 'Ánh sáng hơi gắt — tránh đèn chiếu thẳng gây lóa đường chỉ.';
-    guidanceEn = 'Slightly overexposed — reduce direct glare across the palm.';
+    guidanceVi = 'Ánh sáng hơi gắt — tránh đèn chiếu thẳng gây mờ nét chỉ.';
+    guidanceEn = 'Overexposed — step slightly out of direct harsh light.';
+  } else if (steadyStatus === 'moving') {
+    guidanceVi = 'Giữ tay yên 1 giây để máy lấy nét sâu không nhòe.';
+    guidanceEn = 'Hold steady for 1 second to prevent motion blur.';
   } else if (sharpStatus === 'blurry') {
-    guidanceVi = 'Giữ tay vững hơn để máy lấy nét rõ từng đường chỉ tay.';
-    guidanceEn = 'Hold steady so camera locks focus on palm creases.';
+    guidanceVi = 'Đang lấy nét đường chỉ — giữ phẳng các ngón tay tự nhiên.';
+    guidanceEn = 'Locking focus on creases — keep palm flat and steady.';
   }
 
   return {
@@ -255,9 +337,15 @@ export function analyzePalmFramePixels(
     sharpness,
     skinCoverage: Number(skinCoverage.toFixed(3)),
     creaseDensity,
+    glareRatio: Number(glareRatio.toFixed(3)),
+    centerOffsetX: Number(centerOffsetX.toFixed(3)),
+    centerOffsetY: Number(centerOffsetY.toFixed(3)),
+    palmBox,
+    stabilityScore,
     lightStatus,
     sharpStatus,
     framingStatus,
+    steadyStatus,
     readyForAutoCapture,
     overallScore: clamp(overallScore, 0, 100),
     guidanceVi,
