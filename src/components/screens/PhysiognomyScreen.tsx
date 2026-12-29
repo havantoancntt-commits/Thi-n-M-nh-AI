@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   FlipHorizontal2,
+  Heart,
   ImagePlus,
   Loader2,
   Printer,
@@ -39,6 +40,7 @@ import {
   type FrameQualityReport,
 } from '../../lib/vision/faceGuide';
 import { EPISTEMIC_META } from '../../lib/i18n';
+import { PhysiognomyGratitudeCard } from '../ui/PhysiognomyGratitudeCard';
 
 interface NativeFaceDetector {
   detect(source: ImageBitmapSource): Promise<Array<{ boundingBox: DOMRectReadOnly }>>;
@@ -105,6 +107,7 @@ export function PhysiognomyScreen({
   tuVi,
   numerology,
   onNavigate,
+  onOpenSupport,
 }: {
   lang: Language;
   birth: BirthProfile | null;
@@ -112,6 +115,7 @@ export function PhysiognomyScreen({
   tuVi: TuViChart | null;
   numerology: NumerologyReport | null;
   onNavigate: (screen: ScreenId) => void;
+  onOpenSupport?: () => void;
 }) {
   const isVi = lang === 'vi';
 
@@ -1487,6 +1491,20 @@ export function PhysiognomyScreen({
                 <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{isVi ? 'In / Lưu PDF' : 'Print / PDF'}</span>
               </button>
+              {analysis.faceDetected && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = document.getElementById('physio-gratitude-card');
+                    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    else if (onOpenSupport) onOpenSupport();
+                  }}
+                  className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#D4AF37]/25 bg-transparent px-3 py-1.5 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/10 cursor-pointer whitespace-nowrap"
+                >
+                  <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isVi ? 'Tri ân' : 'Support'}</span>
+                </button>
+              )}
             </div>
           </div>
           {/* No Face Detected Warning */}
@@ -1885,6 +1903,15 @@ export function PhysiognomyScreen({
               </ul>
             </div>
           </div>
+
+          {/* Subtle Voluntary Gratitude Card — shown ONLY after a complete real reading */}
+          {analysis.faceDetected && (
+            <PhysiognomyGratitudeCard
+              id="physio-gratitude-card"
+              lang={lang}
+              onOpenFullModal={onOpenSupport}
+            />
+          )}
 
           {/* Ethics Footer */}
           <footer className="border-t border-slate-800 pt-5 text-xs leading-relaxed text-slate-400">

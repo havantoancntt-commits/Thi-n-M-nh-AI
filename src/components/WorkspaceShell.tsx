@@ -527,6 +527,7 @@ export default function WorkspaceShell({
             tuVi={tuVi}
             numerology={numerology}
             onNavigate={navigate}
+            onOpenSupport={onOpenSupport}
           />
         );
       case 'numerology':
