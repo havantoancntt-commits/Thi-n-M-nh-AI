@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  collectInteractionStream,
   decodeAndValidatePortrait,
+  extractInteractionText,
   inferStreamStage,
+  parseInteractionJson,
   physiognomyRequestSchema,
   verifyImageMagicBytes,
 } from './physiognomy';
@@ -132,3 +135,42 @@ test('getGeminiApiKey sanitizes quotes and resolves Google API key aliases', asy
     }
   }
 });
+
+test('extractInteractionText reads output_text or trailing model_output steps', () => {
+  assert.equal(extractInteractionText({ output_text: ' {"ok":true} ' }), '{"ok":true}');
+  assert.equal(
+    extractInteractionText({
+      steps: [
+        { type: 'thought', content: [{ type: 'text', text: 'thinking' }] },
+        { type: 'model_output', content: [{ type: 'text', text: '{"hand":' }, { type: 'text', text: '"right"}' }] },
+      ],
+    }),
+    '{"hand":"right"}'
+  );
+  assert.equal(extractInteractionText(null), '');
+});
+
+test('collectInteractionStream captures completed fallback text and surfaces stream error events', async () => {
+  async function* completedOnlyStream() {
+    yield { event_type: 'interaction.created' };
+    yield { event_type: 'interaction.completed', interaction: { output_text: '{"ok":true}' } };
+  }
+  const ok = await collectInteractionStream(completedOnlyStream(), Date.now());
+  assert.equal(ok.text, '{"ok":true}');
+  assert.equal(ok.completed, true);
+  assert.equal(ok.streamError, null);
+
+  async function* errorStream() {
+    yield { event_type: 'interaction.created' };
+    yield { event_type: 'error', error: { code: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded' } };
+  }
+  const failed = await collectInteractionStream(errorStream(), Date.now());
+  assert.equal(failed.text, '');
+  assert.equal(failed.completed, false);
+  assert.equal(failed.streamError?.code, 'RESOURCE_EXHAUSTED');
+  assert.equal(failed.streamError?.message, 'Quota exceeded');
+
+  assert.deepEqual(parseInteractionJson<{ ok: boolean }>('```json\n{"ok":true}\n```'), { ok: true });
+  assert.equal(parseInteractionJson('{"truncated":'), null);
+});
+

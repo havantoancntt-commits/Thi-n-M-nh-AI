@@ -34,6 +34,9 @@ export type ScreenId =
   | 'forecast'
   | 'ledger'
   | 'calibration'
+  | 'personal-codex'
+  | 'decade-map'
+  | 'bias-court'
   | 'report'
   | 'settings'
   | 'admin';

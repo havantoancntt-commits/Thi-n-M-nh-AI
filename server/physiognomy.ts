@@ -262,16 +262,132 @@ export function inferStreamStage(charsReceived: number): PhysiognomyProgressEven
   return 'cross_checking';
 }
 
+/** Extracts text from an Interactions API result across output_text and trailing model_output steps. */
+export function extractInteractionText(interaction: unknown): string {
+  if (!interaction || typeof interaction !== 'object') return '';
+  const obj = interaction as {
+    output_text?: unknown;
+    steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+  };
+  if (typeof obj.output_text === 'string' && obj.output_text.trim()) {
+    return obj.output_text.trim();
+  }
+  if (!Array.isArray(obj.steps)) return '';
+  const chunks: string[] = [];
+  for (let i = obj.steps.length - 1; i >= 0; i--) {
+    const step = obj.steps[i];
+    if (step?.type === 'model_output' && Array.isArray(step.content)) {
+      const part = step.content
+        .filter((c) => c?.type === 'text' && typeof c.text === 'string')
+        .map((c) => c.text)
+        .join('');
+      if (part) chunks.unshift(part);
+    } else if (chunks.length > 0) {
+      break;
+    }
+  }
+  return chunks.join('').trim();
+}
+
+/** Strips optional markdown code fences and parses JSON safely. */
+export function parseInteractionJson<T>(rawText: string): T | null {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  if (!cleaned) return null;
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Consumes an Interactions API SSE stream reliably:
+ * - Accumulates step.delta text chunks and emits throttled progress updates.
+ * - Captures fallback text from interaction.completed if deltas were absent.
+ * - Tracks `completed` so truncated streams can trigger a clean non-streaming retry.
+ * - Surfaces explicit stream error events instead of swallowing them as EMPTY_GEMINI_RESPONSE.
+ */
+export async function collectInteractionStream(
+  stream: AsyncIterable<unknown>,
+  startedAt: number,
+  onProgress?: (evt: PhysiognomyProgressEvent) => void
+): Promise<{
+  text: string;
+  completed: boolean;
+  streamError: { code?: string; status?: number; message: string } | null;
+}> {
+  let accumulated = '';
+  let completedText = '';
+  let completed = false;
+  let lastEmit = 0;
+  let streamError: { code?: string; status?: number; message: string } | null = null;
+
+  for await (const rawEvent of stream) {
+    const event = rawEvent as {
+      event_type?: string;
+      delta?: { type?: string; text?: string };
+      interaction?: unknown;
+      error?: { code?: string | number; status?: string | number; message?: string };
+      message?: string;
+    };
+
+    if (event.event_type === 'error') {
+      const rawCode = event.error?.code ?? event.error?.status;
+      const numericStatus =
+        typeof rawCode === 'number'
+          ? rawCode
+          : typeof rawCode === 'string' && /^\d{3}$/.test(rawCode)
+          ? Number(rawCode)
+          : undefined;
+      streamError = {
+        code: typeof rawCode === 'string' ? rawCode : undefined,
+        status: numericStatus,
+        message: String(event.error?.message || event.message || 'GEMINI_STREAM_ERROR'),
+      };
+      break;
+    }
+
+    if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
+      accumulated += event.delta.text;
+      const now = Date.now();
+      if (onProgress && now - lastEmit >= 160) {
+        lastEmit = now;
+        onProgress({
+          stage: inferStreamStage(accumulated.length),
+          charsReceived: accumulated.length,
+          elapsedMs: now - startedAt,
+        });
+      }
+    } else if (event.event_type === 'interaction.completed') {
+      completed = true;
+      if (event.interaction) {
+        const fallback = extractInteractionText(event.interaction);
+        if (fallback) completedText = fallback;
+      }
+    }
+  }
+
+  return {
+    text: (accumulated.trim() || completedText).trim(),
+    completed,
+    streamError,
+  };
+}
+
 function finalizeAnalysis(
   rawText: string,
   angleList: string[],
   hasBirth: boolean,
   elapsedMs: number
 ): PhysiognomyAnalysis {
-  let parsed: Omit<PhysiognomyAnalysis, 'analysisId' | 'modelVersion' | 'epistemicClass' | 'analyzedAt' | 'processingMs'>;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch {
+  const parsed = parseInteractionJson<
+    Omit<PhysiognomyAnalysis, 'analysisId' | 'modelVersion' | 'epistemicClass' | 'analyzedAt' | 'processingMs'>
+  >(rawText);
+  if (!parsed) {
     throw new Error('INVALID_JSON_FROM_GEMINI');
   }
 
@@ -381,7 +497,7 @@ export async function runPhysiognomyAnalysis(params: {
     }),
   });
 
-  // Streaming path when caller passes onProgress (SSE)
+  // Streaming path when caller passes onProgress (SSE) with 1x non-streaming retry on empty/transient stream error
   if (params.onProgress) {
     params.onProgress({ stage: 'scanning_features', charsReceived: 0, elapsedMs: Date.now() - startedAt });
     const stream = await ai.interactions.create({
@@ -400,38 +516,39 @@ export async function runPhysiognomyAnalysis(params: {
       },
     });
 
-    let accumulated = '';
-    let lastEmit = 0;
-    for await (const event of stream) {
-      if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
-        accumulated += event.delta.text;
-        const now = Date.now();
-        if (now - lastEmit >= 160) {
-          lastEmit = now;
-          params.onProgress({
-            stage: inferStreamStage(accumulated.length),
-            charsReceived: accumulated.length,
-            elapsedMs: now - startedAt,
-          });
-        }
-      }
+    const { text: streamText, completed, streamError } = await collectInteractionStream(stream, startedAt, params.onProgress);
+    if (streamText && parseInteractionJson(streamText)) {
+      return finalizeAnalysis(streamText, angleList, hasBirth, Date.now() - startedAt);
     }
 
-    const finalText = accumulated.trim();
-    if (!finalText) {
-      throw new Error('EMPTY_GEMINI_RESPONSE');
+    if (streamError) {
+      // Do not retry auth/quota errors blindly — surface them cleanly
+      if (
+        streamError.status === 401 ||
+        streamError.status === 403 ||
+        streamError.status === 429 ||
+        /API_KEY_INVALID|PERMISSION_DENIED|RESOURCE_EXHAUSTED/i.test(streamError.message)
+      ) {
+        const err = new Error(streamError.message) as Error & { status?: number; code?: string };
+        if (streamError.status) err.status = streamError.status;
+        if (streamError.code) err.code = streamError.code;
+        throw err;
+      }
+      console.warn('Physiognomy stream returned error, retrying non-streaming:', streamError.message);
+    } else if (streamText && !completed) {
+      console.warn('Physiognomy stream truncated mid-JSON, retrying non-streaming');
     }
-    return finalizeAnalysis(finalText, angleList, hasBirth, Date.now() - startedAt);
+    params.onProgress({ stage: 'mapping_palaces', charsReceived: 0, elapsedMs: Date.now() - startedAt });
   }
 
-  // Fast non-streaming JSON fallback
+  // Non-streaming JSON call / automatic fallback retry after empty stream
   const interaction = await ai.interactions.create({
     model: PHYSIOGNOMY_MODEL,
     system_instruction: systemInstruction,
     input: inputBlocks,
     store: false,
     generation_config: {
-      thinking_level: 'minimal',
+      thinking_level: params.onProgress ? 'low' : 'minimal',
     },
     response_format: {
       type: 'text',
@@ -440,7 +557,7 @@ export async function runPhysiognomyAnalysis(params: {
     },
   });
 
-  const text = interaction.output_text?.trim();
+  const text = extractInteractionText(interaction);
   if (!text) {
     throw new Error('EMPTY_GEMINI_RESPONSE');
   }

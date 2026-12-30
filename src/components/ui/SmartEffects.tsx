@@ -493,6 +493,9 @@ const COMMAND_MODULES: { id: ScreenId; groupVi: string; groupEn: string; keyword
   { id: 'forecast', groupVi: 'AI & Kiểm chứng', groupEn: 'Forecast', keywords: 'du bao xac suat kich ban khoa' },
   { id: 'ledger', groupVi: 'AI & Kiểm chứng', groupEn: 'Ledger', keywords: 'so cai sha-256 brier calibration' },
   { id: 'calibration', groupVi: 'AI & Kiểm chứng', groupEn: 'Calibration', keywords: 'ho chieu hieu chuan calibration passport bias ece sharpness reliability' },
+  { id: 'personal-codex', groupVi: 'Chiến lược độc quyền', groupEn: 'Exclusive Advisory', keywords: 'hien phap ca nhan song codex 5 dieu luat' },
+  { id: 'decade-map', groupVi: 'Chiến lược độc quyền', groupEn: 'Exclusive Advisory', keywords: 'ban do the co 10 nam dai van mo phong decade map' },
+  { id: 'bias-court', groupVi: 'Chiến lược độc quyền', groupEn: 'Exclusive Advisory', keywords: 'toa an thien kien phan bien kill switch bias court' },
   { id: 'report', groupVi: 'AI & Kiểm chứng', groupEn: 'Report', keywords: 'bao cao pdf in xuat master' },
   { id: 'settings', groupVi: 'AI & Kiểm chứng', groupEn: 'Settings', keywords: 'cai dat quyen rieng tu sql pwa' },
 ];

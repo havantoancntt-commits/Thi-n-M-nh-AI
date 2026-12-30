@@ -157,6 +157,33 @@ export const SCREEN_SEO_MAP: Partial<Record<ScreenId, SeoEntry>> = {
       'Track calibration curves, Log Loss, ECE, and Wilson confidence intervals on verified prediction outcomes.',
     canonicalPath: '/?screen=calibration',
   },
+  'personal-codex': {
+    titleVi: 'Hiến Pháp Cá Nhân Sống | Thiên Mệnh AI',
+    titleEn: 'Living Personal Codex | Thiên Mệnh AI',
+    descriptionVi:
+      'Văn kiện chiến lược cá nhân 5 điều luật được chưng cất từ Đông – Tây, Big Five và Sổ cái hiệu chuẩn SHA-256.',
+    descriptionEn:
+      'A versioned five-law personal charter uniting East–West charts, Big Five traits, and verified SHA-256 ledger calibration.',
+    canonicalPath: '/?screen=personal-codex',
+  },
+  'decade-map': {
+    titleVi: 'Bản Đồ Thế Cờ 10 Năm | Thiên Mệnh AI',
+    titleEn: '10-Year Strategic Map | Thiên Mệnh AI',
+    descriptionVi:
+      'Mô phỏng 3 quỹ đạo chiến lược 10 năm giao thoa Đại Vận Bát Tự, chu kỳ Mộc – Thổ tinh và Thần số học.',
+    descriptionEn:
+      'Three-timeline 10-year simulation uniting Luck Pillars, Jupiter–Saturn cycles, and Personal Years.',
+    canonicalPath: '/?screen=decade-map',
+  },
+  'bias-court': {
+    titleVi: 'Tòa Án Thiên Kiến (Phản Biện) | Thiên Mệnh AI',
+    titleEn: 'Bias Court Red-Team Council | Thiên Mệnh AI',
+    descriptionVi:
+      'Phản biện không nịnh cho quyết định lớn: lý do sụp đổ số 1, ngưỡng Kill-Switch và 3 việc khóa rủi ro 48 giờ.',
+    descriptionEn:
+      'Zero-flattery cross-examination surfacing the #1 failure mode, Kill-Switch threshold, and 48-hour risk locks.',
+    canonicalPath: '/?screen=bias-court',
+  },
 };
 
 export function getSeoForScreen(screen: ScreenId, lang: Language): {

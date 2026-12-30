@@ -14,7 +14,12 @@ import crypto from 'crypto';
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import { getGeminiApiKey, isGeminiConfigured } from './geminiCouncil';
-import { inferStreamStage, type PhysiognomyProgressEvent } from './physiognomy';
+import {
+  collectInteractionStream,
+  extractInteractionText,
+  parseInteractionJson,
+  type PhysiognomyProgressEvent,
+} from './physiognomy';
 import type { PalmHandId, PalmistryAnalysis } from '../src/lib/types';
 
 export const PALMISTRY_MODEL = 'gemini-helium';
@@ -172,13 +177,13 @@ function finalizePalmistryAnalysis(
   hasBirth: boolean,
   elapsedMs: number
 ): PalmistryAnalysis {
-  let parsed: Omit<
-    PalmistryAnalysis,
-    'analysisId' | 'modelVersion' | 'epistemicClass' | 'analyzedAt' | 'processingMs'
-  >;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch {
+  const parsed = parseInteractionJson<
+    Omit<
+      PalmistryAnalysis,
+      'analysisId' | 'modelVersion' | 'epistemicClass' | 'analyzedAt' | 'processingMs'
+    >
+  >(rawText);
+  if (!parsed) {
     throw new Error('INVALID_JSON_FROM_GEMINI');
   }
 
@@ -273,9 +278,9 @@ export async function runPalmistryAnalysis(params: {
     `- mounts (8): Gò Kim Tinh, Gò Mộc Tinh, Gò Thổ Tinh, Gò Thái Dương, Gò Thủy Tinh, Gò Thái Âm, Gò Hỏa Tinh Dương, Gò Địa.`,
     `- dualHandSynthesis: Compare dominant (${params.dominantHand}) hand (acquired/action) vs non-dominant hand (innate/tendencies) if both supplied.`,
     `- palmDestinyCrossCheck: ${hasBirth ? 'Cross-check hand element vs provided birthContext (Tương sinh/Tương hợp/Bổ khuyết).' : 'Set hasBirthContext=false and briefly invite entering birth data.'}`,
-    `STRICT LEGAL & ETHICAL COMPLIANCE (Vietnam Decree 147/2024/NĐ-CP & Decree 13/2023/NĐ-CP):`,
-    `- Cultural self-reflection only. ABSOLUTELY FORBIDDEN to predict lifespan, death age, illness/disease, curses, accidents, divorce/marriage counts, criminality, or guaranteed wealth/lottery.`,
-    `- Explicitly remind that Life Line reflects vitality rhythm & habits, NEVER length of life.`,
+    `CULTURAL & LEGAL SCOPE (Vietnam Decree 147/2024/NĐ-CP & Decree 13/2023/NĐ-CP):`,
+    `- Keep interpretations strictly cultural, positive, and focused on self-reflection and mindful habits (omit medical, legal, mortality, or deterministic predictions).`,
+    `- Remind users that the Life Line represents vitality rhythm and daily habits.`,
   ].join('\n');
 
   const inputBlocks: Array<
@@ -322,37 +327,38 @@ export async function runPalmistryAnalysis(params: {
       },
     });
 
-    let accumulated = '';
-    let lastEmit = 0;
-    for await (const event of stream) {
-      if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
-        accumulated += event.delta.text;
-        const now = Date.now();
-        if (now - lastEmit >= 160) {
-          lastEmit = now;
-          params.onProgress({
-            stage: inferStreamStage(accumulated.length),
-            charsReceived: accumulated.length,
-            elapsedMs: now - startedAt,
-          });
-        }
-      }
+    const { text: streamText, completed, streamError } = await collectInteractionStream(stream, startedAt, params.onProgress);
+    if (streamText && parseInteractionJson(streamText)) {
+      return finalizePalmistryAnalysis(streamText, params.dominantHand, handsList, hasBirth, Date.now() - startedAt);
     }
 
-    const finalText = accumulated.trim();
-    if (!finalText) {
-      throw new Error('EMPTY_GEMINI_RESPONSE');
+    if (streamError) {
+      if (
+        streamError.status === 401 ||
+        streamError.status === 403 ||
+        streamError.status === 429 ||
+        /API_KEY_INVALID|PERMISSION_DENIED|RESOURCE_EXHAUSTED/i.test(streamError.message)
+      ) {
+        const err = new Error(streamError.message) as Error & { status?: number; code?: string };
+        if (streamError.status) err.status = streamError.status;
+        if (streamError.code) err.code = streamError.code;
+        throw err;
+      }
+      console.warn('Palmistry stream returned error, retrying non-streaming:', streamError.message);
+    } else if (streamText && !completed) {
+      console.warn('Palmistry stream truncated mid-JSON, retrying non-streaming');
     }
-    return finalizePalmistryAnalysis(finalText, params.dominantHand, handsList, hasBirth, Date.now() - startedAt);
+    params.onProgress({ stage: 'mapping_palaces', charsReceived: 0, elapsedMs: Date.now() - startedAt });
   }
 
+  // Non-streaming JSON call / automatic single retry after transient empty/error stream
   const interaction = await ai.interactions.create({
     model: PALMISTRY_MODEL,
     system_instruction: systemInstruction,
     input: inputBlocks,
     store: false,
     generation_config: {
-      thinking_level: 'minimal',
+      thinking_level: params.onProgress ? 'low' : 'minimal',
     },
     response_format: {
       type: 'text',
@@ -361,7 +367,7 @@ export async function runPalmistryAnalysis(params: {
     },
   });
 
-  const text = interaction.output_text?.trim();
+  const text = extractInteractionText(interaction);
   if (!text) {
     throw new Error('EMPTY_GEMINI_RESPONSE');
   }

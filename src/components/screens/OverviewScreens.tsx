@@ -132,6 +132,85 @@ export function DashboardScreen({
         onNavigate={onNavigate}
       />
 
+      {/* Exclusive Private-Advisory Triad (Personal Codex · 10-Year Map · Bias Court) */}
+      <section aria-label={isVi ? 'Chiến lược độc quyền' : 'Exclusive Advisory'} className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+          <h2 className="font-display text-xl font-semibold text-[#F5F2EA]">
+            {isVi ? 'Chiến lược độc quyền' : 'Exclusive Advisory'}
+          </h2>
+          <span className="text-xs text-slate-400">
+            {isVi ? 'Đồng bộ dữ liệu thật · Không cần API Key' : 'Live data synced · Zero API Key'}
+          </span>
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          {[
+            {
+              id: 'personal-codex' as ScreenId,
+              index: 'I',
+              title: isVi ? 'Hiến Pháp Cá Nhân Sống' : 'Living Personal Codex',
+              meta:
+                stats.verifiedCount >= 5
+                  ? `v2.0 · ${stats.verifiedCount} ${isVi ? 'mẫu xác minh' : 'verified'}`
+                  : stats.verifiedCount >= 1
+                  ? `v1.2 · ${stats.verifiedCount} ${isVi ? 'mẫu xác minh' : 'verified'}`
+                  : bigFive
+                  ? 'v1.1'
+                  : 'v1.0',
+              desc: isVi
+                ? '5 điều luật chiến lược chưng cất từ Đông – Tây, tâm lý và hiệu chuẩn thực tế.'
+                : 'Five strategic laws forged from East–West charts, psychology, and calibration.',
+              cta: isVi ? 'Mở văn kiện' : 'Open Codex',
+            },
+            {
+              id: 'decade-map' as ScreenId,
+              index: 'II',
+              title: isVi ? 'Bản Đồ Thế Cờ 10 Năm' : '10-Year Strategic Map',
+              meta: batTu
+                ? `${new Date().getFullYear()}–${new Date().getFullYear() + 9}`
+                : isVi
+                ? 'Cần ngày sinh'
+                : 'Birth data needed',
+              desc: isVi
+                ? 'Mô phỏng 3 quỹ đạo Tấn công · Giữ nguyên · Phòng thủ theo Đại Vận và Mộc – Thổ tinh.'
+                : 'Simulate Expand, Baseline, and Defend arcs across Luck Pillars and outer cycles.',
+              cta: isVi ? 'Xem bản đồ' : 'View Map',
+            },
+            {
+              id: 'bias-court' as ScreenId,
+              index: 'III',
+              title: isVi ? 'Tòa Án Thiên Kiến' : 'Bias Court',
+              meta: isVi ? 'Phản biện không nịnh' : 'Zero-flattery audit',
+              desc: isVi
+                ? 'Tìm lý do sụp đổ số 1, đặt ngưỡng Kill-Switch và khóa thẳng vào Sổ cái SHA-256.'
+                : 'Surface the #1 failure mode, set a hard Kill-Switch, and lock to the Ledger.',
+              cta: isVi ? 'Mở phiên tòa' : 'Run Trial',
+            },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onNavigate(item.id)}
+              className="panel-luxury group flex flex-col justify-between gap-4 rounded-2xl border border-[#D4AF37]/20 bg-[#0A1020]/88 p-5 text-left transition hover:border-[#D4AF37]/50 cursor-pointer"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-mono text-[#D4AF37]">{item.index}</span>
+                  <span className="font-mono tabular-nums text-slate-400">{item.meta}</span>
+                </div>
+                <h3 className="font-display text-xl font-semibold text-[#F5F2EA]">
+                  {item.title}
+                </h3>
+                <p className="text-xs leading-relaxed text-slate-300">{item.desc}</p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E5C76B] transition group-hover:translate-x-0.5">
+                <span>{item.cta}</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+
       {/* Daily One-Cast I Ching Ritual (3D antique brass coins + daily lock) */}
       <DailyHexagramWidget
         lang={lang}
