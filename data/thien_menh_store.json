@@ -634,6 +634,36 @@
   ],
   "visitEvents": [
     {
+      "id": "b336191f-0cf0-4a08-822b-4014335a884b",
+      "sessionHash": "028e6b1c48f67755",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:40:52.669Z"
+    },
+    {
+      "id": "0c62e2f8-7569-46e8-89ff-14db1a6644f8",
+      "sessionHash": "028e6b1c48f67755",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:40:32.954Z"
+    },
+    {
+      "id": "30346568-8a1d-4835-aaf3-658e02d93b55",
+      "sessionHash": "028e6b1c48f67755",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:40:29.743Z"
+    },
+    {
       "id": "9fcef0e2-faeb-4bd9-ab72-5216e5649402",
       "sessionHash": "36fd44e88af2e2fe",
       "userId": null,
@@ -8026,13 +8056,13 @@
   ],
   "notificationPrefs": {},
   "pushSubscriptions": [],
-  "totalVisitsLifetime": 729,
+  "totalVisitsLifetime": 732,
   "dailyVisitCounts": {
     "2026-12-27": 59,
     "2026-12-26": 90,
     "2026-12-28": 29,
     "2026-12-29": 44,
-    "2026-12-30": 30
+    "2026-12-30": 31
   },
   "peakOnlineByDate": {
     "2026-12-27": 3,
@@ -8042,16 +8072,24 @@
   },
   "activePresence": [
     {
-      "sessionHash": "36fd44e88af2e2fe",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "screen": "landing",
+      "device": "mobile",
+      "lang": "vi",
+      "authenticated": true,
+      "lastSeenMs": 1798630814537
+    },
+    {
+      "sessionHash": "028e6b1c48f67755",
       "screen": "dashboard",
-      "device": "desktop",
+      "device": "mobile",
       "lang": "en",
       "authenticated": false,
-      "lastSeenMs": 1798630479501
+      "lastSeenMs": 1798630852669
     }
   ],
   "archivedVisitsBeforeWindow": 0,
-  "totalScreenViewsLifetime": 730,
+  "totalScreenViewsLifetime": 733,
   "lastVisitCountedBySession": {
     "8f384c23424ff87a": 1798630073698,
     "9fc1d00ad504130e": 1798630194798,
@@ -8059,6 +8097,7 @@
     "4b37438c5e99534a": 1798630267122,
     "75b50f2af76964eb": 1798630299060,
     "ab5359cb330d3e45": 1798630325338,
-    "36fd44e88af2e2fe": 1798630454340
+    "36fd44e88af2e2fe": 1798630454340,
+    "028e6b1c48f67755": 1798630829743
   }
 }

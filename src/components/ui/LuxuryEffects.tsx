@@ -188,23 +188,63 @@ export function OdometerNumber({
   );
 }
 
+interface SafeViewTransition {
+  ready?: Promise<void>;
+  finished?: Promise<void>;
+  updateCallbackDone?: Promise<void>;
+  skipTransition?: () => void;
+}
+
+let activeViewTransition: SafeViewTransition | null = null;
+
 /**
- * Safe View Transitions API wrapper with instant fallback when unsupported or reduced motion.
+ * Safe View Transitions API wrapper with instant fallback when unsupported,
+ * hidden, or reduced motion. Suppresses benign AbortError rejections caused
+ * by viewport resizes, mobile keyboard changes, or rapid screen switches.
  */
 export function transitionScreen(update: () => void): void {
-  if (typeof document === 'undefined' || isMotionReduced()) {
+  if (
+    typeof document === 'undefined' ||
+    document.visibilityState === 'hidden' ||
+    isMotionReduced()
+  ) {
     update();
     return;
   }
+
   const doc = document as Document & {
-    startViewTransition?: (cb: () => void) => unknown;
+    startViewTransition?: (cb: () => void) => SafeViewTransition;
   };
   if (typeof doc.startViewTransition === 'function') {
+    if (activeViewTransition) {
+      try {
+        activeViewTransition.skipTransition?.();
+      } catch {
+        // already finished or aborted
+      }
+      activeViewTransition = null;
+    }
+
     try {
-      doc.startViewTransition(() => update());
+      const vt = doc.startViewTransition(() => {
+        update();
+      });
+      activeViewTransition = vt;
+
+      // Prevent unhandled promise rejections when viewport resizes mid-transition
+      vt.ready?.catch(() => {});
+      vt.updateCallbackDone?.catch(() => {});
+      vt.finished
+        ?.catch(() => {})
+        .finally(() => {
+          if (activeViewTransition === vt) {
+            activeViewTransition = null;
+          }
+        });
       return;
     } catch {
-      // fall through cleanly
+      activeViewTransition = null;
+      // fall through cleanly to direct update
     }
   }
   update();
