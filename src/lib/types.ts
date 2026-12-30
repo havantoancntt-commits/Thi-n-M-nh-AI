@@ -37,6 +37,8 @@ export type ScreenId =
   | 'personal-codex'
   | 'decade-map'
   | 'bias-court'
+  | 'astrolabe'
+  | 'life-chronicle'
   | 'report'
   | 'settings'
   | 'admin';

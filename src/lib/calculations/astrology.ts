@@ -105,7 +105,7 @@ function norm360(x: number): number {
   return r;
 }
 
-function getJulianDayUT(year: number, month: number, day: number, utcHourDecimal: number): number {
+export function getJulianDayUT(year: number, month: number, day: number, utcHourDecimal: number): number {
   const baseJD = jdFromDate(day, month, year) - 0.5;
   return baseJD + utcHourDecimal / 24;
 }
@@ -185,7 +185,7 @@ const PLANET_ELEMS: Record<string, OrbitalElems> = {
   pluto: { N0: 110.299, Nd: 0, i0: 17.141, id: 0, w0: 113.834, wd: 0, a: 39.482, e0: 0.2488, ed: 0, M0: 14.53, Md: 0.003977 },
 };
 
-function computeGeocentricLon(planetKey: string, d: number): number {
+export function computeGeocentricLon(planetKey: string, d: number): number {
   if (planetKey === 'sun') return computeSunLongitude(d);
   if (planetKey === 'moon') return computeMoonLongitude(d);
   const el = PLANET_ELEMS[planetKey];

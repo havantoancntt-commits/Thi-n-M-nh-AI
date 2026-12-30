@@ -72,6 +72,8 @@ export const NAV_LABELS: Record<ScreenId, { vi: string; en: string }> = {
   'personal-codex': { vi: 'Hiến Pháp Cá Nhân', en: 'Personal Codex' },
   'decade-map': { vi: 'Bản Đồ 10 Năm', en: '10-Year Map' },
   'bias-court': { vi: 'Tòa Án Thiên Kiến', en: 'Bias Court' },
+  astrolabe: { vi: 'Thiên Cầu Cơ Khí', en: 'Precision Astrolabe' },
+  'life-chronicle': { vi: 'Trục Thời Gian Ký Ức', en: 'Life Chronicle' },
   report: { vi: 'Báo cáo tổng hợp', en: 'Master Report' },
   settings: { vi: 'Cài đặt & Riêng tư', en: 'Settings' },
   admin: { vi: 'Quản trị hệ thống', en: 'Admin Console' },

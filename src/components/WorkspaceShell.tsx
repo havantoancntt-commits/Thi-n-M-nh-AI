@@ -15,6 +15,7 @@ import {
   Hash,
   Heart,
   HeartHandshake,
+  History,
   LayoutDashboard,
   LogIn,
   LogOut,
@@ -125,13 +126,15 @@ const CalibrationPassportScreen = lazy(() => import('./screens/ExclusiveScreens'
 const PersonalCodexScreen = lazy(() => import('./screens/PersonalCodexScreen').then((m) => ({ default: m.PersonalCodexScreen })));
 const DecadeMapScreen = lazy(() => import('./screens/DecadeMapScreen').then((m) => ({ default: m.DecadeMapScreen })));
 const BiasCourtScreen = lazy(() => import('./screens/BiasCourtScreen').then((m) => ({ default: m.BiasCourtScreen })));
+const AstrolabeScreen = lazy(() => import('./screens/AstrolabeScreen').then((m) => ({ default: m.AstrolabeScreen })));
+const LifeChronicleScreen = lazy(() => import('./screens/LifeChronicleScreen').then((m) => ({ default: m.LifeChronicleScreen })));
 const AdminConsoleScreen = lazy(() => import('./screens/AdminConsoleScreen').then((m) => ({ default: m.AdminConsoleScreen })));
 
 const ALLOWED_SW_SCREENS = new Set<ScreenId>([
   'dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis',
   'tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'palmistry', 'numerology', 'astrology',
   'psychology', 'career-wealth', 'relationships', 'council',
-  'timing-radar', 'forecast', 'ledger', 'calibration', 'personal-codex', 'decade-map', 'bias-court', 'report', 'settings', 'admin',
+  'timing-radar', 'forecast', 'ledger', 'calibration', 'personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'report', 'settings', 'admin',
 ]);
 
 function ModuleFallback() {
@@ -144,7 +147,7 @@ function ModuleFallback() {
 
 const SIDEBAR_GROUPS: { titleVi: string; titleEn: string; items: ScreenId[] }[] = [
   { titleVi: 'Trung tâm', titleEn: 'Core', items: ['dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis'] },
-  { titleVi: 'Chiến lược độc quyền', titleEn: 'Exclusive Advisory', items: ['personal-codex', 'decade-map', 'bias-court'] },
+  { titleVi: 'Chiến lược độc quyền', titleEn: 'Exclusive Advisory', items: ['personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle'] },
   { titleVi: 'Phương Đông', titleEn: 'Eastern', items: ['tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'palmistry', 'numerology'] },
   { titleVi: 'Phương Tây & Tâm lý', titleEn: 'Western & Human', items: ['astrology', 'psychology', 'career-wealth', 'relationships'] },
   { titleVi: 'AI & Kiểm chứng', titleEn: 'AI & Verification', items: ['council', 'timing-radar', 'forecast', 'ledger', 'calibration', 'report', 'settings'] },
@@ -174,6 +177,8 @@ const NAV_ICONS: Partial<Record<ScreenId, React.ReactNode>> = {
   'personal-codex': <ScrollText className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   'decade-map': <TrendingUp className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   'bias-court': <Gavel className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  astrolabe: <Orbit className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  'life-chronicle': <History className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   report: <FileText className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   settings: <Settings className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   admin: <Shield className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
@@ -267,6 +272,8 @@ export default function WorkspaceShell({
     open: false,
     variant: 'signature',
   });
+  const [astrolabeTargetYear, setAstrolabeTargetYear] = useState<number | null>(null);
+  const [chronicleTargetYear, setChronicleTargetYear] = useState<number | null>(null);
 
   const isSystemAdminUser = Boolean(
     user && user.role === 'admin' && user.email.toLowerCase() === 'prof.toan@gmail.com'
@@ -460,6 +467,16 @@ export default function WorkspaceShell({
     setScreen(next);
     setMobileDrawerOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openAstrolabeAtYear = (year: number) => {
+    setAstrolabeTargetYear(year);
+    navigate('astrolabe');
+  };
+
+  const openChronicleAtYear = (year: number) => {
+    setChronicleTargetYear(year);
+    navigate('life-chronicle');
   };
 
   const renderMain = () => {
@@ -691,6 +708,47 @@ export default function WorkspaceShell({
             behavior={behavior}
             predictions={predictions}
             onCreatePrediction={onCreatePrediction}
+            onNavigate={navigate}
+          />
+        );
+      case 'astrolabe':
+        return birth && batTu && tuVi && natal ? (
+          <AstrolabeScreen
+            lang={lang}
+            birth={birth}
+            batTu={batTu}
+            tuVi={tuVi}
+            natal={natal}
+            initialYear={astrolabeTargetYear}
+            onNavigate={navigate}
+            onOpenChronicleAtYear={openChronicleAtYear}
+          />
+        ) : (
+          <BirthRequiredCard
+            lang={lang}
+            titleVi="Nhập dữ liệu sinh để khởi động Thiên Cầu Cơ Khí Sống"
+            titleEn="Enter birth data to launch the Precision Astrolabe"
+            onNavigate={navigate}
+          />
+        );
+      case 'life-chronicle':
+        return birth && batTu && natal ? (
+          <LifeChronicleScreen
+            lang={lang}
+            user={user}
+            birth={birth}
+            batTu={batTu}
+            natal={natal}
+            predictions={predictions}
+            initialYear={chronicleTargetYear}
+            onNavigate={navigate}
+            onOpenAstrolabeAtYear={openAstrolabeAtYear}
+          />
+        ) : (
+          <BirthRequiredCard
+            lang={lang}
+            titleVi="Nhập dữ liệu sinh để mở Trục Thời Gian Ký Ức"
+            titleEn="Enter birth data to open your Living Life-Arc Chronicle"
             onNavigate={navigate}
           />
         );

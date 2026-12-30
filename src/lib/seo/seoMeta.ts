@@ -184,6 +184,24 @@ export const SCREEN_SEO_MAP: Partial<Record<ScreenId, SeoEntry>> = {
       'Zero-flattery cross-examination surfacing the #1 failure mode, Kill-Switch threshold, and 48-hour risk locks.',
     canonicalPath: '/?screen=bias-court',
   },
+  astrolabe: {
+    titleVi: 'Thiên Cầu Cơ Khí Sống | Thiên Mệnh AI',
+    titleEn: 'Interactive Precision Astrolabe | Thiên Mệnh AI',
+    descriptionVi:
+      'Cỗ máy chiêm tinh cơ khí tương tác hợp nhất 12 cung Tử Vi, 12 Hoàng Đạo, góc chiếu động và quá cảnh J2000.0 theo thời gian thực.',
+    descriptionEn:
+      'Interactive brass astrolabe uniting 12 Tử Vi palaces, Tropical Zodiac, dynamic aspects, and live J2000.0 planetary transits.',
+    canonicalPath: '/?screen=astrolabe',
+  },
+  'life-chronicle': {
+    titleVi: 'Trục Thời Gian Ký Ức | Thiên Mệnh AI',
+    titleEn: 'Living Life-Arc Chronicle | Thiên Mệnh AI',
+    descriptionVi:
+      'Hành trình sóng cuộc đời từ năm sinh đến +10 năm, đồng bộ Đại Vận Bát Tự, cột mốc ký ức SHA-256 và Sổ cái dự báo.',
+    descriptionEn:
+      'Interactive life-wave chronicle syncing Luck Pillars, outer cycles, SHA-256-sealed personal milestones, and Ledger forecasts.',
+    canonicalPath: '/?screen=life-chronicle',
+  },
 };
 
 export function getSeoForScreen(screen: ScreenId, lang: Language): {

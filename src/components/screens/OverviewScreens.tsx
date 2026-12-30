@@ -209,6 +209,60 @@ export function DashboardScreen({
             </button>
           ))}
         </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          {[
+            {
+              id: 'astrolabe' as ScreenId,
+              index: 'IV',
+              title: isVi ? 'Thiên Cầu Cơ Khí Sống' : 'Precision Astrolabe',
+              meta: batTu
+                ? `${batTu.currentYearPillar.year} · ${batTu.currentYearPillar.canChi}`
+                : isVi
+                ? 'Cần ngày sinh'
+                : 'Birth data needed',
+              desc: isVi
+                ? 'Cỗ máy đồng thau tương tác hợp nhất 12 cung Tử Vi, 12 Hoàng Đạo, quá cảnh J2000.0 và vòng xoay thời gian thực.'
+                : 'Interactive brass horology instrument uniting 12 Tử Vi palaces, Tropical Zodiac, and live J2000.0 transits.',
+              cta: isVi ? 'Xoay thiên cầu' : 'Launch Astrolabe',
+            },
+            {
+              id: 'life-chronicle' as ScreenId,
+              index: 'V',
+              title: isVi ? 'Trục Thời Gian Ký Ức' : 'Living Life-Arc Chronicle',
+              meta: birth
+                ? `${birth.year}–${new Date().getFullYear() + 10}`
+                : isVi
+                ? 'Cần ngày sinh'
+                : 'Birth data needed',
+              desc: isVi
+                ? 'Đường sóng cuộc đời từ năm sinh đến +10 năm, ghim cột mốc SHA-256 và đối chiếu trực tiếp Sổ cái dự báo.'
+                : 'Life-wave timeline from birth to +10 yrs with SHA-256-sealed milestones and synced Ledger forecasts.',
+              cta: isVi ? 'Mở biên niên' : 'Open Chronicle',
+            },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onNavigate(item.id)}
+              className="panel-luxury group flex flex-col justify-between gap-4 rounded-2xl border border-[#D4AF37]/20 bg-[#0A1020]/88 p-5 text-left transition hover:border-[#D4AF37]/50 cursor-pointer"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-mono text-[#D4AF37]">{item.index}</span>
+                  <span className="font-mono tabular-nums text-slate-400">{item.meta}</span>
+                </div>
+                <h3 className="font-display text-xl font-semibold text-[#F5F2EA]">
+                  {item.title}
+                </h3>
+                <p className="text-xs leading-relaxed text-slate-300">{item.desc}</p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E5C76B] transition group-hover:translate-x-0.5">
+                <span>{item.cta}</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+            </button>
+          ))}
+        </div>
       </section>
 
       {/* Daily One-Cast I Ching Ritual (3D antique brass coins + daily lock) */}
