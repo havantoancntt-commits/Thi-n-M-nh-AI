@@ -15,6 +15,7 @@ import type { TuViChart } from '../../lib/calculations/tuvi';
 import type { NatalChart } from '../../lib/calculations/astrology';
 import type { NumerologyReport } from '../../lib/calculations/numerology';
 import { evaluatePredictions } from '../../lib/forecast/metrics';
+import { validateBirthInput } from '../../lib/calculations/birthValidation';
 import { KNOWLEDGE_SOURCES, buildKnowledgeGraph } from '../../lib/knowledge/graph';
 import { formatNum, formatPct } from '../../lib/i18n';
 import { ElementBalanceChart, KnowledgeGraphSVG, NatalWheelSVG } from '../charts/CosmicCharts';
@@ -641,10 +642,12 @@ export function BirthInputScreen({
   lang,
   initial,
   onSave,
+  onNavigate,
 }: {
   lang: Language;
   initial: BirthProfile | null;
   onSave: (p: Omit<BirthProfile, 'id' | 'userId' | 'updatedAt'>) => Promise<void>;
+  onNavigate?: (s: ScreenId) => void;
 }) {
   const isVi = lang === 'vi';
   const [form, setForm] = useState({
@@ -692,8 +695,25 @@ export function BirthInputScreen({
       const y = Number(form.year);
       const m = Number(form.month);
       const d = Number(form.day);
-      if (!y || !m || !d || y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) {
-        setError(isVi ? 'Vui lòng nhập đầy đủ ngày, tháng, năm sinh hợp lệ (1900–2100).' : 'Please enter a valid birth date (1900–2100).');
+      const hour = Number(form.hour);
+      const minute = Number(form.minute);
+      const latitude = Number(form.latitude);
+      const longitude = Number(form.longitude);
+      const timezoneOffsetHours = Number(form.timezoneOffsetHours);
+      const validation = validateBirthInput({
+        inputType: form.inputType,
+        year: y,
+        month: m,
+        day: d,
+        hour,
+        minute,
+        isLunarLeapMonth: form.isLunarLeapMonth,
+        latitude,
+        longitude,
+        timezoneOffsetHours,
+      });
+      if (!validation.valid) {
+        setError(isVi ? validation.errorVi || 'Dữ liệu ngày giờ sinh không hợp lệ.' : validation.errorEn || 'Invalid birth details.');
         return;
       }
       await onSave({
@@ -703,15 +723,15 @@ export function BirthInputScreen({
         year: y,
         month: m,
         day: d,
-        hour: Number(form.hour),
-        minute: Number(form.minute),
+        hour,
+        minute,
         isLunarLeapMonth: form.isLunarLeapMonth,
         timeCertainty: form.timeCertainty,
         genderConvention: form.genderConvention,
         birthPlace: form.birthPlace,
-        latitude: Number(form.latitude),
-        longitude: Number(form.longitude),
-        timezoneOffsetHours: Number(form.timezoneOffsetHours),
+        latitude,
+        longitude,
+        timezoneOffsetHours,
         timezoneIana: form.timezoneIana,
         currentGoals: form.goalsText
           .split('\n')
@@ -889,7 +909,30 @@ export function BirthInputScreen({
               <span>{saving ? (isVi ? 'Đang tính toán…' : 'Calculating…') : (isVi ? 'Lưu & Tính toán lại' : 'Save & Recalculate')}</span>
             </button>
             {error && <span role="alert" className="text-xs text-rose-300">{error}</span>}
-            {notice && <span className="text-xs text-emerald-300">{notice}</span>}
+            {notice && (
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <span className="text-emerald-300">{notice}</span>
+                {onNavigate && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('dashboard')}
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/20 cursor-pointer"
+                    >
+                      <span>{isVi ? 'Mở Tổng quan' : 'Open Dashboard'}</span>
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('astrolabe')}
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#F5F2EA]/15 px-3 font-medium text-[#F5F2EA] transition hover:border-[#D4AF37]/40 hover:text-[#E5C76B] cursor-pointer"
+                    >
+                      <span>{isVi ? 'Xoay Thiên Cầu' : 'Launch Astrolabe'}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </form>
       </Panel>

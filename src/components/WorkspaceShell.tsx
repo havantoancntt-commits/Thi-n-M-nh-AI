@@ -510,7 +510,7 @@ export default function WorkspaceShell({
           />
         );
       case 'birth-input':
-        return <BirthInputScreen lang={lang} initial={birth} onSave={onSaveBirth} />;
+        return <BirthInputScreen lang={lang} initial={birth} onSave={onSaveBirth} onNavigate={navigate} />;
       case 'birth-chart':
         return birth && batTu && tuVi && natal && numerology ? (
           <BirthChartGraphScreen
@@ -948,7 +948,7 @@ export default function WorkspaceShell({
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(true)}
-            aria-label={lang === 'vi' ? 'Mở danh sách 20 màn hình' : 'Open navigation menu'}
+            aria-label={lang === 'vi' ? 'Mở danh sách chuyên mục' : 'Open navigation menu'}
             className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-[#F5F2EA] cursor-pointer"
           >
             <Menu className="h-5 w-5" aria-hidden="true" />

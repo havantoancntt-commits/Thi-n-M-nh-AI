@@ -6,6 +6,7 @@ import {
   type SynastryLens,
   type SynastryReport,
 } from '../../lib/calculations/synastry';
+import { isValidSolarDate } from '../../lib/calculations/birthValidation';
 import { Panel } from './Primitives';
 
 const HISTORY_KEY = 'tm_synastry_history_v1';
@@ -49,7 +50,7 @@ export function SynastryStudioPanel({
 }) {
   const isVi = lang === 'vi';
   const [nameB, setNameB] = useState('');
-  const [dateB, setDateB] = useState('1996-08-21');
+  const [dateB, setDateB] = useState('');
   const [hourB, setHourB] = useState('10');
   const [lens, setLens] = useState<SynastryLens>('partner');
   const [report, setReport] = useState<SynastryReport | null>(null);
@@ -80,6 +81,14 @@ export function SynastryStudioPanel({
     const year = Number(match[1]);
     const month = Number(match[2]);
     const day = Number(match[3]);
+    if (!isValidSolarDate(year, month, day)) {
+      setError(
+        isVi
+          ? `Ngày dương lịch ${day}/${month}/${year} không tồn tại (hỗ trợ 1900–2100).`
+          : `Solar date ${dateB} is invalid (1900–2100).`
+      );
+      return;
+    }
     const hour = Math.max(0, Math.min(23, Number(hourB) || 10));
 
     const profileB: BirthProfile = {

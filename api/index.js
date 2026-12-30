@@ -3,7 +3,7 @@ import express from "express";
 import fs2 from "fs";
 import path2 from "path";
 import zlib from "zlib";
-import { z as z4 } from "zod";
+import { z as z5 } from "zod";
 
 // server/presenceTracker.ts
 import crypto from "crypto";
@@ -1761,12 +1761,12 @@ function clampProb(p) {
 }
 function wilsonCI95(successes, total) {
   if (total <= 0) return null;
-  const z5 = 1.959964;
+  const z6 = 1.959964;
   const p = successes / total;
-  const z22 = z5 * z5;
+  const z22 = z6 * z6;
   const denom = 1 + z22 / total;
   const center = (p + z22 / (2 * total)) / denom;
-  const margin = z5 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total) / denom;
+  const margin = z6 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total) / denom;
   return [
     Number(Math.max(0, center - margin).toFixed(4)),
     Number(Math.min(1, center + margin).toFixed(4))
@@ -5076,8 +5076,21 @@ function runLocalExpertCouncil(params) {
 import crypto4 from "crypto";
 import { GoogleGenAI } from "@google/genai";
 var COUNCIL_MODEL = "gemini-helium";
+function getGeminiApiKey() {
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+    process.env.GOOGLE_API_KEY
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const cleaned = raw.trim().replace(/^['"]+|['"]+$/g, "").trim();
+    if (cleaned.length > 0) return cleaned;
+  }
+  return "";
+}
 function isGeminiConfigured() {
-  return Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 10);
+  return getGeminiApiKey().length > 10;
 }
 var COUNCIL_RESPONSE_SCHEMA = {
   type: "object",
@@ -5167,7 +5180,7 @@ async function runLiveGeminiCouncil(params) {
     throw err;
   }
   const ai = new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
+    apiKey: getGeminiApiKey(),
     httpOptions: { headers: { "User-Agent": "aistudio-build" } }
   });
   const langLabel = params.language === "en" ? "English" : "Ti\u1EBFng Vi\u1EC7t";
@@ -5564,7 +5577,7 @@ var ALLOWED_MIMES = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/w
 var cachedAiClient = null;
 var cachedApiKey = "";
 function getGeminiClient() {
-  const key = (process.env.GEMINI_API_KEY || "").trim();
+  const key = getGeminiApiKey();
   if (!cachedAiClient || cachedApiKey !== key) {
     cachedAiClient = new GoogleGenAI2({
       apiKey: key,
@@ -5745,11 +5758,80 @@ function inferStreamStage(charsReceived) {
   if (charsReceived < 1500) return "mapping_palaces";
   return "cross_checking";
 }
-function finalizeAnalysis(rawText, angleList, hasBirth, elapsedMs) {
-  let parsed;
+function extractInteractionText(interaction) {
+  if (!interaction || typeof interaction !== "object") return "";
+  const obj = interaction;
+  if (typeof obj.output_text === "string" && obj.output_text.trim()) {
+    return obj.output_text.trim();
+  }
+  if (!Array.isArray(obj.steps)) return "";
+  const chunks = [];
+  for (let i = obj.steps.length - 1; i >= 0; i--) {
+    const step = obj.steps[i];
+    if (step?.type === "model_output" && Array.isArray(step.content)) {
+      const part = step.content.filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text).join("");
+      if (part) chunks.unshift(part);
+    } else if (chunks.length > 0) {
+      break;
+    }
+  }
+  return chunks.join("").trim();
+}
+function parseInteractionJson(rawText) {
+  const cleaned = rawText.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  if (!cleaned) return null;
   try {
-    parsed = JSON.parse(rawText);
+    return JSON.parse(cleaned);
   } catch {
+    return null;
+  }
+}
+async function collectInteractionStream(stream, startedAt, onProgress) {
+  let accumulated = "";
+  let completedText = "";
+  let completed = false;
+  let lastEmit = 0;
+  let streamError = null;
+  for await (const rawEvent of stream) {
+    const event = rawEvent;
+    if (event.event_type === "error") {
+      const rawCode = event.error?.code ?? event.error?.status;
+      const numericStatus = typeof rawCode === "number" ? rawCode : typeof rawCode === "string" && /^\d{3}$/.test(rawCode) ? Number(rawCode) : void 0;
+      streamError = {
+        code: typeof rawCode === "string" ? rawCode : void 0,
+        status: numericStatus,
+        message: String(event.error?.message || event.message || "GEMINI_STREAM_ERROR")
+      };
+      break;
+    }
+    if (event.event_type === "step.delta" && event.delta?.type === "text" && event.delta.text) {
+      accumulated += event.delta.text;
+      const now = Date.now();
+      if (onProgress && now - lastEmit >= 160) {
+        lastEmit = now;
+        onProgress({
+          stage: inferStreamStage(accumulated.length),
+          charsReceived: accumulated.length,
+          elapsedMs: now - startedAt
+        });
+      }
+    } else if (event.event_type === "interaction.completed") {
+      completed = true;
+      if (event.interaction) {
+        const fallback = extractInteractionText(event.interaction);
+        if (fallback) completedText = fallback;
+      }
+    }
+  }
+  return {
+    text: (accumulated.trim() || completedText).trim(),
+    completed,
+    streamError
+  };
+}
+function finalizeAnalysis(rawText, angleList, hasBirth, elapsedMs) {
+  const parsed = parseInteractionJson(rawText);
+  if (!parsed) {
     throw new Error("INVALID_JSON_FROM_GEMINI");
   }
   if (typeof parsed.faceDetected !== "boolean" || !Array.isArray(parsed.tamDinh) || !Array.isArray(parsed.nguQuan)) {
@@ -5842,27 +5924,22 @@ async function runPhysiognomyAnalysis(params) {
         schema: PHYSIOGNOMY_JSON_SCHEMA
       }
     });
-    let accumulated = "";
-    let lastEmit = 0;
-    for await (const event of stream) {
-      if (event.event_type === "step.delta" && event.delta.type === "text" && event.delta.text) {
-        accumulated += event.delta.text;
-        const now = Date.now();
-        if (now - lastEmit >= 160) {
-          lastEmit = now;
-          params.onProgress({
-            stage: inferStreamStage(accumulated.length),
-            charsReceived: accumulated.length,
-            elapsedMs: now - startedAt
-          });
-        }
+    const { text: streamText, completed, streamError } = await collectInteractionStream(stream, startedAt, params.onProgress);
+    if (streamText && parseInteractionJson(streamText)) {
+      return finalizeAnalysis(streamText, angleList, hasBirth, Date.now() - startedAt);
+    }
+    if (streamError) {
+      if (streamError.status === 401 || streamError.status === 403 || streamError.status === 429 || /API_KEY_INVALID|PERMISSION_DENIED|RESOURCE_EXHAUSTED/i.test(streamError.message)) {
+        const err = new Error(streamError.message);
+        if (streamError.status) err.status = streamError.status;
+        if (streamError.code) err.code = streamError.code;
+        throw err;
       }
+      console.warn("Physiognomy stream returned error, retrying non-streaming:", streamError.message);
+    } else if (streamText && !completed) {
+      console.warn("Physiognomy stream truncated mid-JSON, retrying non-streaming");
     }
-    const finalText = accumulated.trim();
-    if (!finalText) {
-      throw new Error("EMPTY_GEMINI_RESPONSE");
-    }
-    return finalizeAnalysis(finalText, angleList, hasBirth, Date.now() - startedAt);
+    params.onProgress({ stage: "mapping_palaces", charsReceived: 0, elapsedMs: Date.now() - startedAt });
   }
   const interaction = await ai.interactions.create({
     model: PHYSIOGNOMY_MODEL,
@@ -5870,7 +5947,7 @@ async function runPhysiognomyAnalysis(params) {
     input: inputBlocks,
     store: false,
     generation_config: {
-      thinking_level: "minimal"
+      thinking_level: params.onProgress ? "low" : "minimal"
     },
     response_format: {
       type: "text",
@@ -5878,15 +5955,303 @@ async function runPhysiognomyAnalysis(params) {
       schema: PHYSIOGNOMY_JSON_SCHEMA
     }
   });
-  const text = interaction.output_text?.trim();
+  const text = extractInteractionText(interaction);
   if (!text) {
     throw new Error("EMPTY_GEMINI_RESPONSE");
   }
   return finalizeAnalysis(text, angleList, hasBirth, Date.now() - startedAt);
 }
 
-// server/mcpServer.ts
+// server/palmistry.ts
+import crypto7 from "crypto";
+import { GoogleGenAI as GoogleGenAI3 } from "@google/genai";
 import { z as z3 } from "zod";
+var PALMISTRY_MODEL = "gemini-helium";
+var MAX_PALMISTRY_IMAGES = 2;
+var cachedAiClient2 = null;
+var cachedApiKey2 = "";
+function getGeminiClient2() {
+  const key = getGeminiApiKey();
+  if (!cachedAiClient2 || cachedApiKey2 !== key) {
+    cachedAiClient2 = new GoogleGenAI3({
+      apiKey: key,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+    });
+    cachedApiKey2 = key;
+  }
+  return cachedAiClient2;
+}
+var palmistryRequestSchema = z3.object({
+  language: z3.enum(["vi", "en"]).default("vi"),
+  consentAccepted: z3.literal(true),
+  dominantHand: z3.enum(["left", "right"]).default("right"),
+  images: z3.array(
+    z3.object({
+      hand: z3.enum(["left", "right"]),
+      mimeType: z3.string().min(6).max(32),
+      dataBase64: z3.string().min(100).max(22e5)
+    })
+  ).min(1).max(MAX_PALMISTRY_IMAGES).refine(
+    (arr) => new Set(arr.map((i) => i.hand)).size === arr.length,
+    { message: "Duplicate palm images for the same hand are not allowed." }
+  ),
+  birthContext: z3.object({
+    dayMasterElement: z3.string().max(32).optional(),
+    weakestElement: z3.string().max(32).optional(),
+    strongestElement: z3.string().max(32).optional(),
+    tuViMenhStars: z3.string().max(120).optional(),
+    lifePath: z3.number().int().min(1).max(33).optional()
+  }).optional()
+});
+var PALMISTRY_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    handDetected: { type: "boolean" },
+    imageQualitySummary: { type: "string" },
+    retakeAdvice: { type: "array", items: { type: "string" } },
+    handArchetype: {
+      type: "object",
+      properties: {
+        element: { type: "string", enum: ["Kim", "M\u1ED9c", "Th\u1EE7y", "H\u1ECFa", "Th\u1ED5", "Ch\u01B0a \u0111\u1EE7 d\u1EEF li\u1EC7u"] },
+        westernArchetype: { type: "string" },
+        palmShape: { type: "string" },
+        visualEvidence: { type: "string" },
+        classicalInterpretation: { type: "string" }
+      },
+      required: ["element", "westernArchetype", "palmShape", "visualEvidence", "classicalInterpretation"]
+    },
+    majorLines: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string", enum: ["life", "head", "heart", "fate"] },
+          name: { type: "string" },
+          classicalName: { type: "string" },
+          status: { type: "string", enum: ["OBSERVED", "PARTIAL", "UNOBSERVABLE"] },
+          clarityScore: { type: "number" },
+          visualObservation: { type: "string" },
+          symbolicMeaning: { type: "string" },
+          reflectionPrompt: { type: "string" }
+        },
+        required: [
+          "id",
+          "name",
+          "classicalName",
+          "status",
+          "clarityScore",
+          "visualObservation",
+          "symbolicMeaning",
+          "reflectionPrompt"
+        ]
+      }
+    },
+    mounts: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          mount: { type: "string" },
+          planetOrElement: { type: "string" },
+          location: { type: "string" },
+          status: { type: "string", enum: ["OBSERVED", "PARTIAL", "UNOBSERVABLE"] },
+          observation: { type: "string" },
+          symbolicReading: { type: "string" }
+        },
+        required: ["mount", "planetOrElement", "location", "status", "observation", "symbolicReading"]
+      }
+    },
+    dualHandSynthesis: {
+      type: "object",
+      properties: {
+        hasBothHands: { type: "boolean" },
+        innateVsAcquired: { type: "string" }
+      },
+      required: ["hasBothHands", "innateVsAcquired"]
+    },
+    palmDestinyCrossCheck: {
+      type: "object",
+      properties: {
+        hasBirthContext: { type: "boolean" },
+        alignmentLabel: { type: "string" },
+        synthesis: { type: "string" }
+      },
+      required: ["hasBirthContext", "alignmentLabel", "synthesis"]
+    },
+    keyStrengths: { type: "array", items: { type: "string" } },
+    growthSuggestions: { type: "array", items: { type: "string" } },
+    limitationsAndHonesty: { type: "array", items: { type: "string" } },
+    ethicsNote: { type: "string" }
+  },
+  required: [
+    "handDetected",
+    "imageQualitySummary",
+    "retakeAdvice",
+    "handArchetype",
+    "majorLines",
+    "mounts",
+    "dualHandSynthesis",
+    "palmDestinyCrossCheck",
+    "keyStrengths",
+    "growthSuggestions",
+    "limitationsAndHonesty",
+    "ethicsNote"
+  ]
+};
+function sanitizeClarity(v) {
+  const n = typeof v === "number" && Number.isFinite(v) ? v : 0;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+function finalizePalmistryAnalysis(rawText, dominantHand, handsReceived, hasBirth, elapsedMs) {
+  const parsed = parseInteractionJson(rawText);
+  if (!parsed) {
+    throw new Error("INVALID_JSON_FROM_GEMINI");
+  }
+  if (typeof parsed.handDetected !== "boolean" || !Array.isArray(parsed.majorLines) || !Array.isArray(parsed.mounts)) {
+    throw new Error("INVALID_PALMISTRY_STRUCTURE");
+  }
+  const hasBothHands = handsReceived.includes("left") && handsReceived.includes("right");
+  return {
+    analysisId: `CT-${crypto7.randomBytes(4).toString("hex").toUpperCase()}`,
+    modelVersion: PALMISTRY_MODEL,
+    epistemicClass: "SYMBOLIC",
+    analyzedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    processingMs: Math.max(1, Math.round(elapsedMs)),
+    handDetected: parsed.handDetected,
+    dominantHand,
+    handsReceived: [...handsReceived],
+    imageQualitySummary: String(parsed.imageQualitySummary || ""),
+    retakeAdvice: Array.isArray(parsed.retakeAdvice) ? parsed.retakeAdvice.slice(0, 4) : [],
+    handArchetype: parsed.handArchetype,
+    majorLines: parsed.majorLines.slice(0, 4).map((line) => ({
+      ...line,
+      clarityScore: sanitizeClarity(line.clarityScore)
+    })),
+    mounts: parsed.mounts.slice(0, 8),
+    dualHandSynthesis: {
+      hasBothHands,
+      innateVsAcquired: String(parsed.dualHandSynthesis?.innateVsAcquired || "")
+    },
+    palmDestinyCrossCheck: {
+      hasBirthContext: hasBirth,
+      alignmentLabel: String(parsed.palmDestinyCrossCheck?.alignmentLabel || ""),
+      synthesis: String(parsed.palmDestinyCrossCheck?.synthesis || "")
+    },
+    keyStrengths: Array.isArray(parsed.keyStrengths) ? parsed.keyStrengths.slice(0, 4) : [],
+    growthSuggestions: Array.isArray(parsed.growthSuggestions) ? parsed.growthSuggestions.slice(0, 4) : [],
+    limitationsAndHonesty: Array.isArray(parsed.limitationsAndHonesty) ? parsed.limitationsAndHonesty.slice(0, 5) : [],
+    ethicsNote: String(parsed.ethicsNote || "")
+  };
+}
+async function runPalmistryAnalysis(params) {
+  if (!isGeminiConfigured()) {
+    const err = new Error("GEMINI_API_KEY_NOT_CONFIGURED");
+    err.code = "GEMINI_API_KEY_NOT_CONFIGURED";
+    throw err;
+  }
+  const startedAt = Date.now();
+  const ai = getGeminiClient2();
+  const langLabel = params.language === "en" ? "English" : "Ti\u1EBFng Vi\u1EC7t";
+  const handsList = params.images.map((i) => i.hand);
+  const hasBirth = Boolean(
+    params.birthContext && (params.birthContext.dayMasterElement || params.birthContext.tuViMenhStars || params.birthContext.lifePath)
+  );
+  const systemInstruction = [
+    `Classical Eastern & Modern Cultural Palmistry (T\u01B0\u1EDBng Tay / Th\u1EE7 T\u01B0\u1EDBng H\u1ECDc) analyst for Thi\xEAn M\u1EC7nh AI. Respond strictly in ${langLabel} as valid JSON matching schema.`,
+    `ACCURACY & NO FABRICATION:`,
+    `- Describe ONLY clearly visible palm contours, major creases, and mounts in the submitted image(s). Never invent invisible fine marks.`,
+    `- Shadow/glare/blur/missing hand -> set status="UNOBSERVABLE" (or "PARTIAL") and state why concisely.`,
+    `- If no open human palm is clearly visible -> handDetected=false, explain in imageQualitySummary, provide retakeAdvice, set all statuses="UNOBSERVABLE".`,
+    `- Separate visualObservation (objective shape/depth/contrast) from symbolicMeaning/symbolicReading (cultural symbolism) and reflectionPrompt (constructive coaching question).`,
+    `BREVITY FOR SPEED & CLARITY: Keep every text field crisp and grounded (1 concise sentence, 12-28 words; zero fluff).`,
+    `SECTIONS:`,
+    `- handArchetype: element (Kim/M\u1ED9c/Th\u1EE7y/H\u1ECFa/Th\u1ED5 or "Ch\u01B0a \u0111\u1EE7 d\u1EEF li\u1EC7u"), westernArchetype (Earth/Water/Air/Fire/Metal Hand).`,
+    `- majorLines (4, ids: life, head, heart, fate): \u0110\u01B0\u1EDDng Sinh \u0110\u1EA1o (\u0110\u1ECBa V\u0103n), \u0110\u01B0\u1EDDng Tr\xED \u0110\u1EA1o (Nh\xE2n V\u0103n), \u0110\u01B0\u1EDDng T\xE2m \u0110\u1EA1o (Thi\xEAn V\u0103n), \u0110\u01B0\u1EDDng \u0110\u1ECBnh M\u1EC7nh (Ng\u1ECDc Tr\u1EE5 V\u0103n). Rate clarityScore 0..100.`,
+    `- mounts (8): G\xF2 Kim Tinh, G\xF2 M\u1ED9c Tinh, G\xF2 Th\u1ED5 Tinh, G\xF2 Th\xE1i D\u01B0\u01A1ng, G\xF2 Th\u1EE7y Tinh, G\xF2 Th\xE1i \xC2m, G\xF2 H\u1ECFa Tinh D\u01B0\u01A1ng, G\xF2 \u0110\u1ECBa.`,
+    `- dualHandSynthesis: Compare dominant (${params.dominantHand}) hand (acquired/action) vs non-dominant hand (innate/tendencies) if both supplied.`,
+    `- palmDestinyCrossCheck: ${hasBirth ? "Cross-check hand element vs provided birthContext (T\u01B0\u01A1ng sinh/T\u01B0\u01A1ng h\u1EE3p/B\u1ED5 khuy\u1EBFt)." : "Set hasBirthContext=false and briefly invite entering birth data."}`,
+    `CULTURAL & LEGAL SCOPE (Vietnam Decree 147/2024/N\u0110-CP & Decree 13/2023/N\u0110-CP):`,
+    `- Keep interpretations strictly cultural, positive, and focused on self-reflection and mindful habits (omit medical, legal, mortality, or deterministic predictions).`,
+    `- Remind users that the Life Line represents vitality rhythm and daily habits.`
+  ].join("\n");
+  const inputBlocks = [];
+  for (const img of params.images) {
+    inputBlocks.push({
+      type: "text",
+      text: `${img.hand === "right" ? "RIGHT PALM" : "LEFT PALM"} (${img.hand === params.dominantHand ? "DOMINANT" : "NON-DOMINANT"})`
+    });
+    inputBlocks.push({
+      type: "image",
+      mime_type: img.mimeType,
+      data: img.cleanBase64
+    });
+  }
+  inputBlocks.push({
+    type: "text",
+    text: JSON.stringify({
+      dominantHand: params.dominantHand,
+      hands: handsList,
+      lang: params.language,
+      birth: hasBirth ? params.birthContext : null
+    })
+  });
+  if (params.onProgress) {
+    params.onProgress({ stage: "scanning_features", charsReceived: 0, elapsedMs: Date.now() - startedAt });
+    const stream = await ai.interactions.create({
+      model: PALMISTRY_MODEL,
+      system_instruction: systemInstruction,
+      input: inputBlocks,
+      store: false,
+      stream: true,
+      generation_config: {
+        thinking_level: "minimal"
+      },
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: PALMISTRY_JSON_SCHEMA
+      }
+    });
+    const { text: streamText, completed, streamError } = await collectInteractionStream(stream, startedAt, params.onProgress);
+    if (streamText && parseInteractionJson(streamText)) {
+      return finalizePalmistryAnalysis(streamText, params.dominantHand, handsList, hasBirth, Date.now() - startedAt);
+    }
+    if (streamError) {
+      if (streamError.status === 401 || streamError.status === 403 || streamError.status === 429 || /API_KEY_INVALID|PERMISSION_DENIED|RESOURCE_EXHAUSTED/i.test(streamError.message)) {
+        const err = new Error(streamError.message);
+        if (streamError.status) err.status = streamError.status;
+        if (streamError.code) err.code = streamError.code;
+        throw err;
+      }
+      console.warn("Palmistry stream returned error, retrying non-streaming:", streamError.message);
+    } else if (streamText && !completed) {
+      console.warn("Palmistry stream truncated mid-JSON, retrying non-streaming");
+    }
+    params.onProgress({ stage: "mapping_palaces", charsReceived: 0, elapsedMs: Date.now() - startedAt });
+  }
+  const interaction = await ai.interactions.create({
+    model: PALMISTRY_MODEL,
+    system_instruction: systemInstruction,
+    input: inputBlocks,
+    store: false,
+    generation_config: {
+      thinking_level: params.onProgress ? "low" : "minimal"
+    },
+    response_format: {
+      type: "text",
+      mime_type: "application/json",
+      schema: PALMISTRY_JSON_SCHEMA
+    }
+  });
+  const text = extractInteractionText(interaction);
+  if (!text) {
+    throw new Error("EMPTY_GEMINI_RESPONSE");
+  }
+  return finalizePalmistryAnalysis(text, params.dominantHand, handsList, hasBirth, Date.now() - startedAt);
+}
+
+// server/mcpServer.ts
+import { z as z4 } from "zod";
 var MCP_PROTOCOL_VERSION = "2025-03-26";
 var MCP_SERVER_INFO = {
   name: "thien-menh-ai",
@@ -5896,28 +6261,28 @@ var MCP_SERVER_INFO = {
   founder: "Gi\xE1o S\u01B0 \u2013 Prof.TOAN"
 };
 var isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
-var birthDateSchema = z3.string().regex(isoDateRegex, "Date must follow YYYY-MM-DD format.").refine((value) => {
+var birthDateSchema = z4.string().regex(isoDateRegex, "Date must follow YYYY-MM-DD format.").refine((value) => {
   const [y, m, d] = value.split("-").map(Number);
   if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
   const dt = new Date(Date.UTC(y, m - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }, "Date must be a valid calendar date between 1900-01-01 and 2100-12-31.");
-var dailyPulseInputSchema = z3.object({
+var dailyPulseInputSchema = z4.object({
   date: birthDateSchema.optional(),
   birthDate: birthDateSchema.optional(),
-  birthHour: z3.number().int().min(0).max(23).optional(),
-  timeZoneOffsetHours: z3.number().min(-12).max(14).optional()
+  birthHour: z4.number().int().min(0).max(23).optional(),
+  timeZoneOffsetHours: z4.number().min(-12).max(14).optional()
 });
-var batTuInputSchema = z3.object({
+var batTuInputSchema = z4.object({
   birthDate: birthDateSchema,
-  birthHour: z3.number().int().min(0).max(23).default(9),
-  gender: z3.enum(["male", "female"]).default("male"),
-  timeZoneOffsetHours: z3.number().min(-12).max(14).default(7)
+  birthHour: z4.number().int().min(0).max(23).default(9),
+  gender: z4.enum(["male", "female"]).default("male"),
+  timeZoneOffsetHours: z4.number().min(-12).max(14).default(7)
 });
-var numerologyInputSchema = z3.object({
+var numerologyInputSchema = z4.object({
   birthDate: birthDateSchema,
-  fullName: z3.string().trim().max(120).optional(),
-  referenceYear: z3.number().int().min(1900).max(2100).optional()
+  fullName: z4.string().trim().max(120).optional(),
+  referenceYear: z4.number().int().min(1900).max(2100).optional()
 });
 var PUBLIC_PLATFORM_MODULES = [
   {
@@ -6477,7 +6842,7 @@ async function submitIndexNow(customUrls) {
 }
 
 // server/securityShield.ts
-import crypto7 from "crypto";
+import crypto8 from "crypto";
 var MAX_JSON_DEPTH = 12;
 var MAX_ARRAY_LENGTH = 200;
 var MAX_BUCKETS = 1e4;
@@ -6493,7 +6858,7 @@ var TRAVERSAL_REGEX = /(?:\.\.[\\/]|%2e%2e|%252e%252e|\\x00|%00|\0)/i;
 var SUSPICIOUS_QUERY_REGEX = /(?:<script\b|javascript:|vbscript:|onerror\s*=|onload\s*=|\bunion\s+select\b|\bdrop\s+table\b|\binformation_schema\b|\bsleep\s*\(|\bbenchmark\s*\(|\bexec\s*\()/i;
 var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 function hashActor(raw) {
-  return crypto7.createHash("sha256").update(`tm-shield-v1:${raw.slice(0, 200)}`).digest("hex").slice(0, 14);
+  return crypto8.createHash("sha256").update(`tm-shield-v1:${raw.slice(0, 200)}`).digest("hex").slice(0, 14);
 }
 function extractClientIp(req) {
   const forwarded = req.headers["x-forwarded-for"];
@@ -6566,7 +6931,7 @@ function validateSafePayload(value, maxDepth = MAX_JSON_DEPTH, maxArrayLength = 
 }
 function computeOriginProof(params) {
   const tsSec = Math.floor(params.timestampMs / 1e3);
-  const sig = crypto7.createHmac("sha256", params.secretKey).update(`tm-origin-v1:${params.method.toUpperCase()}:${params.path.slice(0, 120)}:${tsSec}`).digest("base64url").slice(0, 22);
+  const sig = crypto8.createHmac("sha256", params.secretKey).update(`tm-origin-v1:${params.method.toUpperCase()}:${params.path.slice(0, 120)}:${tsSec}`).digest("base64url").slice(0, 22);
   return `v1.${tsSec}.${sig}`;
 }
 var SecurityShield = class {
@@ -6585,7 +6950,7 @@ var SecurityShield = class {
   }
   recordEvent(kind, actorHash, target, nowMs) {
     this.recentEvents.unshift({
-      id: crypto7.randomUUID(),
+      id: crypto8.randomUUID(),
       kind,
       actorHash,
       target: target.slice(0, 96),
@@ -6950,37 +7315,37 @@ function readFirebaseConfig() {
     return null;
   }
 }
-var registerSchema = z4.object({
-  email: z4.string().email().max(160),
-  password: z4.string().min(8).max(128),
-  fullName: z4.string().min(2).max(120),
-  consentAccepted: z4.literal(true)
+var registerSchema = z5.object({
+  email: z5.string().email().max(160),
+  password: z5.string().min(8).max(128),
+  fullName: z5.string().min(2).max(120),
+  consentAccepted: z5.literal(true)
 });
-var loginSchema = z4.object({
-  email: z4.string().email().max(160),
-  password: z4.string().min(1).max(128)
+var loginSchema = z5.object({
+  email: z5.string().email().max(160),
+  password: z5.string().min(1).max(128)
 });
-var googleAuthSchema = z4.object({
-  idToken: z4.string().min(20).max(4096)
+var googleAuthSchema = z5.object({
+  idToken: z5.string().min(20).max(4096)
 });
-var birthProfileSchema = z4.object({
-  label: z4.string().min(1).max(80).default("H\u1ED3 s\u01A1 ch\xEDnh"),
-  fullName: z4.string().min(1).max(120),
-  inputType: z4.enum(["solar", "lunar"]),
-  year: z4.number().int().min(1900).max(2100),
-  month: z4.number().int().min(1).max(12),
-  day: z4.number().int().min(1).max(31),
-  hour: z4.number().int().min(0).max(23),
-  minute: z4.number().int().min(0).max(59),
-  isLunarLeapMonth: z4.boolean().optional(),
-  timeCertainty: z4.enum(["exact", "approximate", "unknown"]),
-  genderConvention: z4.enum(["male", "female"]),
-  birthPlace: z4.string().min(1).max(160),
-  latitude: z4.number().min(-90).max(90),
-  longitude: z4.number().min(-180).max(180),
-  timezoneOffsetHours: z4.number().min(-12).max(14),
-  timezoneIana: z4.string().min(1).max(80),
-  currentGoals: z4.array(z4.string().max(200)).max(10)
+var birthProfileSchema = z5.object({
+  label: z5.string().min(1).max(80).default("H\u1ED3 s\u01A1 ch\xEDnh"),
+  fullName: z5.string().min(1).max(120),
+  inputType: z5.enum(["solar", "lunar"]),
+  year: z5.number().int().min(1900).max(2100),
+  month: z5.number().int().min(1).max(12),
+  day: z5.number().int().min(1).max(31),
+  hour: z5.number().int().min(0).max(23),
+  minute: z5.number().int().min(0).max(59),
+  isLunarLeapMonth: z5.boolean().optional(),
+  timeCertainty: z5.enum(["exact", "approximate", "unknown"]),
+  genderConvention: z5.enum(["male", "female"]),
+  birthPlace: z5.string().min(1).max(160),
+  latitude: z5.number().min(-90).max(90),
+  longitude: z5.number().min(-180).max(180),
+  timezoneOffsetHours: z5.number().min(-12).max(14),
+  timezoneIana: z5.string().min(1).max(80),
+  currentGoals: z5.array(z5.string().max(200)).max(10)
 }).refine(
   (d) => {
     if (d.inputType === "lunar") {
@@ -7004,42 +7369,42 @@ var birthProfileSchema = z4.object({
   },
   { message: "Ng\xE0y sinh ho\u1EB7c th\xE1ng nhu\u1EADn \xE2m l\u1ECBch kh\xF4ng h\u1EE3p l\u1EC7 cho n\u0103m \u0111\xE3 ch\u1ECDn." }
 );
-var bigFiveSchema = z4.object({
-  openness: z4.number().min(0).max(100),
-  conscientiousness: z4.number().min(0).max(100),
-  extraversion: z4.number().min(0).max(100),
-  agreeableness: z4.number().min(0).max(100),
-  neuroticism: z4.number().min(0).max(100),
-  itemCount: z4.number().int().min(5).max(120)
+var bigFiveSchema = z5.object({
+  openness: z5.number().min(0).max(100),
+  conscientiousness: z5.number().min(0).max(100),
+  extraversion: z5.number().min(0).max(100),
+  agreeableness: z5.number().min(0).max(100),
+  neuroticism: z5.number().min(0).max(100),
+  itemCount: z5.number().int().min(5).max(120)
 });
-var behaviorSchema = z4.object({
-  decisionStyle: z4.enum(["analytical", "intuitive", "balanced", "cautious"]),
-  financialHabit: z4.enum(["conservative", "balanced", "growth", "opportunistic"]),
-  disciplineScore: z4.number().int().min(1).max(10),
-  resilienceScore: z4.number().int().min(1).max(10),
-  primarySkills: z4.array(z4.string().max(80)).max(15),
-  socialBoundaryStyle: z4.enum(["open", "selective", "structured"])
+var behaviorSchema = z5.object({
+  decisionStyle: z5.enum(["analytical", "intuitive", "balanced", "cautious"]),
+  financialHabit: z5.enum(["conservative", "balanced", "growth", "opportunistic"]),
+  disciplineScore: z5.number().int().min(1).max(10),
+  resilienceScore: z5.number().int().min(1).max(10),
+  primarySkills: z5.array(z5.string().max(80)).max(15),
+  socialBoundaryStyle: z5.enum(["open", "selective", "structured"])
 });
-var scenarioSchema = z4.object({
-  label: z4.enum(["OPTIMISTIC", "BASELINE", "ADVERSE"]),
-  title: z4.string().min(1).max(120),
-  description: z4.string().min(1).max(500),
-  probabilityShare: z4.number().min(0).max(100),
-  triggers: z4.array(z4.string().max(160)).max(6)
+var scenarioSchema = z5.object({
+  label: z5.enum(["OPTIMISTIC", "BASELINE", "ADVERSE"]),
+  title: z5.string().min(1).max(120),
+  description: z5.string().min(1).max(500),
+  probabilityShare: z5.number().min(0).max(100),
+  triggers: z5.array(z5.string().max(160)).max(6)
 });
-var predictionSchema = z4.object({
-  predictionCategory: z4.enum(["career", "finance", "learning", "habit", "relationship", "project", "other"]),
-  targetEvent: z4.string().min(8).max(400),
-  successDefinition: z4.string().min(5).max(400),
-  predictionProbability: z4.number().min(0.01).max(0.99),
-  baselineProbability: z4.number().min(0.01).max(0.99).default(0.5),
-  forecastHorizonDays: z4.number().int().min(1).max(1825),
-  targetDueDate: z4.string().min(8).max(32).refine((v) => !Number.isNaN(Date.parse(v)), { message: "Ng\xE0y \u0111\xE1o h\u1EA1n d\u1EF1 b\xE1o kh\xF4ng h\u1EE3p l\u1EC7." }),
-  evidenceSnapshot: z4.string().min(3).max(800),
-  assumptions: z4.array(z4.string().max(240)).max(10),
-  uncertaintyFactors: z4.array(z4.string().max(240)).max(10),
-  verificationMethod: z4.string().min(3).max(240),
-  scenarios: z4.array(scenarioSchema).length(3).refine(
+var predictionSchema = z5.object({
+  predictionCategory: z5.enum(["career", "finance", "learning", "habit", "relationship", "project", "other"]),
+  targetEvent: z5.string().min(8).max(400),
+  successDefinition: z5.string().min(5).max(400),
+  predictionProbability: z5.number().min(0.01).max(0.99),
+  baselineProbability: z5.number().min(0.01).max(0.99).default(0.5),
+  forecastHorizonDays: z5.number().int().min(1).max(1825),
+  targetDueDate: z5.string().min(8).max(32).refine((v) => !Number.isNaN(Date.parse(v)), { message: "Ng\xE0y \u0111\xE1o h\u1EA1n d\u1EF1 b\xE1o kh\xF4ng h\u1EE3p l\u1EC7." }),
+  evidenceSnapshot: z5.string().min(3).max(800),
+  assumptions: z5.array(z5.string().max(240)).max(10),
+  uncertaintyFactors: z5.array(z5.string().max(240)).max(10),
+  verificationMethod: z5.string().min(3).max(240),
+  scenarios: z5.array(scenarioSchema).length(3).refine(
     (arr) => {
       const sum = arr.reduce((a, b) => a + b.probabilityShare, 0);
       return Math.abs(sum - 100) <= 1;
@@ -7047,66 +7412,66 @@ var predictionSchema = z4.object({
     { message: "T\u1ED5ng t\u1EF7 tr\u1ECDng 3 k\u1ECBch b\u1EA3n ph\u1EA3i b\u1EB1ng 100%." }
   )
 });
-var verifyOutcomeSchema = z4.object({
-  status: z4.enum(["SUCCEEDED", "FAILED", "INSUFFICIENT_DATA"]),
-  observedResult: z4.string().min(3).max(600),
-  verificationMethod: z4.string().min(2).max(200),
-  verifierNote: z4.string().max(500).default("")
+var verifyOutcomeSchema = z5.object({
+  status: z5.enum(["SUCCEEDED", "FAILED", "INSUFFICIENT_DATA"]),
+  observedResult: z5.string().min(3).max(600),
+  verificationMethod: z5.string().min(2).max(200),
+  verifierNote: z5.string().max(500).default("")
 });
-var councilSchema = z4.object({
-  question: z4.string().trim().min(8).max(800),
-  domain: z4.string().trim().min(2).max(120),
-  language: z4.enum(["vi", "en"]).default("vi"),
-  enginePreference: z4.enum(["auto", "local"]).default("auto")
+var councilSchema = z5.object({
+  question: z5.string().trim().min(8).max(800),
+  domain: z5.string().trim().min(2).max(120),
+  language: z5.enum(["vi", "en"]).default("vi"),
+  enginePreference: z5.enum(["auto", "local"]).default("auto")
 });
-var consentSchema = z4.object({
-  storeBirthData: z4.boolean(),
-  storeAssessmentData: z4.boolean(),
-  personalIntelligenceMemory: z4.boolean(),
-  aiCouncilProcessing: z4.boolean()
+var consentSchema = z5.object({
+  storeBirthData: z5.boolean(),
+  storeAssessmentData: z5.boolean(),
+  personalIntelligenceMemory: z5.boolean(),
+  aiCouncilProcessing: z5.boolean()
 });
-var visitTelemetrySchema = z4.object({
-  sessionId: z4.string().min(6).max(128),
-  screen: z4.string().min(1).max(40),
-  device: z4.enum(["mobile", "desktop", "tablet"]).default("desktop"),
-  lang: z4.enum(["vi", "en"]).default("vi"),
-  referrerHost: z4.string().max(120).optional().nullable()
+var visitTelemetrySchema = z5.object({
+  sessionId: z5.string().min(6).max(128),
+  screen: z5.string().min(1).max(40),
+  device: z5.enum(["mobile", "desktop", "tablet"]).default("desktop"),
+  lang: z5.enum(["vi", "en"]).default("vi"),
+  referrerHost: z5.string().max(120).optional().nullable()
 });
-var presenceHeartbeatSchema = z4.object({
-  sessionId: z4.string().min(6).max(128),
-  screen: z4.string().min(1).max(40),
-  device: z4.enum(["mobile", "desktop", "tablet"]).default("desktop"),
-  lang: z4.enum(["vi", "en"]).default("vi")
+var presenceHeartbeatSchema = z5.object({
+  sessionId: z5.string().min(6).max(128),
+  screen: z5.string().min(1).max(40),
+  device: z5.enum(["mobile", "desktop", "tablet"]).default("desktop"),
+  lang: z5.enum(["vi", "en"]).default("vi")
 });
-var presenceLeaveSchema = z4.object({
-  sessionId: z4.string().min(6).max(128)
+var presenceLeaveSchema = z5.object({
+  sessionId: z5.string().min(6).max(128)
 });
-var notificationPrefsSchema = z4.object({
-  pushEnabled: z4.boolean(),
-  dailyBriefing: z4.boolean().default(true),
-  goldenWindow: z4.boolean().default(true),
-  streakSaver: z4.boolean().default(true),
-  predictionDue: z4.boolean(),
-  solarTerm: z4.boolean(),
-  calibrationCheck: z4.boolean(),
-  profileNudge: z4.boolean(),
-  adminAnnouncements: z4.boolean(),
-  quietHoursEnabled: z4.boolean(),
-  quietStartHour: z4.number().int().min(0).max(23),
-  quietEndHour: z4.number().int().min(0).max(23),
-  preferredHour: z4.number().int().min(0).max(23),
-  maxDailyAlerts: z4.number().int().min(1).max(8)
+var notificationPrefsSchema = z5.object({
+  pushEnabled: z5.boolean(),
+  dailyBriefing: z5.boolean().default(true),
+  goldenWindow: z5.boolean().default(true),
+  streakSaver: z5.boolean().default(true),
+  predictionDue: z5.boolean(),
+  solarTerm: z5.boolean(),
+  calibrationCheck: z5.boolean(),
+  profileNudge: z5.boolean(),
+  adminAnnouncements: z5.boolean(),
+  quietHoursEnabled: z5.boolean(),
+  quietStartHour: z5.number().int().min(0).max(23),
+  quietEndHour: z5.number().int().min(0).max(23),
+  preferredHour: z5.number().int().min(0).max(23),
+  maxDailyAlerts: z5.number().int().min(1).max(8)
 });
-var pushSubscriptionSchema = z4.object({
-  endpoint: z4.string().url().max(2048),
-  expirationTime: z4.number().nullable().optional(),
-  keys: z4.object({
-    p256dh: z4.string().min(16).max(256),
-    auth: z4.string().min(8).max(128)
+var pushSubscriptionSchema = z5.object({
+  endpoint: z5.string().url().max(2048),
+  expirationTime: z5.number().nullable().optional(),
+  keys: z5.object({
+    p256dh: z5.string().min(16).max(256),
+    auth: z5.string().min(8).max(128)
   })
 });
-var adminUserStatusSchema = z4.object({
-  status: z4.enum(["active", "suspended"])
+var adminUserStatusSchema = z5.object({
+  status: z5.enum(["active", "suspended"])
 });
 var ALLOWED_SCREENS = /* @__PURE__ */ new Set([
   "landing",
@@ -7120,6 +7485,7 @@ var ALLOWED_SCREENS = /* @__PURE__ */ new Set([
   "bat-tu",
   "kinh-dich",
   "physiognomy",
+  "palmistry",
   "numerology",
   "astrology",
   "psychology",
@@ -7134,18 +7500,18 @@ var ALLOWED_SCREENS = /* @__PURE__ */ new Set([
   "settings",
   "admin"
 ]);
-var adminBroadcastSchema = z4.object({
-  audience: z4.enum(["all", "pending_predictions", "missing_birth", "push_only", "single"]),
-  targetUserId: z4.string().max(120).optional(),
-  titleVi: z4.string().min(3).max(120),
-  bodyVi: z4.string().min(5).max(500),
-  titleEn: z4.string().max(120).optional(),
-  bodyEn: z4.string().max(500).optional(),
-  targetScreen: z4.string().default("dashboard"),
-  priority: z4.enum(["high", "normal", "low"]).default("normal")
+var adminBroadcastSchema = z5.object({
+  audience: z5.enum(["all", "pending_predictions", "missing_birth", "push_only", "single"]),
+  targetUserId: z5.string().max(120).optional(),
+  titleVi: z5.string().min(3).max(120),
+  bodyVi: z5.string().min(5).max(500),
+  titleEn: z5.string().max(120).optional(),
+  bodyEn: z5.string().max(500).optional(),
+  targetScreen: z5.string().default("dashboard"),
+  priority: z5.enum(["high", "normal", "low"]).default("normal")
 });
-var indexNowSubmitSchema = z4.object({
-  urls: z4.array(z4.string().url().max(512)).max(100).optional()
+var indexNowSubmitSchema = z5.object({
+  urls: z5.array(z5.string().url().max(512)).max(100).optional()
 });
 function createApiApp() {
   const app2 = express();
@@ -7195,7 +7561,7 @@ function createApiApp() {
   const physiognomyJsonParser = express.json({ limit: "6mb", strict: true });
   const defaultJsonParser = express.json({ limit: "100kb", strict: true });
   app2.use((req, res, next) => {
-    if (req.method === "POST" && req.path === "/api/physiognomy/analyze") {
+    if (req.method === "POST" && (req.path === "/api/physiognomy/analyze" || req.path === "/api/palmistry/analyze")) {
       physiognomyJsonParser(req, res, next);
       return;
     }
@@ -7593,14 +7959,22 @@ function createApiApp() {
     const mapError = (err) => {
       const code = err?.code;
       const status = err?.status;
+      const rawMsg = String(err?.message || "");
       if (code === "GEMINI_API_KEY_NOT_CONFIGURED") {
         return {
           httpStatus: 503,
           error: "GEMINI_NOT_CONFIGURED",
-          message: lang === "en" ? "Live vision analysis service is not configured yet. Please configure GEMINI_API_KEY in Settings > Secrets." : "D\u1ECBch v\u1EE5 ph\xE2n t\xEDch \u1EA3nh tr\u1EF1c ti\u1EBFp ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5u h\xECnh kh\xF3a API tr\xEAn m\xE1y ch\u1EE7. Vui l\xF2ng thi\u1EBFt l\u1EADp GEMINI_API_KEY trong Settings > Secrets."
+          message: lang === "en" ? "Live AI vision analysis is temporarily unavailable on this server. You can still use the guided camera framing tool and all B\xE1t T\u1EF1, T\u1EED Vi, Numerology, and I Ching modules." : "D\u1ECBch v\u1EE5 ph\xE2n t\xEDch \u1EA3nh AI t\u1EA1m th\u1EDDi ch\u01B0a s\u1EB5n s\xE0ng tr\xEAn m\xE1y ch\u1EE7 n\xE0y. B\u1EA1n v\u1EABn c\xF3 th\u1EC3 d\xF9ng khung c\u0103n g\xF3c camera v\xE0 to\xE0n b\u1ED9 c\xE1c m\u1EE5c B\xE1t T\u1EF1, T\u1EED Vi, Th\u1EA7n s\u1ED1 h\u1ECDc & Kinh D\u1ECBch."
         };
       }
-      if (status === 429) {
+      if (status === 401 || status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(rawMsg)) {
+        return {
+          httpStatus: 502,
+          error: "UPSTREAM_AUTH_ERROR",
+          message: lang === "en" ? "The vision analysis service could not authenticate right now. Please try again later while the service configuration is updated." : "D\u1ECBch v\u1EE5 ph\xE2n t\xEDch \u1EA3nh AI ch\u01B0a th\u1EC3 x\xE1c th\u1EF1c k\u1EBFt n\u1ED1i l\xFAc n\xE0y. Vui l\xF2ng th\u1EED l\u1EA1i sau khi qu\u1EA3n tr\u1ECB vi\xEAn ki\u1EC3m tra c\u1EA5u h\xECnh m\xE1y ch\u1EE7."
+        };
+      }
+      if (status === 429 || /RESOURCE_EXHAUSTED/i.test(rawMsg)) {
         return {
           httpStatus: 429,
           error: "QUOTA_EXCEEDED",
@@ -7651,6 +8025,115 @@ data: ${JSON.stringify(data)}
     try {
       const analysis = await runPhysiognomyAnalysis({
         language: lang,
+        images: validatedImages,
+        birthContext: parsed.data.birthContext
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ analysis });
+    } catch (err) {
+      const mapped = mapError(err);
+      res.status(mapped.httpStatus).json({ error: mapped.error, message: mapped.message });
+    }
+  });
+  app2.post("/api/palmistry/analyze", rateLimit(8, 6e4, true), async (req, res) => {
+    const parsed = palmistryRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "VALIDATION_ERROR",
+        message: parsed.error.issues[0]?.message || "Vui l\xF2ng \u0111\u1ED3ng \xFD \u0111i\u1EC1u kho\u1EA3n x\u1EED l\xFD \u1EA3nh t\u1EA1m th\u1EDDi v\xE0 cung c\u1EA5p t\u1ED1i thi\u1EC3u 1 \u1EA3nh l\xF2ng b\xE0n tay h\u1EE3p l\u1EC7 (t\u1ED1i \u0111a 2 tay)."
+      });
+      return;
+    }
+    const validatedImages = [];
+    for (const img of parsed.data.images) {
+      const check = decodeAndValidatePortrait({
+        angle: img.hand,
+        mimeType: img.mimeType,
+        dataBase64: img.dataBase64
+      });
+      if (!check.ok) {
+        res.status(400).json({ error: check.code, message: check.message });
+        return;
+      }
+      validatedImages.push({
+        hand: img.hand,
+        mimeType: check.mimeType,
+        cleanBase64: check.cleanBase64
+      });
+    }
+    const wantsStream = (req.headers.accept || "").includes("text/event-stream");
+    const lang = parsed.data.language;
+    const mapError = (err) => {
+      const code = err?.code;
+      const status = err?.status;
+      const rawMsg = String(err?.message || "");
+      if (code === "GEMINI_API_KEY_NOT_CONFIGURED") {
+        return {
+          httpStatus: 503,
+          error: "GEMINI_NOT_CONFIGURED",
+          message: lang === "en" ? "Live AI palmistry is unavailable on this server right now. Switching to instant on-device geometry mode keeps everything private and functional." : "D\u1ECBch v\u1EE5 ph\xE2n t\xEDch ch\u1EC9 tay AI \u0111\xE1m m\xE2y t\u1EA1m ch\u01B0a s\u1EB5n s\xE0ng tr\xEAn m\xE1y ch\u1EE7 n\xE0y. Ch\u1EBF \u0111\u1ED9 H\xECnh h\u1ECDc C\u1EE5c b\u1ED9 tr\xEAn thi\u1EBFt b\u1ECB v\u1EABn ho\u1EA1t \u0111\u1ED9ng t\u1EE9c th\xEC v\xE0 b\u1EA3o m\u1EADt 100%."
+        };
+      }
+      if (status === 401 || status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(rawMsg)) {
+        return {
+          httpStatus: 502,
+          error: "UPSTREAM_AUTH_ERROR",
+          message: lang === "en" ? "The palm analysis service could not authenticate right now. Please try on-device mode or retry later." : "D\u1ECBch v\u1EE5 ph\xE2n t\xEDch ch\u1EC9 tay ch\u01B0a th\u1EC3 x\xE1c th\u1EF1c k\u1EBFt n\u1ED1i l\xFAc n\xE0y. B\u1EA1n c\xF3 th\u1EC3 chuy\u1EC3n sang ch\u1EBF \u0111\u1ED9 Tr\xEAn thi\u1EBFt b\u1ECB ho\u1EB7c th\u1EED l\u1EA1i sau."
+        };
+      }
+      if (status === 429 || /RESOURCE_EXHAUSTED/i.test(rawMsg)) {
+        return {
+          httpStatus: 429,
+          error: "QUOTA_EXCEEDED",
+          message: lang === "en" ? "Analysis quota reached. Please try again shortly." : "D\u1ECBch v\u1EE5 ph\xE2n t\xEDch \u0111ang \u0111\u1EA1t gi\u1EDBi h\u1EA1n l\u01B0\u1EE3t g\u1ECDi. Vui l\xF2ng th\u1EED l\u1EA1i sau \xEDt ph\xFAt."
+        };
+      }
+      console.error("Palmistry analysis error:", err);
+      return {
+        httpStatus: 502,
+        error: "PALMISTRY_ENGINE_ERROR",
+        message: lang === "en" ? "Could not analyze the palm image right now. Please retry with a clearer photo." : "Kh\xF4ng th\u1EC3 ho\xE0n t\u1EA5t ph\xE2n t\xEDch \u1EA3nh b\xE0n tay l\xFAc n\xE0y. Vui l\xF2ng th\u1EED l\u1EA1i v\u1EDBi \u1EA3nh r\xF5 n\xE9t h\u01A1n."
+      };
+    };
+    if (wantsStream) {
+      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-store, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders();
+      let closed = false;
+      res.on("close", () => {
+        closed = true;
+      });
+      const emit = (event, data) => {
+        if (closed) return;
+        res.write(`event: ${event}
+data: ${JSON.stringify(data)}
+
+`);
+      };
+      emit("progress", { stage: "validating", charsReceived: 0, elapsedMs: 0 });
+      try {
+        const analysis = await runPalmistryAnalysis({
+          language: lang,
+          dominantHand: parsed.data.dominantHand,
+          images: validatedImages,
+          birthContext: parsed.data.birthContext,
+          onProgress: (evt) => emit("progress", evt)
+        });
+        emit("result", { analysis });
+      } catch (err) {
+        const mapped = mapError(err);
+        emit("error", { error: mapped.error, message: mapped.message });
+      } finally {
+        if (!closed) res.end();
+      }
+      return;
+    }
+    try {
+      const analysis = await runPalmistryAnalysis({
+        language: lang,
+        dominantHand: parsed.data.dominantHand,
         images: validatedImages,
         birthContext: parsed.data.birthContext
       });

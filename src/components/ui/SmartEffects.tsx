@@ -367,7 +367,9 @@ export function AnimatedNumber({
   const [display, setDisplay] = useState<number>(
     typeof value === 'number' && Number.isFinite(value) ? value : 0
   );
-  const prevRef = useRef(0);
+  const prevRef = useRef<number>(
+    typeof value === 'number' && Number.isFinite(value) ? value : 0
+  );
 
   useEffect(() => {
     if (typeof value !== 'number' || !Number.isFinite(value)) return;
@@ -483,6 +485,7 @@ const COMMAND_MODULES: { id: ScreenId; groupVi: string; groupEn: string; keyword
   { id: 'bat-tu', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'bat tu tu tru ngu hanh thap than' },
   { id: 'kinh-dich', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'kinh dich 64 que gieo que hao' },
   { id: 'physiognomy', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'nhan tuong hoc khuon mat camera anh tam dinh ngu quan 12 cung' },
+  { id: 'palmistry', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'chi tay hoc ban tay palmistry camera duong sinh dao tri dao tam dao go tay' },
   { id: 'numerology', groupVi: 'Phương Đông', groupEn: 'Eastern', keywords: 'than so hoc phong thuy bat trach' },
   { id: 'astrology', groupVi: 'Phương Tây & Tâm lý', groupEn: 'Western', keywords: 'chiem tinh natal wheel cung hoang dao' },
   { id: 'psychology', groupVi: 'Phương Tây & Tâm lý', groupEn: 'Psychology', keywords: 'tam ly big five hanh vi' },
@@ -502,7 +505,16 @@ const COMMAND_MODULES: { id: ScreenId; groupVi: string; groupEn: string; keyword
   { id: 'settings', groupVi: 'AI & Kiểm chứng', groupEn: 'Settings', keywords: 'cai dat quyen rieng tu sql pwa' },
 ];
 
-/** Instant Glassmorphic Command Palette (Ctrl/Cmd + K) across all 20 modules + quick actions. */
+/** Instant Glassmorphic Command Palette (Ctrl/Cmd + K) across all workspace modules + quick actions. */
+function foldViText(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase();
+}
+
 export function CommandPalette({
   open,
   lang,
@@ -522,7 +534,7 @@ export function CommandPalette({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const items = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = foldViText(query.trim());
     const list: {
       key: string;
       label: string;
@@ -531,12 +543,12 @@ export function CommandPalette({
       icon: React.ReactNode;
     }[] = COMMAND_MODULES.filter((m) => {
       if (!q) return true;
-      const title = NAV_LABELS[m.id][lang].toLowerCase();
+      const title = foldViText(NAV_LABELS[m.id][lang]);
       return (
         title.includes(q) ||
-        m.keywords.includes(q) ||
-        m.groupVi.toLowerCase().includes(q) ||
-        m.groupEn.toLowerCase().includes(q)
+        foldViText(m.keywords).includes(q) ||
+        foldViText(m.groupVi).includes(q) ||
+        foldViText(m.groupEn).includes(q)
       );
     }).map((m) => ({
       key: m.id,

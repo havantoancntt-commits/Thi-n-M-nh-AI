@@ -634,6 +634,346 @@
   ],
   "visitEvents": [
     {
+      "id": "3950cde3-1c3b-458f-ab74-d6c3de5f26f1",
+      "sessionHash": "e86ae1057752d496",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:19:36.973Z"
+    },
+    {
+      "id": "c78e9179-142f-483f-a011-554c07506dc6",
+      "sessionHash": "e86ae1057752d496",
+      "userId": null,
+      "screen": "relationships",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:19:32.816Z"
+    },
+    {
+      "id": "7fd01bf0-e7ec-4ccd-b4e6-7619127dc1e3",
+      "sessionHash": "e86ae1057752d496",
+      "userId": null,
+      "screen": "birth-input",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:19:24.901Z"
+    },
+    {
+      "id": "a0cbef9e-0ce0-4b9c-af32-295f90f0d627",
+      "sessionHash": "610d812ef8df8254",
+      "userId": null,
+      "screen": "landing",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:19:08.946Z"
+    },
+    {
+      "id": "fcde35af-1670-4e48-a53c-8874ecabe38d",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-30T10:18:40.817Z"
+    },
+    {
+      "id": "d451ecc2-57d8-46c8-827b-f2ce2181404a",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-30T10:18:07.134Z"
+    },
+    {
+      "id": "ae299ddf-ae59-4cff-9458-98079012beb7",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-30T10:18:05.894Z"
+    },
+    {
+      "id": "6e86ce78-ab4d-4c06-8c52-b163932bec9b",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-30T10:18:03.591Z"
+    },
+    {
+      "id": "6e00ae30-fabf-4df1-98a1-53ba6b4db681",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-30T10:17:19.770Z"
+    },
+    {
+      "id": "76a8c3c3-0384-4b94-baa4-01ae60ac321f",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "settings",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:17:15.913Z"
+    },
+    {
+      "id": "bec9bb01-7f3d-42a2-9632-720bfd7e489f",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "report",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:17:14.565Z"
+    },
+    {
+      "id": "1e17a9c7-dcd5-4db9-bc85-1bfba8f351ec",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:17:11.175Z"
+    },
+    {
+      "id": "76cd4cb8-b482-4333-a213-d1765c0a326c",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-30T10:17:08.919Z"
+    },
+    {
+      "id": "794e82ff-7d38-4af0-88ce-03f39ed5bcf7",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:17:07.263Z"
+    },
+    {
+      "id": "732506a9-38db-4cc3-b323-178771ddbb88",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "calibration",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:17:05.988Z"
+    },
+    {
+      "id": "a276799a-843a-4cb0-8869-3cc5c273bf86",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "ledger",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:17:05.432Z"
+    },
+    {
+      "id": "e9d14979-9a74-42c2-a985-c1d00033309a",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "timing-radar",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:17:04.379Z"
+    },
+    {
+      "id": "a95710c9-33ab-40a1-8088-9eeb58699dd5",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "council",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:17:03.471Z"
+    },
+    {
+      "id": "bba71f24-ca1f-41a9-b795-fe897b1ff9d2",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "relationships",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:17:02.406Z"
+    },
+    {
+      "id": "38d799df-1cde-470b-a528-36010755d966",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "psychology",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:17:01.208Z"
+    },
+    {
+      "id": "e1e12e2d-0890-4759-9fd4-7ac74c026604",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "numerology",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:16:58.154Z"
+    },
+    {
+      "id": "29201776-7644-4bc7-8006-23eaa4969cd4",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "astrology",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:16:54.965Z"
+    },
+    {
+      "id": "0b424118-3047-4e0f-9dda-ad9d62c6179b",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "physiognomy",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:16:51.706Z"
+    },
+    {
+      "id": "8c17d738-afac-416f-ab32-1d2e8e393b18",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "palmistry",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:16:49.966Z"
+    },
+    {
+      "id": "c1316818-2785-433c-b150-5709f5e170e6",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "kinh-dich",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:16:46.557Z"
+    },
+    {
+      "id": "d50c2005-a03f-43a9-997b-2812c0b2068b",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "bat-tu",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:16:44.932Z"
+    },
+    {
+      "id": "f60734a8-aa5a-4172-b528-580cb962b686",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "tu-vi",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:16:42.300Z"
+    },
+    {
+      "id": "888ed1d7-850c-4685-a9f5-1c5b11b033c9",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "synthesis",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:16:40.965Z"
+    },
+    {
+      "id": "bff08271-f819-47be-8519-bdce75296da6",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:16:39.860Z"
+    },
+    {
+      "id": "27087e2a-0d27-41e6-b040-5bf14dc35272",
+      "sessionHash": "4034f87cf696e5e5",
+      "userId": null,
+      "screen": "birth-input",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:16:34.467Z"
+    },
+    {
+      "id": "7dce82aa-2c51-403a-9ca0-93bd804d0596",
+      "sessionHash": "3079caa4d9443ac7",
+      "userId": null,
+      "screen": "birth-input",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:16:06.607Z"
+    },
+    {
+      "id": "6c8d409f-4789-44f0-83f4-453c16d15c60",
+      "sessionHash": "3079caa4d9443ac7",
+      "userId": null,
+      "screen": "landing",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:16:01.178Z"
+    },
+    {
+      "id": "4899a825-50c0-4682-b071-aa9d0550d20e",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-30T10:15:37.839Z"
+    },
+    {
+      "id": "0784df24-6bf1-4d01-b6a1-fad99d871fd1",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "admin",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2026-12-30T10:15:26.598Z"
+    },
+    {
       "id": "5bfee5d6-5f9d-4110-982a-ece3997c91f7",
       "sessionHash": "5c192bf3667330d9",
       "userId": null,
@@ -6936,13 +7276,13 @@
   ],
   "notificationPrefs": {},
   "pushSubscriptions": [],
-  "totalVisitsLifetime": 620,
+  "totalVisitsLifetime": 654,
   "dailyVisitCounts": {
     "2026-12-27": 59,
     "2026-12-26": 90,
     "2026-12-28": 29,
     "2026-12-29": 44,
-    "2026-12-30": 6
+    "2026-12-30": 10
   },
   "peakOnlineByDate": {
     "2026-12-27": 3,
@@ -6953,43 +7293,39 @@
   "activePresence": [
     {
       "sessionHash": "69b1aa2eb7495f4c",
-      "screen": "landing",
+      "screen": "dashboard",
       "device": "mobile",
       "lang": "vi",
       "authenticated": true,
-      "lastSeenMs": 1798625477214
+      "lastSeenMs": 1798625962862
     },
     {
-      "sessionHash": "2ac764e1b3b5a477",
-      "screen": "birth-input",
-      "device": "desktop",
-      "lang": "en",
-      "authenticated": false,
-      "lastSeenMs": 1798625418799
-    },
-    {
-      "sessionHash": "fece740d7b4a03d9",
+      "sessionHash": "610d812ef8df8254",
       "screen": "landing",
       "device": "desktop",
       "lang": "vi",
       "authenticated": false,
-      "lastSeenMs": 1798625469780
+      "lastSeenMs": 1798625948946
     },
     {
-      "sessionHash": "5c192bf3667330d9",
+      "sessionHash": "e86ae1057752d496",
       "screen": "dashboard",
       "device": "desktop",
       "lang": "vi",
       "authenticated": false,
-      "lastSeenMs": 1798625494678
+      "lastSeenMs": 1798625976973
     }
   ],
   "archivedVisitsBeforeWindow": 0,
-  "totalScreenViewsLifetime": 621,
+  "totalScreenViewsLifetime": 655,
   "lastVisitCountedBySession": {
     "69b1aa2eb7495f4c": 1798625209880,
     "2ac764e1b3b5a477": 1798625393425,
     "fece740d7b4a03d9": 1798625441569,
-    "5c192bf3667330d9": 1798625490010
+    "5c192bf3667330d9": 1798625490010,
+    "3079caa4d9443ac7": 1798625761178,
+    "4034f87cf696e5e5": 1798625794467,
+    "610d812ef8df8254": 1798625948946,
+    "e86ae1057752d496": 1798625964901
   }
 }

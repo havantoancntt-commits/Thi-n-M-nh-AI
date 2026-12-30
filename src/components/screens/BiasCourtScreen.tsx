@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -73,6 +73,12 @@ export function BiasCourtScreen({
   const [activeId, setActiveId] = useState<string | null>(
     () => loadBiasCourtCases(storageKey)[0]?.caseId ?? null
   );
+
+  useEffect(() => {
+    const loaded = loadBiasCourtCases(storageKey);
+    setCases(loaded);
+    setActiveId(loaded[0]?.caseId ?? null);
+  }, [storageKey]);
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<PredictionCategory>('project');

@@ -88,7 +88,7 @@ export const TEXT = {
     liveBadge: 'Kết nối AI Gateway trực tiếp',
     noApiTitle: 'Đang chạy ODF Expert Engine nội bộ (0 API Key)',
     noApiBody:
-      'Toàn bộ 20+ module thiên văn, Bát Tự, Tử Vi, Kinh Dịch, Synastry, Nhịp ngày và Hội đồng 7 AI Agent đang vận hành độc lập 100% không cần khóa API. Có thể tùy chọn gắn AI Gateway đa nhà cung cấp khi muốn mở rộng suy luận LLM.',
+      'Toàn bộ 27 module thiên văn, Bát Tự, Tử Vi, Kinh Dịch, Chỉ tay, Nhân tướng, Synastry, Thiên Cầu, Trục Ký Ức và Hội đồng 7 AI Agent vận hành độc lập 100% không cần khóa API. Có thể tùy chọn gắn AI Gateway khi muốn mở rộng suy luận LLM.',
   },
   en: {
     brand: 'Thiên Mệnh AI',
@@ -98,7 +98,7 @@ export const TEXT = {
     liveBadge: 'Live AI Gateway Connected',
     noApiTitle: 'Running Zero-Key Local ODF Expert Engine',
     noApiBody:
-      'All 20+ deterministic engines (Tu Vi, Four Pillars, I Ching, Western Astrology, Synastry, Daily Pulse, and the 7-Agent Council) run seamlessly without any API key. Optional multi-provider AI Gateway keys can be connected anytime.',
+      'All 27 deterministic engines (Tu Vi, Four Pillars, I Ching, Palmistry, Physiognomy, Astrology, Astrolabe, Life Chronicle, Synastry, and the 7-Agent Council) run seamlessly without any API key. Optional AI Gateway keys can be connected anytime.',
   },
 } as const;
 

@@ -80,7 +80,7 @@ export const SCREEN_SEO_MAP: Partial<Record<ScreenId, SeoEntry>> = {
     titleVi: 'Phân Tích Chỉ Tay Học AI | Thiên Mệnh AI',
     titleEn: 'AI Palmistry & Hand Reflection Studio | Thiên Mệnh AI',
     descriptionVi:
-      'Quét 2 lòng bàn tay bằng Camera thông minh hoặc tải ảnh bảo mật trên thiết bị để xem Ngũ Hành dáng tay, 4 đường chỉ chính và 8 gò kinh điển theo tinh thần tham khảo văn hóa.',
+      'Quét 2 lòng bàn tay bảo mật trên thiết bị để xem Ngũ Hành dáng tay, 4 đường chỉ chính và 8 gò kinh điển theo tinh thần tham khảo văn hóa.',
     descriptionEn:
       'Private dual-hand camera guide or upload to explore Five-Element palm shapes, 4 major creases with an interactive SVG overlay, and 8 classical mounts.',
     canonicalPath: '/?screen=palmistry',
@@ -201,6 +201,87 @@ export const SCREEN_SEO_MAP: Partial<Record<ScreenId, SeoEntry>> = {
     descriptionEn:
       'Interactive life-wave chronicle syncing Luck Pillars, outer cycles, SHA-256-sealed personal milestones, and Ledger forecasts.',
     canonicalPath: '/?screen=life-chronicle',
+  },
+  auth: {
+    titleVi: 'Đăng Nhập Tài Khoản | Thiên Mệnh AI',
+    titleEn: 'Sign In & Account Sync | Thiên Mệnh AI',
+    descriptionVi:
+      'Đăng nhập an toàn bằng Google hoặc Email để đồng bộ lá số, hồ sơ tâm lý và Sổ cái dự báo bất biến trên Thiên Mệnh AI.',
+    descriptionEn:
+      'Sign in securely with Google or Email to sync charts, psychological profiles, and immutable SHA-256 forecasts.',
+    canonicalPath: '/?screen=auth',
+  },
+  profile: {
+    titleVi: 'Hồ Sơ Cá Nhân & Mục Tiêu | Thiên Mệnh AI',
+    titleEn: 'Personal Profile & Goals | Thiên Mệnh AI',
+    descriptionVi:
+      'Quản lý thông tin tài khoản, múi giờ, mục tiêu ưu tiên và trạng thái đồng ý dữ liệu Nghị định 13 trên Thiên Mệnh AI.',
+    descriptionEn:
+      'Manage account details, timezone settings, active priorities, and personal data consent on Thiên Mệnh AI.',
+    canonicalPath: '/?screen=profile',
+  },
+  'birth-input': {
+    titleVi: 'Nhập Dữ Liệu Sinh Chuẩn Xác | Thiên Mệnh AI',
+    titleEn: 'Astronomical Birth Data Entry | Thiên Mệnh AI',
+    descriptionVi:
+      'Nhập ngày giờ sinh Dương lịch hoặc Âm lịch (kiểm tra tháng nhuận), tọa độ và múi giờ để tính toán đồng bộ Đông – Tây.',
+    descriptionEn:
+      'Enter Solar or Lunar birth details (with leap-month validation), coordinates, and timezone for exact chart computation.',
+    canonicalPath: '/?screen=birth-input',
+  },
+  'birth-chart': {
+    titleVi: 'Biểu Đồ & Đồ Thị Tri Thức | Thiên Mệnh AI',
+    titleEn: 'Charts & Knowledge Graph | Thiên Mệnh AI',
+    descriptionVi:
+      'Trực quan hóa vòng tròn sao Chiêm tinh, cân bằng Ngũ Hành Bát Tự và đồ thị kết nối đa hệ thống trên Thiên Mệnh AI.',
+    descriptionEn:
+      'Visualize your Tropical natal wheel, Five Elements balance, and cross-system knowledge graph interactively.',
+    canonicalPath: '/?screen=birth-chart',
+  },
+  'career-wealth': {
+    titleVi: 'Tài Vận & Sự Nghiệp | Thiên Mệnh AI',
+    titleEn: 'Career & Financial Reflection | Thiên Mệnh AI',
+    descriptionVi:
+      'Góc nhìn tham khảo kết hợp lá số, thói quen tài chính và mức kỷ luật để định hướng sự nghiệp tỉnh táo hơn.',
+    descriptionEn:
+      'Combine symbolic chart themes with behavioral habits and discipline to reflect thoughtfully on career and finances.',
+    canonicalPath: '/?screen=career-wealth',
+  },
+  forecast: {
+    titleVi: 'Khóa Dự Báo Xác Suất Mới | Thiên Mệnh AI',
+    titleEn: 'Lock a Probability Forecast | Thiên Mệnh AI',
+    descriptionVi:
+      'Tạo dự báo định lượng có điều kiện, xác lập 3 kịch bản và niêm phong vào Sổ cái kiểm chứng bất biến SHA-256.',
+    descriptionEn:
+      'Create conditional probability forecasts with 3 scenarios and seal them into the immutable SHA-256 ledger.',
+    canonicalPath: '/?screen=forecast',
+  },
+  report: {
+    titleVi: 'Báo Cáo Tổng Hợp Master | Thiên Mệnh AI',
+    titleEn: 'Master Synthesis Report | Thiên Mệnh AI',
+    descriptionVi:
+      'Xuất bản báo cáo tổng hợp đa hệ thống sạch đẹp sẵn sàng in ấn hoặc lưu PDF kèm đầy đủ nhãn nhận thức luận.',
+    descriptionEn:
+      'View and print your complete multi-system synthesis report with explicit epistemic classifications and verification stats.',
+    canonicalPath: '/?screen=report',
+  },
+  settings: {
+    titleVi: 'Cài Đặt & Quyền Riêng Tư | Thiên Mệnh AI',
+    titleEn: 'Settings & Privacy Controls | Thiên Mệnh AI',
+    descriptionVi:
+      'Kiểm soát ngôn ngữ, quyền riêng tư theo Nghị định 13/2023, xuất hoặc xóa toàn bộ dữ liệu cá nhân minh bạch.',
+    descriptionEn:
+      'Control language preferences, data processing consent, and full account privacy options transparently.',
+    canonicalPath: '/?screen=settings',
+  },
+  admin: {
+    titleVi: 'Bảng Điều Khiển Quản Trị | Thiên Mệnh AI',
+    titleEn: 'System Admin Console | Thiên Mệnh AI',
+    descriptionVi:
+      'Khu vực quản trị hệ thống, giám sát vận hành và trạng thái dịch vụ dành riêng cho quản trị viên Thiên Mệnh AI.',
+    descriptionEn:
+      'Protected system administration console for monitoring operations and service health on Thiên Mệnh AI.',
+    canonicalPath: '/?screen=admin',
   },
 };
 

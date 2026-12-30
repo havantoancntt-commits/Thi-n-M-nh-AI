@@ -70,6 +70,10 @@ export function LifeChronicleScreen({
     loadChronicleMilestones(storageKey)
   );
 
+  useEffect(() => {
+    setMilestones(loadChronicleMilestones(storageKey));
+  }, [storageKey]);
+
   const report = useMemo(
     () =>
       buildLifeChronicle({
