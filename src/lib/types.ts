@@ -39,6 +39,7 @@ export type ScreenId =
   | 'bias-court'
   | 'astrolabe'
   | 'life-chronicle'
+  | 'annual-events'
   | 'report'
   | 'settings'
   | 'admin';

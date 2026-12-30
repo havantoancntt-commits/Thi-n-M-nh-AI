@@ -74,6 +74,7 @@ export const NAV_LABELS: Record<ScreenId, { vi: string; en: string }> = {
   'bias-court': { vi: 'Tòa Án Thiên Kiến', en: 'Bias Court' },
   astrolabe: { vi: 'Thiên Cầu Cơ Khí', en: 'Precision Astrolabe' },
   'life-chronicle': { vi: 'Trục Thời Gian Ký Ức', en: 'Life Chronicle' },
+  'annual-events': { vi: 'Lịch Sự Kiện & Đếm Ngược', en: 'Events & Countdown' },
   report: { vi: 'Báo cáo tổng hợp', en: 'Master Report' },
   settings: { vi: 'Cài đặt & Riêng tư', en: 'Settings' },
   admin: { vi: 'Quản trị hệ thống', en: 'Admin Console' },
@@ -88,7 +89,7 @@ export const TEXT = {
     liveBadge: 'Kết nối AI Gateway trực tiếp',
     noApiTitle: 'Đang chạy ODF Expert Engine nội bộ (0 API Key)',
     noApiBody:
-      'Toàn bộ 27 module thiên văn, Bát Tự, Tử Vi, Kinh Dịch, Chỉ tay, Nhân tướng, Synastry, Thiên Cầu, Trục Ký Ức và Hội đồng 7 AI Agent vận hành độc lập 100% không cần khóa API. Có thể tùy chọn gắn AI Gateway khi muốn mở rộng suy luận LLM.',
+      'Toàn bộ 28 module thiên văn, Bát Tự, Tử Vi, Kinh Dịch, Chỉ tay, Nhân tướng, Lịch Sự Kiện, Thiên Cầu, Trục Ký Ức và Hội đồng 7 AI Agent vận hành độc lập 100% không cần khóa API. Có thể tùy chọn gắn AI Gateway khi muốn mở rộng suy luận LLM.',
   },
   en: {
     brand: 'Thiên Mệnh AI',
@@ -98,7 +99,7 @@ export const TEXT = {
     liveBadge: 'Live AI Gateway Connected',
     noApiTitle: 'Running Zero-Key Local ODF Expert Engine',
     noApiBody:
-      'All 27 deterministic engines (Tu Vi, Four Pillars, I Ching, Palmistry, Physiognomy, Astrology, Astrolabe, Life Chronicle, Synastry, and the 7-Agent Council) run seamlessly without any API key. Optional AI Gateway keys can be connected anytime.',
+      'All 28 deterministic engines (Tu Vi, Four Pillars, I Ching, Palmistry, Physiognomy, Events Countdown, Astrolabe, Life Chronicle, Synastry, and the 7-Agent Council) run seamlessly without any API key. Optional AI Gateway keys can be connected anytime.',
   },
 } as const;
 

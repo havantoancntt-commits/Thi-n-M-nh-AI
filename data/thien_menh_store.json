@@ -634,6 +634,26 @@
   ],
   "visitEvents": [
     {
+      "id": "2e5fc692-bb5d-4e2d-b0e4-cf8b06ab65d4",
+      "sessionHash": "c094d8f3a08e8aa3",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:25:59.064Z"
+    },
+    {
+      "id": "01a839f6-031e-471d-acc1-4b5e7e47206c",
+      "sessionHash": "c094d8f3a08e8aa3",
+      "userId": null,
+      "screen": "birth-input",
+      "device": "desktop",
+      "lang": "vi",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T10:25:54.872Z"
+    },
+    {
       "id": "3950cde3-1c3b-458f-ab74-d6c3de5f26f1",
       "sessionHash": "e86ae1057752d496",
       "userId": null,
@@ -7276,13 +7296,13 @@
   ],
   "notificationPrefs": {},
   "pushSubscriptions": [],
-  "totalVisitsLifetime": 654,
+  "totalVisitsLifetime": 656,
   "dailyVisitCounts": {
     "2026-12-27": 59,
     "2026-12-26": 90,
     "2026-12-28": 29,
     "2026-12-29": 44,
-    "2026-12-30": 10
+    "2026-12-30": 11
   },
   "peakOnlineByDate": {
     "2026-12-27": 3,
@@ -7292,32 +7312,16 @@
   },
   "activePresence": [
     {
-      "sessionHash": "69b1aa2eb7495f4c",
-      "screen": "dashboard",
-      "device": "mobile",
-      "lang": "vi",
-      "authenticated": true,
-      "lastSeenMs": 1798625962862
-    },
-    {
-      "sessionHash": "610d812ef8df8254",
-      "screen": "landing",
-      "device": "desktop",
-      "lang": "vi",
-      "authenticated": false,
-      "lastSeenMs": 1798625948946
-    },
-    {
-      "sessionHash": "e86ae1057752d496",
+      "sessionHash": "c094d8f3a08e8aa3",
       "screen": "dashboard",
       "device": "desktop",
       "lang": "vi",
       "authenticated": false,
-      "lastSeenMs": 1798625976973
+      "lastSeenMs": 1798626359064
     }
   ],
   "archivedVisitsBeforeWindow": 0,
-  "totalScreenViewsLifetime": 655,
+  "totalScreenViewsLifetime": 657,
   "lastVisitCountedBySession": {
     "69b1aa2eb7495f4c": 1798625209880,
     "2ac764e1b3b5a477": 1798625393425,
@@ -7326,6 +7330,7 @@
     "3079caa4d9443ac7": 1798625761178,
     "4034f87cf696e5e5": 1798625794467,
     "610d812ef8df8254": 1798625948946,
-    "e86ae1057752d496": 1798625964901
+    "e86ae1057752d496": 1798625964901,
+    "c094d8f3a08e8aa3": 1798626354872
   }
 }

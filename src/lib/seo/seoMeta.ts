@@ -202,6 +202,15 @@ export const SCREEN_SEO_MAP: Partial<Record<ScreenId, SeoEntry>> = {
       'Interactive life-wave chronicle syncing Luck Pillars, outer cycles, SHA-256-sealed personal milestones, and Ledger forecasts.',
     canonicalPath: '/?screen=life-chronicle',
   },
+  'annual-events': {
+    titleVi: 'Lịch Sự Kiện Trọng Đại & Đếm Ngược | Thiên Mệnh AI',
+    titleEn: 'Annual Events & Smart Countdown | Thiên Mệnh AI',
+    descriptionVi:
+      'Theo dõi Lễ Tết Việt Nam, Tiết Khí, Trăng Tròn và mốc cá nhân sắp tới với đếm ngược từng giây, tự động ẩn sự kiện đã qua và xuất lịch .ics.',
+    descriptionEn:
+      'Track upcoming Vietnamese holidays, exact Solar Terms, Moon Phases, and personal milestones with live countdowns and .ics export.',
+    canonicalPath: '/?screen=annual-events',
+  },
   auth: {
     titleVi: 'Đăng Nhập Tài Khoản | Thiên Mệnh AI',
     titleEn: 'Sign In & Account Sync | Thiên Mệnh AI',

@@ -501,6 +501,7 @@ const COMMAND_MODULES: { id: ScreenId; groupVi: string; groupEn: string; keyword
   { id: 'bias-court', groupVi: 'Chiến lược độc quyền', groupEn: 'Exclusive Advisory', keywords: 'toa an thien kien phan bien kill switch bias court' },
   { id: 'astrolabe', groupVi: 'Chiến lược độc quyền', groupEn: 'Exclusive Advisory', keywords: 'thien cau co khi astrolabe qua canh transit tu vi hoang dao' },
   { id: 'life-chronicle', groupVi: 'Chiến lược độc quyền', groupEn: 'Exclusive Advisory', keywords: 'truc thoi gian ky uc life chronicle cot moc sha-256 dai van' },
+  { id: 'annual-events', groupVi: 'Chiến lược độc quyền', groupEn: 'Exclusive Advisory', keywords: 'lich su kien dem nguoc countdown tet tiet khi trang tron sinh nhat ics' },
   { id: 'report', groupVi: 'AI & Kiểm chứng', groupEn: 'Report', keywords: 'bao cao pdf in xuat master' },
   { id: 'settings', groupVi: 'AI & Kiểm chứng', groupEn: 'Settings', keywords: 'cai dat quyen rieng tu sql pwa' },
 ];

@@ -28,6 +28,7 @@ import { DailyHexagramWidget } from '../ui/DailyHexagramWidget';
 import { DecisionMirrorWidget } from '../ui/DecisionMirrorWidget';
 import { EveningReflectionWidget } from '../ui/EveningReflectionWidget';
 import { ConvergencePanel } from '../ui/ConvergencePanel';
+import { UpcomingEventsStrip } from '../ui/UpcomingEventsStrip';
 import type { ShareCardVariant } from '../../lib/share/destinyCard';
 
 const CITY_PRESETS = [
@@ -130,6 +131,14 @@ export function DashboardScreen({
         batTu={batTu}
         natal={natal}
         onOpenShareCard={onOpenShareCard}
+        onNavigate={onNavigate}
+      />
+
+      {/* Live Annual Events & Smart Astronomical Countdown Strip */}
+      <UpcomingEventsStrip
+        lang={lang}
+        birth={birth}
+        predictions={predictions}
         onNavigate={onNavigate}
       />
 
