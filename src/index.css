@@ -853,3 +853,270 @@ html[data-reduce-motion="true"] .reveal {
   transform: none !important;
 }
 
+/* =====================================================================
+ * Flagship Quiet Luxury Visual & Motion Engine (Compositor-Only GPU)
+ * ===================================================================== */
+
+/* Compositor-only champagne-brass border beam (zero per-frame gradient repaint) */
+@keyframes beam-travel-x {
+  0% {
+    transform: translate3d(-120%, 0, 0);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.95;
+  }
+  82% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(240%, 0, 0);
+    opacity: 0;
+  }
+}
+
+.border-beam {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    inset 0 0 0 1px rgba(212, 175, 55, 0.24),
+    0 18px 46px -24px rgba(0, 0, 0, 0.85);
+}
+.border-beam::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 1.5px;
+  width: 42%;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(212, 175, 55, 0.38) 28%,
+    rgba(255, 244, 200, 0.95) 50%,
+    rgba(212, 175, 55, 0.38) 72%,
+    transparent 100%
+  );
+  pointer-events: none;
+  animation: beam-travel-x 7.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  z-index: 2;
+}
+
+/* Prevent collision between border-beam and panel-luxury top sheen */
+.panel-luxury.border-beam::before {
+  z-index: 1;
+}
+
+/* Lightweight zero-blur Celestial Aurora Silk wash (GPU translate3d only) */
+@keyframes aurora-glide-a {
+  0%, 100% {
+    transform: translate3d(-4%, -3%, 0);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translate3d(4%, 2%, 0);
+    opacity: 0.95;
+  }
+}
+.aurora-ribbon-a {
+  background:
+    radial-gradient(
+      ellipse 58% 38% at 24% 16%,
+      rgba(212, 175, 55, 0.095) 0%,
+      rgba(212, 175, 55, 0.025) 45%,
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 50% 34% at 80% 14%,
+      rgba(139, 124, 198, 0.085) 0%,
+      rgba(96, 165, 250, 0.025) 45%,
+      transparent 74%
+    );
+  animation: aurora-glide-a 26s ease-in-out infinite;
+}
+.aurora-ribbon-b {
+  display: none;
+}
+
+/* Subtle damped 3D micro-tilt card (desktop fine pointers only via GlobalCardSpotlight) */
+.tilt-luxury {
+  transform: perspective(1100px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translate3d(0, 0, 0);
+  transform-style: preserve-3d;
+  transition:
+    transform 340ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+.tilt-luxury[data-tilting="true"] {
+  transition:
+    transform 80ms linear,
+    border-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+/* Delicate magnetic primary CTA pull */
+.btn-magnetic {
+  transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0);
+  transition:
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 180ms ease;
+  will-change: transform;
+}
+
+/* Tactile brass click ripple spawned transiently by delegated listener */
+.btn-ripple {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+@keyframes tm-ripple-expand {
+  0% {
+    transform: translate(-50%, -50%) scale(0);
+    opacity: 0.42;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0;
+  }
+}
+.tm-ripple-wave {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(248, 232, 176, 0.6) 0%, rgba(212, 175, 55, 0.12) 60%, transparent 72%);
+  animation: tm-ripple-expand 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  z-index: 0;
+}
+
+/* Swiss perpetual-calendar rolling odometer digit enter */
+@keyframes odometer-roll {
+  0% {
+    opacity: 0.18;
+    transform: translate3d(0, -48%, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.odometer-digit-clip {
+  display: inline-flex;
+  overflow: hidden;
+  vertical-align: top;
+  height: 1.15em;
+  line-height: 1.15em;
+}
+.odometer-digit-val {
+  display: inline-block;
+  animation: odometer-roll 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Floating Obsidian-Brass Confirmation Toast */
+@keyframes toast-rise-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.animate-toast-in {
+  animation: toast-rise-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Staggered card entrance utility */
+@keyframes card-cascade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.animate-card-cascade {
+  animation: card-cascade 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Smooth View Transitions API morph between workspace modules */
+::view-transition-old(root) {
+  animation: vt-fade-out 160ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+::view-transition-new(root) {
+  animation: vt-fade-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes vt-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes vt-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Quiet Luxury subtle sheen line on active progress bars */
+@keyframes progress-sheen {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+.progress-sheen {
+  position: relative;
+  overflow: hidden;
+}
+.progress-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 250, 224, 0.4), transparent);
+  animation: progress-sheen 4.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Honor reduced motion globally for all new FX */
+@media (prefers-reduced-motion: reduce) {
+  .border-beam::after,
+  .aurora-ribbon-a,
+  .aurora-ribbon-b,
+  .progress-sheen::after,
+  .odometer-digit-val {
+    animation: none !important;
+  }
+  .tilt-luxury {
+    transform: none !important;
+  }
+  .btn-magnetic {
+    transform: none !important;
+  }
+  .tm-ripple-wave {
+    display: none !important;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+}
+
+html[data-reduce-motion="true"] .border-beam::after,
+html[data-reduce-motion="true"] .aurora-ribbon-a,
+html[data-reduce-motion="true"] .aurora-ribbon-b,
+html[data-reduce-motion="true"] .progress-sheen::after,
+html[data-reduce-motion="true"] .odometer-digit-val {
+  animation: none !important;
+}
+html[data-reduce-motion="true"] .tilt-luxury,
+html[data-reduce-motion="true"] .btn-magnetic {
+  transform: none !important;
+}
+html[data-reduce-motion="true"] .tm-ripple-wave {
+  display: none !important;
+}
+
+

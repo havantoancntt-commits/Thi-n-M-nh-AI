@@ -67,7 +67,7 @@ export function UpcomingEventsStrip({
       </div>
 
       <div className="grid gap-3 md:grid-cols-3">
-        {topEvents.map((ev) => {
+        {topEvents.map((ev, idx) => {
           const cd = formatCountdownParts(ev.timestampMs, nowMs);
           const meta = EVENT_CATEGORY_META[ev.category];
           return (
@@ -75,7 +75,8 @@ export function UpcomingEventsStrip({
               key={ev.id}
               type="button"
               onClick={() => onNavigate('annual-events')}
-              className="panel-luxury group flex flex-col justify-between gap-3 rounded-2xl border border-[#D4AF37]/20 bg-[#0A1020]/85 p-4 text-left transition hover:border-[#D4AF37]/50 cursor-pointer"
+              style={{ animationDelay: `${idx * 70}ms` }}
+              className="panel-luxury tilt-luxury animate-card-cascade group flex flex-col justify-between gap-3 rounded-2xl border border-[#D4AF37]/20 bg-[#0A1020]/85 p-4 text-left transition hover:border-[#D4AF37]/50 cursor-pointer"
             >
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-[11px]">

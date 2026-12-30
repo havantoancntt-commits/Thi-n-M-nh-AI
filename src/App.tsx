@@ -23,8 +23,10 @@ import { LandingScreen } from './components/screens/LandingScreen';
 import type { InstantBirthDraft } from './components/ui/InstantDestinyPreview';
 import {
   AstrolabeLoader,
+  CelestialAurora,
   GlobalCardSpotlight,
   GoldenBurstCanvas,
+  VisualToastHost,
 } from './components/ui/LuxuryEffects';
 
 // Lazy-load heavy routes/modals so the initial landing bundle stays tiny & instant on mobile
@@ -767,8 +769,10 @@ export default function App() {
       <PWAUpdateToast lang={lang} />
       <InAppBrowserGuide lang={lang} />
       <div className="cosmic-grain no-print" aria-hidden="true" />
+      <CelestialAurora />
       <GlobalCardSpotlight />
       <GoldenBurstCanvas />
+      <VisualToastHost />
     </>
   );
 

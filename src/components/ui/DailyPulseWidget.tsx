@@ -34,7 +34,7 @@ import {
 import type { ShareCardVariant } from '../../lib/share/destinyCard';
 import { ReadAloudButton } from './ReadAloudButton';
 import { buildDailyPulseSpeechText } from '../../lib/accessibility/displayPrefs';
-import { MeridianGauge, triggerGoldenBurstFromEvent } from './LuxuryEffects';
+import { MeridianGauge, showVisualToast, triggerGoldenBurstFromEvent } from './LuxuryEffects';
 
 const CHECKIN_STORAGE_KEY = 'tm_daily_checkins_v1';
 
@@ -124,9 +124,16 @@ export function DailyPulseWidget({
     triggerGoldenBurstFromEvent(e, energy >= 4 ? 'gold' : 'emerald', energy === 5 ? 26 : 18);
   };
 
-  const handleExportIcs = () => {
+  const handleExportIcs = (e?: React.MouseEvent<HTMLButtonElement>) => {
     const ics = generateDailyBriefingICS(pulse, lang, birth?.fullName, 7);
     downloadIcsFile(`thien-menh-nhip-ngay-${pulse.dateIso}.ics`, ics);
+    triggerGoldenBurstFromEvent(e, 'gold', 18);
+    showVisualToast({
+      tone: 'emerald',
+      message: isVi
+        ? 'Đã tải lịch Giờ Vàng 7 ngày (.ics).'
+        : 'Downloaded 7-day Golden Hours (.ics).',
+    });
   };
 
   const handleCopyBrief = async () => {
@@ -134,6 +141,10 @@ export function DailyPulseWidget({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedBrief(true);
+      showVisualToast({
+        tone: 'gold',
+        message: isVi ? 'Đã sao chép bản tin nhịp ngày.' : 'Copied daily rhythm briefing.',
+      });
       setTimeout(() => setCopiedBrief(false), 2000);
     } catch {
       // ignore clipboard restrictions
@@ -151,7 +162,7 @@ export function DailyPulseWidget({
   return (
     <section
       aria-label={isVi ? 'Trung tâm Điều hành Nhịp Ngày' : 'Daily Executive Command Center'}
-      className="panel-luxury panel-featured-glow relative space-y-6 overflow-hidden rounded-2xl border border-[#D4AF37]/30 bg-gradient-to-br from-[#0E162B] via-[#090F1E] to-[#060913] p-5 sm:p-6"
+      className="panel-luxury border-beam panel-featured-glow relative space-y-6 overflow-hidden rounded-2xl border border-[#D4AF37]/30 bg-gradient-to-br from-[#0E162B] via-[#090F1E] to-[#060913] p-5 sm:p-6"
     >
       {/* Top Row: Synthesis + Streak Card */}
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
@@ -248,7 +259,7 @@ export function DailyPulseWidget({
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-[#F5F2EA]/10">
                   <div
-                    className={`animate-bar-grow h-full rounded-full ${item.bar}`}
+                    className={`animate-bar-grow progress-sheen h-full rounded-full ${item.bar}`}
                     style={{ width: `${item.score}%`, animationDelay: `${idx * 110}ms` }}
                   />
                 </div>
@@ -382,7 +393,7 @@ export function DailyPulseWidget({
             <button
               type="button"
               onClick={handleExportIcs}
-              className="btn-sheen flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] px-3 text-xs font-semibold text-[#060913] cursor-pointer"
+              className="btn-sheen btn-magnetic flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] px-3 text-xs font-semibold text-[#060913] cursor-pointer"
             >
               <CalendarPlus className="h-4 w-4" aria-hidden="true" />
               <span>{isVi ? 'Thêm Giờ Vàng vào Lịch (.ics)' : 'Add Golden Hours (.ics)'}</span>

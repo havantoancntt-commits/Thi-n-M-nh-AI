@@ -69,7 +69,7 @@ import {
   AmbientCursorHalo,
   SacredAudioToggle,
 } from './ui/SacredEffects';
-import { AstrolabeLoader } from './ui/LuxuryEffects';
+import { AstrolabeLoader, transitionScreen } from './ui/LuxuryEffects';
 import {
   BirthChartGraphScreen,
   BirthInputScreen,
@@ -467,9 +467,15 @@ export default function WorkspaceShell({
   }, [isSystemAdminUser]);
 
   const navigate = (next: ScreenId) => {
-    setScreen(next);
     setMobileDrawerOpen(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (next === screen) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    transitionScreen(() => {
+      setScreen(next);
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    });
   };
 
   const openAstrolabeAtYear = (year: number) => {

@@ -3,6 +3,13 @@ import { ArrowUp, Command, CornerDownLeft, Globe, Search, X } from 'lucide-react
 import { AstrolabeCrestIcon } from './BrandMarks';
 import { NAV_LABELS } from '../../lib/i18n';
 import type { Language, ScreenId } from '../../lib/types';
+import { computeProximityAlpha, computeScrollProgress } from '../../lib/visual/motionMath';
+
+function isReducedMotionActive(): boolean {
+  if (typeof window === 'undefined') return true;
+  if (document.documentElement.getAttribute('data-reduce-motion') === 'true') return true;
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+}
 
 /**
  * Lightweight, DPR-aware HTML5 canvas starfield with soft brass/ivory parallax
@@ -24,9 +31,7 @@ export function StarfieldCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const prefersReduced = isReducedMotionActive();
 
     let rafId = 0;
     let width = 0;
@@ -35,6 +40,9 @@ export function StarfieldCanvas({
     let pointerY = 0;
     let targetX = 0;
     let targetY = 0;
+    let cursorClientX = -9999;
+    let cursorClientY = -9999;
+    let cursorActive = false;
 
     interface Star {
       x: number;
@@ -60,10 +68,16 @@ export function StarfieldCanvas({
     let meteor: Meteor | null = null;
     let nextMeteorAt = 2800 + Math.random() * 4500;
 
+    let cachedRect: DOMRect = canvas.getBoundingClientRect();
+
+    const updateRect = () => {
+      cachedRect = canvas.getBoundingClientRect();
+    };
+
     const resize = () => {
-      const rect = canvas.getBoundingClientRect();
-      width = Math.max(1, rect.width);
-      height = Math.max(1, rect.height);
+      updateRect();
+      width = Math.max(1, cachedRect.width);
+      height = Math.max(1, cachedRect.height);
       const isMobile = width < 640;
       const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.5);
       canvas.width = Math.floor(width * dpr);
@@ -116,6 +130,10 @@ export function StarfieldCanvas({
         }
       }
 
+      const hasCursorGlow = cursorActive && !prefersReduced && !isReducedMotionActive();
+      const localCursorX = hasCursorGlow ? cursorClientX - cachedRect.left : -9999;
+      const localCursorY = hasCursorGlow ? cursorClientY - cachedRect.top : -9999;
+
       for (const s of stars) {
         if (!prefersReduced) {
           s.x += s.vx;
@@ -132,11 +150,29 @@ export function StarfieldCanvas({
         const px = s.x + ox * (s.r * 0.6);
         const py = s.y + oy * (s.r * 0.6);
 
+        let boost = 0;
+        if (hasCursorGlow) {
+          const dx = px - localCursorX;
+          const dy = py - localCursorY;
+          const distSq = dx * dx + dy * dy;
+          const lineAlpha = computeProximityAlpha(distSq, 148, 0.28);
+          if (lineAlpha > 0.008) {
+            boost = lineAlpha * 1.4;
+            ctx.strokeStyle = `rgba(248, 232, 176, ${lineAlpha.toFixed(3)})`;
+            ctx.lineWidth = 0.75;
+            ctx.beginPath();
+            ctx.moveTo(localCursorX, localCursorY);
+            ctx.lineTo(px, py);
+            ctx.stroke();
+          }
+        }
+
         ctx.beginPath();
-        ctx.arc(px, py, s.r, 0, Math.PI * 2);
-        ctx.fillStyle = s.gold
-          ? `rgba(229, 199, 107, ${(s.alpha * twinkle).toFixed(3)})`
-          : `rgba(245, 242, 234, ${(s.alpha * 0.75 * twinkle).toFixed(3)})`;
+        ctx.arc(px, py, s.r + (boost > 0 ? Math.min(1.1, boost * 2.2) : 0), 0, Math.PI * 2);
+        const finalAlpha = Math.min(0.95, (s.alpha * twinkle) + boost * 0.9);
+        ctx.fillStyle = s.gold || boost > 0.05
+          ? `rgba(248, 232, 176, ${finalAlpha.toFixed(3)})`
+          : `rgba(245, 242, 234, ${(finalAlpha * 0.78).toFixed(3)})`;
         ctx.fill();
       }
 
@@ -233,6 +269,13 @@ export function StarfieldCanvas({
       if (e.pointerType !== 'mouse') return;
       targetX = e.clientX / window.innerWidth - 0.5;
       targetY = e.clientY / window.innerHeight - 0.5;
+      cursorClientX = e.clientX;
+      cursorClientY = e.clientY;
+      cursorActive = true;
+    };
+
+    const handleLeave = () => {
+      cursorActive = false;
     };
 
     resize();
@@ -240,14 +283,18 @@ export function StarfieldCanvas({
     startLoop();
 
     window.addEventListener('resize', resize, { passive: true });
+    window.addEventListener('scroll', updateRect, { passive: true });
     window.addEventListener('pointermove', handleMove, { passive: true });
+    document.addEventListener('mouseleave', handleLeave);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       visObserver?.disconnect();
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
+      window.removeEventListener('scroll', updateRect);
       window.removeEventListener('pointermove', handleMove);
+      document.removeEventListener('mouseleave', handleLeave);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [density]);
@@ -270,10 +317,9 @@ export function ScrollProgressRail() {
     const update = () => {
       raf = 0;
       const doc = document.documentElement;
-      const scrollable = Math.max(1, doc.scrollHeight - window.innerHeight);
-      const progress = Math.min(1, Math.max(0, window.scrollY / scrollable));
+      const progress = computeScrollProgress(window.scrollY, doc.scrollHeight, window.innerHeight);
       if (barRef.current) {
-        barRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
+        barRef.current.style.transform = `scaleX(${progress})`;
       }
     };
     const onScroll = () => {
@@ -319,10 +365,7 @@ export function Reveal({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (
-      typeof IntersectionObserver === 'undefined' ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    ) {
+    if (typeof IntersectionObserver === 'undefined' || isReducedMotionActive()) {
       setVisible(true);
       return;
     }
@@ -373,10 +416,7 @@ export function AnimatedNumber({
 
   useEffect(() => {
     if (typeof value !== 'number' || !Number.isFinite(value)) return;
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) {
+    if (isReducedMotionActive()) {
       setDisplay(value);
       prevRef.current = value;
       return;

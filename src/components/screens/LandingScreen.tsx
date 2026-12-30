@@ -183,7 +183,7 @@ export function LandingScreen({
                 <button
                   type="button"
                   onClick={onStartFree}
-                  className="btn-sheen inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] px-6 py-3 text-sm font-semibold text-[#060913] shadow-[0_10px_30px_-10px_rgba(212,175,55,0.5)] transition duration-200 hover:brightness-105 hover:shadow-[0_14px_36px_-10px_rgba(212,175,55,0.65)] active:scale-[0.98] whitespace-nowrap cursor-pointer"
+                  className="btn-sheen btn-magnetic inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] px-6 py-3 text-sm font-semibold text-[#060913] shadow-[0_10px_30px_-10px_rgba(212,175,55,0.5)] transition duration-200 hover:brightness-105 hover:shadow-[0_14px_36px_-10px_rgba(212,175,55,0.65)] active:scale-[0.98] whitespace-nowrap cursor-pointer"
                 >
                   <span>{isVi ? 'Bắt đầu phân tích ngay' : 'Start Analysis Free'}</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -287,7 +287,7 @@ export function LandingScreen({
               </div>
 
               {/* Editorial Manifesto Block */}
-              <div className="panel-luxury rounded-3xl border border-[#D4AF37]/25 bg-[#0A1020]/90 p-7 sm:p-10 lg:col-span-8">
+              <div className="panel-luxury border-beam rounded-3xl border border-[#D4AF37]/25 bg-[#0A1020]/90 p-7 sm:p-10 lg:col-span-8">
                 <Scale className="h-8 w-8 text-[#D4AF37]/60" aria-hidden="true" />
                 <blockquote className="mt-4 font-display text-2xl font-medium italic leading-[1.45] text-[#F5F2EA] sm:text-[30px] text-balance">
                   {isVi
@@ -394,7 +394,7 @@ export function LandingScreen({
 
             <div className="grid gap-6 md:grid-cols-3">
               <Reveal delay={0} className="h-full">
-              <div className="panel-luxury h-full space-y-4 rounded-2xl border border-[#F5F2EA]/10 bg-[#060913]/75 p-7">
+              <div className="panel-luxury tilt-luxury h-full space-y-4 rounded-2xl border border-[#F5F2EA]/10 bg-[#060913]/75 p-7">
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/10">
                   <Compass className="h-5 w-5 text-[#E5C76B]" aria-hidden="true" />
                 </div>
@@ -411,7 +411,7 @@ export function LandingScreen({
               <Reveal delay={90} className="h-full">
               <div
                 id="council"
-                className="panel-luxury h-full space-y-4 rounded-2xl border border-[#F5F2EA]/10 bg-[#060913]/75 p-7"
+                className="panel-luxury tilt-luxury h-full space-y-4 rounded-2xl border border-[#F5F2EA]/10 bg-[#060913]/75 p-7"
               >
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/10">
                   <Layers className="h-5 w-5 text-[#E5C76B]" aria-hidden="true" />
@@ -429,7 +429,7 @@ export function LandingScreen({
               <Reveal delay={180} className="h-full">
               <div
                 id="verification"
-                className="panel-luxury h-full space-y-4 rounded-2xl border border-[#F5F2EA]/10 bg-[#060913]/75 p-7"
+                className="panel-luxury tilt-luxury h-full space-y-4 rounded-2xl border border-[#F5F2EA]/10 bg-[#060913]/75 p-7"
               >
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/10">
                   <ShieldCheck className="h-5 w-5 text-[#E5C76B]" aria-hidden="true" />
@@ -476,7 +476,7 @@ export function LandingScreen({
             <button
               type="button"
               onClick={onStartFree}
-              className="btn-sheen inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] px-7 py-3 text-sm font-semibold text-[#060913] shadow-[0_10px_30px_-10px_rgba(212,175,55,0.45)] transition hover:brightness-105 active:scale-[0.98] cursor-pointer"
+              className="btn-sheen btn-magnetic inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] px-7 py-3 text-sm font-semibold text-[#060913] shadow-[0_10px_30px_-10px_rgba(212,175,55,0.45)] transition hover:brightness-105 active:scale-[0.98] cursor-pointer"
             >
               <span>{isVi ? 'Mở không gian phân tích thật' : 'Open Analysis Workspace'}</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />

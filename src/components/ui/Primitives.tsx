@@ -66,23 +66,19 @@ export function Panel({
   id,
   children,
   className = '',
+  tilt = false,
+  beam = false,
 }: {
   id?: string;
   children: React.ReactNode;
   className?: string;
+  tilt?: boolean;
+  beam?: boolean;
 }) {
-  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (e.pointerType !== 'mouse') return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`);
-    e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`);
-  };
-
   return (
     <section
       id={id}
-      onPointerMove={handlePointerMove}
-      className={`panel-luxury rounded-2xl border border-[#F5F2EA]/10 bg-[#0A1020]/88 p-5 sm:p-6 backdrop-blur-sm print-surface ${className}`}
+      className={`panel-luxury ${tilt ? 'tilt-luxury ' : ''}${beam ? 'border-beam ' : ''}rounded-2xl border border-[#F5F2EA]/10 bg-[#0A1020]/88 p-5 sm:p-6 backdrop-blur-sm print-surface ${className}`}
     >
       {children}
     </section>

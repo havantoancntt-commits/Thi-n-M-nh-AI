@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { MeridianPulseIcon } from './BrandMarks';
+import { showVisualToast, triggerGoldenBurstFromEvent } from './LuxuryEffects';
 import {
   DAILY_MODE_META,
   type DailyPulseReport,
@@ -135,9 +136,16 @@ export function DailyBriefingBanner({
     }
   };
 
-  const handleDownloadIcs = () => {
+  const handleDownloadIcs = (e: React.MouseEvent<HTMLButtonElement>) => {
     const ics = generateDailyBriefingICS(pulse, lang, ownerName, preferences.preferredHour);
     downloadIcsFile(`thien-menh-nhip-ngay-${pulse.dateIso}.ics`, ics);
+    triggerGoldenBurstFromEvent(e, 'gold', 14);
+    showVisualToast({
+      tone: 'emerald',
+      message: isVi
+        ? 'Đã tải lịch Giờ Hoàng Đạo hôm nay (.ics) kèm nhắc nhở.'
+        : "Exported today's Golden Windows calendar (.ics) with reminders.",
+    });
   };
 
   const toneClass =
@@ -189,7 +197,7 @@ export function DailyBriefingBanner({
           type="button"
           onClick={handleDownloadIcs}
           title={isVi ? 'Thêm Giờ Hoàng Đạo vào Lịch' : 'Add Golden Windows to Calendar'}
-          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#F5F2EA]/12 bg-[#060913]/60 px-2.5 text-[11px] font-medium text-slate-200 transition hover:border-[#D4AF37]/40 hover:text-[#F8E8B0] cursor-pointer whitespace-nowrap"
+          className="btn-ripple inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#F5F2EA]/12 bg-[#060913]/60 px-2.5 text-[11px] font-medium text-slate-200 transition hover:border-[#D4AF37]/40 hover:text-[#F8E8B0] cursor-pointer whitespace-nowrap"
         >
           <CalendarPlus className="h-3.5 w-3.5 text-[#E5C76B]" aria-hidden="true" />
           <span className="hidden sm:inline">{isVi ? 'Lịch .ics' : '.ics'}</span>

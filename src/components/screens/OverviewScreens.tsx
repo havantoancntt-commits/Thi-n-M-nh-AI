@@ -200,7 +200,7 @@ export function DashboardScreen({
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className="panel-luxury group flex flex-col justify-between gap-4 rounded-2xl border border-[#D4AF37]/20 bg-[#0A1020]/88 p-5 text-left transition hover:border-[#D4AF37]/50 cursor-pointer"
+              className="panel-luxury tilt-luxury group flex flex-col justify-between gap-4 rounded-2xl border border-[#D4AF37]/20 bg-[#0A1020]/88 p-5 text-left transition hover:border-[#D4AF37]/50 cursor-pointer"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs">
@@ -254,7 +254,7 @@ export function DashboardScreen({
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className="panel-luxury group flex flex-col justify-between gap-4 rounded-2xl border border-[#D4AF37]/20 bg-[#0A1020]/88 p-5 text-left transition hover:border-[#D4AF37]/50 cursor-pointer"
+              className="panel-luxury tilt-luxury group flex flex-col justify-between gap-4 rounded-2xl border border-[#D4AF37]/20 bg-[#0A1020]/88 p-5 text-left transition hover:border-[#D4AF37]/50 cursor-pointer"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs">

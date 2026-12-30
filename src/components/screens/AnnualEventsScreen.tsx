@@ -17,6 +17,11 @@ import {
 import { downloadIcsFile } from '../../lib/notifications/dailyBriefing';
 import type { BirthProfile, Language, PredictionRecord, ScreenId } from '../../lib/types';
 import { EpistemicText, Panel, SectionHeader } from '../ui/Primitives';
+import {
+  OdometerNumber,
+  showVisualToast,
+  triggerGoldenBurstFromEvent,
+} from '../ui/LuxuryEffects';
 
 function foldText(str: string): string {
   return str
@@ -51,7 +56,6 @@ export function AnnualEventsScreen({
   const [category, setCategory] = useState<AnnualEventCategory | 'all'>('all');
   const [majorOnly, setMajorOnly] = useState(false);
   const [query, setQuery] = useState('');
-  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   // Live 1-second tick for exact countdown & automatic past-event eviction
   useEffect(() => {
@@ -139,16 +143,21 @@ export function AnnualEventsScreen({
     });
   }, [filteredEvents, isVi]);
 
-  const handleExport = (events: AnnualEvent[], fileName: string) => {
+  const handleExport = (
+    events: AnnualEvent[],
+    fileName: string,
+    e?: React.MouseEvent<HTMLButtonElement>
+  ) => {
     if (events.length === 0) return;
     const ics = generateAnnualEventsICS(events, lang);
     downloadIcsFile(fileName, ics);
-    setExportNotice(
-      isVi
-        ? `Đã tải ${events.length} sự kiện sắp tới định dạng .ics (có nhắc nhở trước 24 giờ).`
-        : `Exported ${events.length} upcoming events as .ics with 24-hour reminders.`
-    );
-    window.setTimeout(() => setExportNotice(null), 4000);
+    triggerGoldenBurstFromEvent(e, 'gold', 18);
+    showVisualToast({
+      tone: 'emerald',
+      message: isVi
+        ? `Đã tải ${events.length} sự kiện sắp tới (.ics) có nhắc nhở trước 24 giờ.`
+        : `Exported ${events.length} upcoming events as .ics with 24-hour reminders.`,
+    });
   };
 
   const handleEventJump = (ev: AnnualEvent) => {
@@ -180,11 +189,11 @@ export function AnnualEventsScreen({
         action={
           <button
             type="button"
-            onClick={() =>
-              handleExport(filteredEvents, `thien-menh-su-kien-${new Date().getFullYear()}.ics`)
+            onClick={(e) =>
+              handleExport(filteredEvents, `thien-menh-su-kien-${new Date().getFullYear()}.ics`, e)
             }
             disabled={filteredEvents.length === 0}
-            className="btn-sheen inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-4 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/20 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            className="btn-sheen btn-magnetic inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-4 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/20 disabled:opacity-50 whitespace-nowrap cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{isVi ? 'Xuất lịch (.ics)' : 'Export .ics'}</span>
@@ -192,18 +201,9 @@ export function AnnualEventsScreen({
         }
       />
 
-      {exportNotice && (
-        <p
-          role="status"
-          className="rounded-xl border border-emerald-400/30 bg-emerald-950/30 px-4 py-2.5 text-xs text-emerald-200"
-        >
-          {exportNotice}
-        </p>
-      )}
-
       {/* Hero Live Countdown Spotlight */}
       {heroEvent && heroCountdown && (
-        <Panel className="border-[#D4AF37]/30 bg-gradient-to-br from-[#0F172C] via-[#0A1020] to-[#060913] p-6 sm:p-7">
+        <Panel beam className="border-[#D4AF37]/30 bg-gradient-to-br from-[#0F172C] via-[#0A1020] to-[#060913] p-6 sm:p-7">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0 flex-1 space-y-3">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-400">
@@ -241,8 +241,8 @@ export function AnnualEventsScreen({
               <div className="flex flex-wrap gap-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={() => handleExport([heroEvent], `${heroEvent.id}.ics`)}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#D4AF37] px-4 text-xs font-semibold text-[#060913] transition hover:bg-[#E5C76B] cursor-pointer"
+                  onClick={(e) => handleExport([heroEvent], `${heroEvent.id}.ics`, e)}
+                  className="btn-sheen btn-magnetic inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#D4AF37] px-4 text-xs font-semibold text-[#060913] transition hover:bg-[#E5C76B] cursor-pointer"
                 >
                   <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{isVi ? 'Thêm vào Lịch (.ics)' : 'Add to Calendar'}</span>
@@ -288,9 +288,10 @@ export function AnnualEventsScreen({
                   key={slot.label}
                   className="flex min-w-[66px] flex-col items-center justify-center rounded-2xl border border-[#D4AF37]/25 bg-[#060913]/85 px-2.5 py-3.5 sm:min-w-[78px] sm:py-4"
                 >
-                  <span className="font-mono text-2xl font-semibold tabular-nums tracking-tight text-[#F8E8B0] sm:text-3xl">
-                    {slot.val}
-                  </span>
+                  <OdometerNumber
+                    value={slot.val}
+                    className="font-mono text-2xl font-semibold tracking-tight text-[#F8E8B0] sm:text-3xl"
+                  />
                   <span className="mt-1 font-mono text-[10px] tracking-[0.16em] text-slate-400">
                     {slot.label}
                   </span>
@@ -458,7 +459,7 @@ export function AnnualEventsScreen({
                       key={ev.id}
                       data-event-id={ev.id}
                       data-event-ts={ev.timestampMs}
-                      className={`panel-luxury flex flex-col justify-between gap-4 rounded-2xl border bg-[#0A1020]/85 p-4 transition ${
+                      className={`panel-luxury tilt-luxury flex flex-col justify-between gap-4 rounded-2xl border bg-[#0A1020]/85 p-4 transition ${
                         ev.importance === 'major'
                           ? 'border-[#D4AF37]/25 hover:border-[#D4AF37]/50'
                           : 'border-[#F5F2EA]/10 hover:border-[#D4AF37]/30'
@@ -525,8 +526,8 @@ export function AnnualEventsScreen({
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F5F2EA]/6 pt-3">
                         <button
                           type="button"
-                          onClick={() => handleExport([ev], `${ev.id}.ics`)}
-                          className="inline-flex min-h-[32px] items-center gap-1.5 text-xs text-slate-300 transition hover:text-[#E5C76B] cursor-pointer"
+                          onClick={(e) => handleExport([ev], `${ev.id}.ics`, e)}
+                          className="btn-ripple inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-1.5 text-xs text-slate-300 transition hover:text-[#E5C76B] cursor-pointer"
                         >
                           <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>{isVi ? 'Lưu vào Lịch' : 'Add .ics'}</span>

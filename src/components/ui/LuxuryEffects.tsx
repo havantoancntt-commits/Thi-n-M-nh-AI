@@ -1,4 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Info, Sparkles } from 'lucide-react';
+import {
+  computeCardTilt,
+  computeMagneticOffset,
+  splitOdometerDigits,
+} from '../../lib/visual/motionMath';
 
 function isMotionReduced(): boolean {
   if (typeof window === 'undefined') return true;
@@ -7,47 +13,269 @@ function isMotionReduced(): boolean {
 }
 
 /**
- * Single delegated pointer-tracking spotlight for every `.panel-luxury` card
- * across the entire app (replaces per-component React handlers and revives
- * the warm champagne-gold radial sheen on every hero/widget/landing card).
- * Automatically inert on touch screens and when reduced motion is enabled.
+ * Single delegated GPU interaction engine across the entire app:
+ * 1. Pointer-tracked champagne-gold radial spotlight on every `.panel-luxury` card
+ * 2. Damped 3D micro-tilt on every `.tilt-luxury` card (desktop fine pointers only)
+ * 3. Subtle magnetic pull on `.btn-magnetic` primary CTAs (desktop fine pointers only)
+ * 4. Crisp tactile click ripple on `.btn-sheen` / `.btn-ripple` buttons (desktop & mobile)
+ * Zero React re-renders, single RAF flush, fully respects prefers-reduced-motion & data-reduce-motion.
  */
 export function GlobalCardSpotlight() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const isFinePointer = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
-    if (!isFinePointer) return;
 
-    let pending: { card: HTMLElement; x: number; y: number } | null = null;
+    let pendingSpot: { card: HTMLElement; x: number; y: number } | null = null;
+    let pendingTilt: { card: HTMLElement; x: number; y: number } | null = null;
+    let pendingMag: { btn: HTMLElement; x: number; y: number } | null = null;
+    let activeTiltCard: HTMLElement | null = null;
+    let activeMagBtn: HTMLElement | null = null;
     let rafId = 0;
+
+    const resetTilt = (card: HTMLElement | null) => {
+      if (!card) return;
+      card.removeAttribute('data-tilting');
+      card.style.setProperty('--rx', '0deg');
+      card.style.setProperty('--ry', '0deg');
+    };
+
+    const resetMag = (btn: HTMLElement | null) => {
+      if (!btn) return;
+      btn.style.setProperty('--mag-x', '0px');
+      btn.style.setProperty('--mag-y', '0px');
+    };
 
     const flush = () => {
       rafId = 0;
-      if (!pending) return;
-      const { card, x, y } = pending;
-      pending = null;
-      const rect = card.getBoundingClientRect();
-      card.style.setProperty('--mx', `${(x - rect.left).toFixed(1)}px`);
-      card.style.setProperty('--my', `${(y - rect.top).toFixed(1)}px`);
+      if (pendingSpot) {
+        const { card, x, y } = pendingSpot;
+        pendingSpot = null;
+        const rect = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${(x - rect.left).toFixed(1)}px`);
+        card.style.setProperty('--my', `${(y - rect.top).toFixed(1)}px`);
+      }
+      if (pendingTilt) {
+        const { card, x, y } = pendingTilt;
+        pendingTilt = null;
+        const rect = card.getBoundingClientRect();
+        const tilt = computeCardTilt(x, y, rect, 2.4);
+        card.setAttribute('data-tilting', 'true');
+        card.style.setProperty('--rx', `${tilt.rotateX}deg`);
+        card.style.setProperty('--ry', `${tilt.rotateY}deg`);
+      }
+      if (pendingMag) {
+        const { btn, x, y } = pendingMag;
+        pendingMag = null;
+        const rect = btn.getBoundingClientRect();
+        const offset = computeMagneticOffset(x, y, rect, 0.16, 4);
+        btn.style.setProperty('--mag-x', `${offset.x}px`);
+        btn.style.setProperty('--mag-y', `${offset.y}px`);
+      }
     };
 
-    const onMove = (e: PointerEvent) => {
-      if (e.pointerType !== 'mouse' || isMotionReduced()) return;
-      const target = e.target as HTMLElement | null;
-      const card = target?.closest?.('.panel-luxury') as HTMLElement | null;
-      if (!card) return;
-      pending = { card, x: e.clientX, y: e.clientY };
+    const scheduleFlush = () => {
       if (!rafId) rafId = window.requestAnimationFrame(flush);
     };
 
+    const onMove = (e: PointerEvent) => {
+      if (!isFinePointer || e.pointerType !== 'mouse' || isMotionReduced()) return;
+      const target = e.target as HTMLElement | null;
+
+      const spotCard = target?.closest?.('.panel-luxury') as HTMLElement | null;
+      if (spotCard) {
+        pendingSpot = { card: spotCard, x: e.clientX, y: e.clientY };
+      }
+
+      const tiltCard = target?.closest?.('.tilt-luxury') as HTMLElement | null;
+      if (tiltCard !== activeTiltCard) {
+        resetTilt(activeTiltCard);
+        activeTiltCard = tiltCard;
+      }
+      if (tiltCard) {
+        pendingTilt = { card: tiltCard, x: e.clientX, y: e.clientY };
+      }
+
+      const magBtn = target?.closest?.('.btn-magnetic') as HTMLElement | null;
+      if (magBtn !== activeMagBtn) {
+        resetMag(activeMagBtn);
+        activeMagBtn = magBtn;
+      }
+      if (magBtn) {
+        pendingMag = { btn: magBtn, x: e.clientX, y: e.clientY };
+      }
+
+      if (pendingSpot || pendingTilt || pendingMag) scheduleFlush();
+    };
+
+    const onPointerLeaveDoc = () => {
+      resetTilt(activeTiltCard);
+      resetMag(activeMagBtn);
+      activeTiltCard = null;
+      activeMagBtn = null;
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (isMotionReduced()) return;
+      const target = e.target as HTMLElement | null;
+      const btn = target?.closest?.('.btn-sheen, .btn-ripple') as HTMLElement | null;
+      if (!btn || (btn as HTMLButtonElement).disabled) return;
+      const rect = btn.getBoundingClientRect();
+      const size = Math.max(rect.width, rect.height) * 2.1;
+      const wave = document.createElement('span');
+      wave.className = 'tm-ripple-wave';
+      wave.setAttribute('aria-hidden', 'true');
+      wave.style.width = `${size}px`;
+      wave.style.height = `${size}px`;
+      wave.style.left = `${e.clientX - rect.left}px`;
+      wave.style.top = `${e.clientY - rect.top}px`;
+      btn.appendChild(wave);
+      window.setTimeout(() => wave.remove(), 580);
+    };
+
     document.addEventListener('pointermove', onMove, { passive: true });
+    document.addEventListener('pointerdown', onPointerDown, { passive: true });
+    document.addEventListener('mouseleave', onPointerLeaveDoc);
     return () => {
       window.cancelAnimationFrame(rafId);
+      resetTilt(activeTiltCard);
+      resetMag(activeMagBtn);
       document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('mouseleave', onPointerLeaveDoc);
     };
   }, []);
 
   return null;
+}
+
+/**
+ * Zero-blur drifting Celestial Aurora Silk ribbons rendered purely with GPU
+ * radial gradients and translate3d transforms for buttery 60fps across mobile & desktop.
+ */
+export function CelestialAurora() {
+  return (
+    <div
+      aria-hidden="true"
+      className="no-print pointer-events-none fixed inset-0 z-0 overflow-hidden"
+    >
+      <div className="aurora-ribbon-a absolute inset-x-0 -top-[10%] h-[58vh] w-full" />
+    </div>
+  );
+}
+
+/**
+ * Swiss perpetual-calendar rolling odometer numeral readout.
+ * Animates only the individual digit slots that change — zero layout jitter.
+ */
+export function OdometerNumber({
+  value,
+  className = '',
+}: {
+  value: string;
+  className?: string;
+}) {
+  const digits = splitOdometerDigits(value);
+  return (
+    <span className={`inline-flex items-baseline tabular-nums ${className}`}>
+      {digits.map((ch, idx) => (
+        <span key={`${idx}-${digits.length}`} className="odometer-digit-clip">
+          <span key={ch} className="odometer-digit-val">
+            {ch}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * Safe View Transitions API wrapper with instant fallback when unsupported or reduced motion.
+ */
+export function transitionScreen(update: () => void): void {
+  if (typeof document === 'undefined' || isMotionReduced()) {
+    update();
+    return;
+  }
+  const doc = document as Document & {
+    startViewTransition?: (cb: () => void) => unknown;
+  };
+  if (typeof doc.startViewTransition === 'function') {
+    try {
+      doc.startViewTransition(() => update());
+      return;
+    } catch {
+      // fall through cleanly
+    }
+  }
+  update();
+}
+
+const TOAST_EVENT_NAME = 'tm-visual-toast';
+
+export interface VisualToastPayload {
+  message: string;
+  tone?: 'gold' | 'emerald' | 'info';
+  durationMs?: number;
+}
+
+export function showVisualToast(payload: VisualToastPayload): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<VisualToastPayload>(TOAST_EVENT_NAME, { detail: payload }));
+}
+
+/**
+ * Obsidian-and-brass floating confirmation micro-toast (accessible role="status").
+ * Positioned safely above the mobile bottom tab bar.
+ */
+export function VisualToastHost() {
+  const [toast, setToast] = useState<(VisualToastPayload & { id: number }) | null>(null);
+
+  useEffect(() => {
+    let timer = 0;
+    const onToast = (evt: Event) => {
+      const detail = (evt as CustomEvent<VisualToastPayload>).detail;
+      if (!detail?.message) return;
+      const id = Date.now();
+      setToast({ ...detail, id });
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        setToast((curr) => (curr && curr.id === id ? null : curr));
+      }, detail.durationMs ?? 3600);
+    };
+    window.addEventListener(TOAST_EVENT_NAME, onToast);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(TOAST_EVENT_NAME, onToast);
+    };
+  }, []);
+
+  if (!toast) return null;
+  const tone = toast.tone ?? 'gold';
+  const ringClass =
+    tone === 'emerald'
+      ? 'border-emerald-400/45 bg-[#071A15]/95 text-emerald-100'
+      : tone === 'info'
+      ? 'border-sky-400/45 bg-[#081526]/95 text-sky-100'
+      : 'border-[#D4AF37]/45 bg-[#0A1020]/96 text-[#F8E8B0]';
+
+  return (
+    <div
+      key={toast.id}
+      role="status"
+      aria-live="polite"
+      data-testid="visual-toast"
+      className={`no-print animate-toast-in pointer-events-none fixed bottom-[calc(5.2rem+env(safe-area-inset-bottom))] left-1/2 z-[65] flex w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 items-center gap-2.5 rounded-2xl border px-4 py-3 text-xs font-medium shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-md lg:bottom-7 ${ringClass}`}
+    >
+      {tone === 'emerald' ? (
+        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
+      ) : tone === 'info' ? (
+        <Info className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
+      ) : (
+        <Sparkles className="h-4 w-4 shrink-0 text-[#E5C76B]" aria-hidden="true" />
+      )}
+      <span className="leading-snug">{toast.message}</span>
+    </div>
+  );
 }
 
 const BURST_EVENT_NAME = 'tm-golden-burst';
@@ -149,7 +377,7 @@ export function GoldenBurstCanvas() {
         const alpha = (1 - progress) * (1 - progress);
 
         if (p.ring) {
-          const radius = 10 + progress * 68;
+          const radius = 10 + progress * 72;
           ctx.beginPath();
           ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
           ctx.strokeStyle = `rgba(229, 199, 107, ${(alpha * 0.55).toFixed(3)})`;
@@ -447,3 +675,4 @@ export function useHeroParallax(
     };
   }, [ref, factor, maxPx]);
 }
+
