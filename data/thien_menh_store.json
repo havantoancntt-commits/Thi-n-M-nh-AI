@@ -634,6 +634,206 @@
   ],
   "visitEvents": [
     {
+      "id": "9fcef0e2-faeb-4bd9-ab72-5216e5649402",
+      "sessionHash": "36fd44e88af2e2fe",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:34:39.501Z"
+    },
+    {
+      "id": "f28ff3f5-89ed-45ad-9525-3738bab33990",
+      "sessionHash": "36fd44e88af2e2fe",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:34:17.576Z"
+    },
+    {
+      "id": "02d0e709-5e5c-4188-b206-6c3462f2664e",
+      "sessionHash": "36fd44e88af2e2fe",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:34:14.340Z"
+    },
+    {
+      "id": "ef07a41e-173e-4013-9afc-01fc13fbae4f",
+      "sessionHash": "ab5359cb330d3e45",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:33:33.759Z"
+    },
+    {
+      "id": "e49a5e14-64c4-49d5-9971-0500d3e5ad13",
+      "sessionHash": "ab5359cb330d3e45",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:33:20.658Z"
+    },
+    {
+      "id": "b50e5f38-c2cd-4cfc-be77-f93240669363",
+      "sessionHash": "ab5359cb330d3e45",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:32:34.707Z"
+    },
+    {
+      "id": "420f10f8-e136-40d1-952b-c1b21c9e4fad",
+      "sessionHash": "ab5359cb330d3e45",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:32:08.597Z"
+    },
+    {
+      "id": "d35d8d49-c58f-42e9-898a-ecd9883cd5a6",
+      "sessionHash": "ab5359cb330d3e45",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:32:05.338Z"
+    },
+    {
+      "id": "90850652-285d-4d79-a46a-ae33066498e7",
+      "sessionHash": "75b50f2af76964eb",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:31:39.060Z"
+    },
+    {
+      "id": "470ea722-0644-439a-9bcf-1f159beceeb8",
+      "sessionHash": "4b37438c5e99534a",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:31:10.125Z"
+    },
+    {
+      "id": "1a509a12-03cb-4253-8931-f5ebe5f24303",
+      "sessionHash": "4b37438c5e99534a",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:31:07.122Z"
+    },
+    {
+      "id": "f5375bbd-43dd-4298-9de9-0f17a7073ad1",
+      "sessionHash": "01bf1c5c79853e77",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:30:19.267Z"
+    },
+    {
+      "id": "b276dcf2-6c12-401e-98cc-3622402ee775",
+      "sessionHash": "01bf1c5c79853e77",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:30:15.963Z"
+    },
+    {
+      "id": "bfb229a0-912c-4893-bd5f-60c9412ed5bc",
+      "sessionHash": "9fc1d00ad504130e",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:29:54.798Z"
+    },
+    {
+      "id": "00d07fbd-eaa6-4977-8b03-45c11298b9a0",
+      "sessionHash": "8f384c23424ff87a",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:29:34.251Z"
+    },
+    {
+      "id": "0af23feb-4c37-481f-a18a-00130e1ffcc1",
+      "sessionHash": "8f384c23424ff87a",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:29:30.584Z"
+    },
+    {
+      "id": "48b61bc2-49bb-4934-97c6-3764ad79155f",
+      "sessionHash": "8f384c23424ff87a",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:29:21.562Z"
+    },
+    {
+      "id": "38b1ebd3-ed14-4ed4-a0ff-eb81cf9088a6",
+      "sessionHash": "8f384c23424ff87a",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:28:43.705Z"
+    },
+    {
+      "id": "0b670daf-c24f-4d58-baf4-c45e6a52a48a",
+      "sessionHash": "8f384c23424ff87a",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:27:58.138Z"
+    },
+    {
+      "id": "7e9ba82b-ccb1-4964-a9a0-5bfed1a2bc45",
+      "sessionHash": "8f384c23424ff87a",
+      "userId": null,
+      "screen": "dashboard",
+      "device": "desktop",
+      "lang": "en",
+      "referrerHost": null,
+      "timestamp": "2026-12-30T11:27:53.698Z"
+    },
+    {
       "id": "f424fb68-61f2-47e0-bc7d-3557ed54b4c1",
       "sessionHash": "69b1aa2eb7495f4c",
       "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
@@ -7826,13 +8026,13 @@
   ],
   "notificationPrefs": {},
   "pushSubscriptions": [],
-  "totalVisitsLifetime": 709,
+  "totalVisitsLifetime": 729,
   "dailyVisitCounts": {
     "2026-12-27": 59,
     "2026-12-26": 90,
     "2026-12-28": 29,
     "2026-12-29": 44,
-    "2026-12-30": 23
+    "2026-12-30": 30
   },
   "peakOnlineByDate": {
     "2026-12-27": 3,
@@ -7842,52 +8042,23 @@
   },
   "activePresence": [
     {
-      "sessionHash": "69b1aa2eb7495f4c",
-      "screen": "dashboard",
-      "device": "mobile",
-      "lang": "vi",
-      "authenticated": true,
-      "lastSeenMs": 1798628557428
-    },
-    {
-      "sessionHash": "0f8c24dbae6dea63",
+      "sessionHash": "36fd44e88af2e2fe",
       "screen": "dashboard",
       "device": "desktop",
       "lang": "en",
       "authenticated": false,
-      "lastSeenMs": 1798628482548
-    },
-    {
-      "sessionHash": "2c939c818d985e62",
-      "screen": "dashboard",
-      "device": "desktop",
-      "lang": "en",
-      "authenticated": false,
-      "lastSeenMs": 1798628499356
-    },
-    {
-      "sessionHash": "c2195b3ea04890ce",
-      "screen": "landing",
-      "device": "desktop",
-      "lang": "en",
-      "authenticated": false,
-      "lastSeenMs": 1798628544669
+      "lastSeenMs": 1798630479501
     }
   ],
   "archivedVisitsBeforeWindow": 0,
-  "totalScreenViewsLifetime": 710,
+  "totalScreenViewsLifetime": 730,
   "lastVisitCountedBySession": {
-    "69b1aa2eb7495f4c": 1798627936033,
-    "66f746a323009c93": 1798628016574,
-    "44528ef3e37a140e": 1798628081185,
-    "102acf7cbe2b1216": 1798628118439,
-    "b1ab2b1bd149e655": 1798628156651,
-    "11384d7d6bed1d8e": 1798628187558,
-    "b99297a3134f4dc8": 1798628233524,
-    "eeb55f4277488fdd": 1798628301209,
-    "7a9438472525f533": 1798628413803,
-    "0f8c24dbae6dea63": 1798628475308,
-    "2c939c818d985e62": 1798628496047,
-    "c2195b3ea04890ce": 1798628544240
+    "8f384c23424ff87a": 1798630073698,
+    "9fc1d00ad504130e": 1798630194798,
+    "01bf1c5c79853e77": 1798630215963,
+    "4b37438c5e99534a": 1798630267122,
+    "75b50f2af76964eb": 1798630299060,
+    "ab5359cb330d3e45": 1798630325338,
+    "36fd44e88af2e2fe": 1798630454340
   }
 }

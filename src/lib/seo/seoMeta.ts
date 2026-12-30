@@ -211,6 +211,15 @@ export const SCREEN_SEO_MAP: Partial<Record<ScreenId, SeoEntry>> = {
       'Track upcoming Vietnamese holidays, exact Solar Terms, Moon Phases, and personal milestones with live countdowns and .ics export.',
     canonicalPath: '/?screen=annual-events',
   },
+  sanctuary: {
+    titleVi: 'Buồng Cộng Hưởng Ngũ Hành 432Hz | Thiên Mệnh AI',
+    titleEn: 'Five-Element Resonance Sanctuary 432Hz | Thiên Mệnh AI',
+    descriptionVi:
+      'Không gian âm thanh Ngũ Âm 432Hz và hình học thiêng đồng bộ nhịp thở, tinh chỉnh từ Dụng Thần Bát Tự, Tiết Khí và Nhịp Ngày của bạn.',
+    descriptionEn:
+      'Real-time procedural 432Hz soundscape and breathing sacred geometry aligned to your balancing element, Solar Term, and daily rhythm.',
+    canonicalPath: '/?screen=sanctuary',
+  },
   auth: {
     titleVi: 'Đăng Nhập Tài Khoản | Thiên Mệnh AI',
     titleEn: 'Sign In & Account Sync | Thiên Mệnh AI',

@@ -40,6 +40,7 @@ export type ScreenId =
   | 'astrolabe'
   | 'life-chronicle'
   | 'annual-events'
+  | 'sanctuary'
   | 'report'
   | 'settings'
   | 'admin';

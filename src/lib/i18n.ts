@@ -75,6 +75,7 @@ export const NAV_LABELS: Record<ScreenId, { vi: string; en: string }> = {
   astrolabe: { vi: 'Thiên Cầu Cơ Khí', en: 'Precision Astrolabe' },
   'life-chronicle': { vi: 'Trục Thời Gian Ký Ức', en: 'Life Chronicle' },
   'annual-events': { vi: 'Lịch Sự Kiện & Đếm Ngược', en: 'Events & Countdown' },
+  sanctuary: { vi: 'Buồng Cộng Hưởng', en: 'Resonance Sanctuary' },
   report: { vi: 'Báo cáo tổng hợp', en: 'Master Report' },
   settings: { vi: 'Cài đặt & Riêng tư', en: 'Settings' },
   admin: { vi: 'Quản trị hệ thống', en: 'Admin Console' },

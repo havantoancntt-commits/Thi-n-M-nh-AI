@@ -219,7 +219,7 @@ export function DashboardScreen({
             </button>
           ))}
         </div>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-3">
           {[
             {
               id: 'astrolabe' as ScreenId,
@@ -248,6 +248,18 @@ export function DashboardScreen({
                 ? 'Đường sóng cuộc đời từ năm sinh đến +10 năm, ghim cột mốc SHA-256 và đối chiếu trực tiếp Sổ cái dự báo.'
                 : 'Life-wave timeline from birth to +10 yrs with SHA-256-sealed milestones and synced Ledger forecasts.',
               cta: isVi ? 'Mở biên niên' : 'Open Chronicle',
+            },
+            {
+              id: 'sanctuary' as ScreenId,
+              index: 'VI',
+              title: isVi ? 'Buồng Cộng Hưởng Ngũ Hành' : 'Resonance Sanctuary',
+              meta: batTu?.dayMaster?.favorableElements?.[0]
+                ? `${batTu.dayMaster.favorableElements[0]} · 432Hz`
+                : 'A = 432Hz',
+              desc: isVi
+                ? 'Âm thanh Ngũ Âm sinh tạo thời gian thực và hình học thiêng đồng bộ nhịp thở theo Dụng Thần & Tiết Khí.'
+                : 'Real-time 432Hz soundscape and sacred breathing geometry synced to your balancing element & Solar Term.',
+              cta: isVi ? 'Vào buồng cộng hưởng' : 'Enter Sanctuary',
             },
           ].map((item) => (
             <button
