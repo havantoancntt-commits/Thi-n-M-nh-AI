@@ -379,6 +379,9 @@ export interface PublicLiveStats {
   todayVisits: number;
   uniqueSessionsToday: number;
   totalVisits: number;
+  screenViewsToday?: number;
+  totalScreenViews?: number;
+  returningSessionsToday?: number;
   dateKey: string;
   storageScope: 'GLOBAL_PERSISTENT_KV' | 'PERSISTENT_STORE' | 'SERVERLESS_EPHEMERAL';
   updatedAt: string;
@@ -391,6 +394,7 @@ export interface AdminLivePresence {
   onlineScreens: { screen: string; count: number }[];
   peakOnlineToday: number;
   uniqueSessionsToday: number;
+  returningSessionsToday?: number;
   storageScope: 'GLOBAL_PERSISTENT_KV' | 'PERSISTENT_STORE' | 'SERVERLESS_EPHEMERAL';
 }
 
@@ -406,6 +410,9 @@ export interface AdminOverviewStats {
     totalVisits: number;
     todayVisits: number;
     uniqueSessions7d: number;
+    totalScreenViews?: number;
+    screenViewsToday?: number;
+    avgViewsPerVisit?: number;
     predictionsTotal: number;
     predictionsVerified: number;
     councilSessionsTotal: number;

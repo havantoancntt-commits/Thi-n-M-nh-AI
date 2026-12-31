@@ -20,6 +20,7 @@ import {
   getVietnamDateKey,
   hashSessionId,
   pruneDailyCountsWithArchive,
+  recomputeCanonicalDailyVisits,
   reconcileMonotonicTotal,
   type ActivePresenceEntry,
   type DeviceKind,
@@ -105,6 +106,7 @@ interface DatabaseState {
   councilSessions: CouncilSession[];
   auditLogs: AuditLogEntry[];
   visitEvents: StoredVisitEvent[];
+  visitMetricsVersion?: number;
   totalVisitsLifetime?: number;
   totalScreenViewsLifetime?: number;
   archivedVisitsBeforeWindow?: number;
@@ -290,27 +292,43 @@ function loadState(): DatabaseState {
         u.role = isAllowedAdmin ? 'admin' : 'user';
         if (!u.status) u.status = 'active';
       }
-      // Initialize & monotonically reconcile lifetime counter from real recorded events
-      if (!loaded.dailyVisitCounts || typeof loaded.dailyVisitCounts !== 'object') {
-        const counts: Record<string, number> = {};
-        for (const v of loaded.visitEvents) {
-          const ts = Date.parse(v.timestamp);
-          const day = Number.isNaN(ts) ? v.timestamp.slice(0, 10) : getVietnamDateKey(ts);
-          counts[day] = (counts[day] ?? 0) + 1;
-        }
-        loaded.dailyVisitCounts = counts;
-      }
       if (typeof loaded.archivedVisitsBeforeWindow !== 'number') {
         loaded.archivedVisitsBeforeWindow = 0;
       }
-      loaded.totalVisitsLifetime = reconcileMonotonicTotal({
-        storedLifetime: loaded.totalVisitsLifetime ?? 0,
-        archivedBeforeWindow: loaded.archivedVisitsBeforeWindow,
-        dailyVisitCounts: loaded.dailyVisitCounts,
-        minFloor: loaded.visitEvents.length,
-      });
       if (typeof loaded.totalScreenViewsLifetime !== 'number') {
         loaded.totalScreenViewsLifetime = loaded.visitEvents.length;
+      }
+      // One-time canonical migration (v2): heal legacy stores where totalVisitsLifetime or early
+      // dailyVisitCounts were accidentally populated with raw screen-view counts (visitEvents.length).
+      if (loaded.visitMetricsVersion !== 2) {
+        const canonical = recomputeCanonicalDailyVisits(loaded.visitEvents);
+        const existingDaily = loaded.dailyVisitCounts ?? {};
+        const mergedDaily: Record<string, number> = { ...existingDaily };
+        for (const [day, count] of Object.entries(canonical.dailyVisitCounts)) {
+          mergedDaily[day] = count;
+        }
+        loaded.dailyVisitCounts = mergedDaily;
+        const dailyTotal = Object.values(mergedDaily).reduce(
+          (acc, val) => acc + (typeof val === 'number' && Number.isFinite(val) && val > 0 ? Math.floor(val) : 0),
+          0
+        );
+        loaded.totalVisitsLifetime = loaded.archivedVisitsBeforeWindow + dailyTotal;
+        loaded.totalScreenViewsLifetime = Math.max(
+          loaded.totalScreenViewsLifetime ?? 0,
+          loaded.visitEvents.length
+        );
+        loaded.visitMetricsVersion = 2;
+        try {
+          saveState(loaded);
+        } catch {
+          // defer persistence if filesystem is read-only during boot
+        }
+      } else {
+        loaded.totalVisitsLifetime = reconcileMonotonicTotal({
+          storedLifetime: loaded.totalVisitsLifetime ?? 0,
+          archivedBeforeWindow: loaded.archivedVisitsBeforeWindow,
+          dailyVisitCounts: loaded.dailyVisitCounts,
+        });
       }
       if (!loaded.peakOnlineByDate || typeof loaded.peakOnlineByDate !== 'object') {
         loaded.peakOnlineByDate = {};
@@ -325,6 +343,7 @@ function loadState(): DatabaseState {
     console.error('Failed to read store file, initializing clean state:', err);
   }
   stateCache = ensureEmptyState();
+  stateCache.visitMetricsVersion = 2;
   return stateCache;
 }
 
@@ -332,18 +351,26 @@ function saveState(state: DatabaseState): void {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
-  // Protect cumulative counters against accidental regression from concurrent writers
+  // Protect cumulative counters against accidental regression from concurrent writers.
+  // Never use visitEvents.length as a visit floor — visitEvents are screen views, not visits.
   try {
     if (fs.existsSync(DB_FILE)) {
       const diskRaw = fs.readFileSync(DB_FILE, 'utf-8');
       const disk = JSON.parse(diskRaw) as Partial<DatabaseState>;
-      const diskLifetime = reconcileMonotonicTotal({
-        storedLifetime: disk.totalVisitsLifetime ?? 0,
-        archivedBeforeWindow: disk.archivedVisitsBeforeWindow ?? 0,
-        dailyVisitCounts: disk.dailyVisitCounts,
-        minFloor: Array.isArray(disk.visitEvents) ? disk.visitEvents.length : 0,
-      });
-      state.totalVisitsLifetime = Math.max(state.totalVisitsLifetime ?? 0, diskLifetime);
+      if (state.visitMetricsVersion === 2 && disk.visitMetricsVersion === 2) {
+        const diskLifetime = reconcileMonotonicTotal({
+          storedLifetime: disk.totalVisitsLifetime ?? 0,
+          archivedBeforeWindow: disk.archivedVisitsBeforeWindow ?? 0,
+          dailyVisitCounts: disk.dailyVisitCounts,
+        });
+        state.totalVisitsLifetime = Math.max(state.totalVisitsLifetime ?? 0, diskLifetime);
+      }
+      if (typeof disk.totalScreenViewsLifetime === 'number') {
+        state.totalScreenViewsLifetime = Math.max(
+          state.totalScreenViewsLifetime ?? 0,
+          disk.totalScreenViewsLifetime
+        );
+      }
       if (typeof disk.archivedVisitsBeforeWindow === 'number') {
         state.archivedVisitsBeforeWindow = Math.max(
           state.archivedVisitsBeforeWindow ?? 0,
@@ -986,7 +1013,8 @@ export function recordVisitEvent(params: {
   device: DeviceKind;
   lang: Language;
   referrerHost?: string | null;
-}): { counted: boolean; stats: PublicLiveStats } {
+  allowNewVisitIncrement?: boolean;
+}): { counted: boolean; isScreenView: boolean; stats: PublicLiveStats } {
   const state = loadState();
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
@@ -1009,10 +1037,11 @@ export function recordVisitEvent(params: {
   }
 
   // Real visit counting: strictly 1 per unique anonymous visitor per 30-min inactivity window
-  const shouldCountVisit = presenceTracker.shouldCountVisit({
+  const candidateNewVisit = presenceTracker.shouldCountVisit({
     sessionHash,
     nowMs,
   });
+  const shouldCountVisit = candidateNewVisit && (params.allowNewVisitIncrement ?? true);
   // Screen view logging: deduped per screen with 3s StrictMode guard (never inflates totalVisits!)
   const shouldLogView = presenceTracker.shouldCountScreenView({
     sessionHash,
@@ -1069,7 +1098,7 @@ export function recordVisitEvent(params: {
     saveState(state);
   }
 
-  return { counted: shouldCountVisit, stats: computePublicLiveStats(state, nowMs) };
+  return { counted: shouldCountVisit, isScreenView: shouldLogView, stats: computePublicLiveStats(state, nowMs) };
 }
 
 export function touchPresence(params: {
@@ -1125,17 +1154,26 @@ function computePublicLiveStats(state: DatabaseState, nowMs: number = Date.now()
   const peakOnlineToday = Math.max(onlineNow, state.peakOnlineByDate?.[dateKey] ?? 0);
 
   const uniqueToday = new Set<string>();
-  let fallbackTodayCount = 0;
+  const priorSessions = new Set<string>();
+  let screenViewsToday = 0;
   for (const v of state.visitEvents) {
     const ts = Date.parse(v.timestamp);
     const day = Number.isNaN(ts) ? v.timestamp.slice(0, 10) : getVietnamDateKey(ts);
     if (day === dateKey) {
       uniqueToday.add(v.sessionHash);
-      fallbackTodayCount += 1;
+      screenViewsToday += 1;
+    } else if (day < dateKey) {
+      priorSessions.add(v.sessionHash);
     }
   }
 
-  const todayVisits = state.dailyVisitCounts?.[dateKey] ?? fallbackTodayCount;
+  let returningSessionsToday = 0;
+  for (const hash of uniqueToday) {
+    if (priorSessions.has(hash)) returningSessionsToday += 1;
+  }
+
+  // Strictly read canonical 30-min visits from dailyVisitCounts (never raw screen views)
+  const todayVisits = Math.max(0, Math.floor(state.dailyVisitCounts?.[dateKey] ?? 0));
   const totalVisits = reconcileMonotonicTotal({
     storedLifetime: state.totalVisitsLifetime ?? 0,
     archivedBeforeWindow: state.archivedVisitsBeforeWindow ?? 0,
@@ -1148,6 +1186,9 @@ function computePublicLiveStats(state: DatabaseState, nowMs: number = Date.now()
     todayVisits,
     uniqueSessionsToday: uniqueToday.size,
     totalVisits,
+    screenViewsToday,
+    totalScreenViews: Math.max(state.totalScreenViewsLifetime ?? 0, state.visitEvents.length),
+    returningSessionsToday,
     dateKey,
     storageScope: IS_SERVERLESS ? 'SERVERLESS_EPHEMERAL' : 'PERSISTENT_STORE',
     updatedAt: new Date(nowMs).toISOString(),
@@ -1405,27 +1446,30 @@ export function getAdminOverview(
   });
 
   // 14-day daily visits series (Vietnam UTC+7 boundaries)
-  const dailyMap = new Map<string, { visits: number; sessions: Set<string> }>();
+  const dailyMap = new Map<string, { screenViews: number; sessions: Set<string> }>();
   for (let i = 13; i >= 0; i--) {
     const d = getVietnamDateKey(now - i * dayMs);
-    dailyMap.set(d, { visits: 0, sessions: new Set<string>() });
+    dailyMap.set(d, { screenViews: 0, sessions: new Set<string>() });
   }
   const screenCounts = new Map<string, number>();
   const deviceSplit = { mobile: 0, desktop: 0, tablet: 0 };
   const languageSplit = { vi: 0, en: 0 };
   const uniqueTodaySessions = new Set<string>();
-  let todayVisitsFallback = 0;
+  const priorSessions = new Set<string>();
+  let screenViewsToday = 0;
 
   for (const v of state.visitEvents) {
     const ts = Date.parse(v.timestamp);
     const day = Number.isNaN(ts) ? v.timestamp.slice(0, 10) : getVietnamDateKey(ts);
     if (day === todayStr) {
-      todayVisitsFallback += 1;
+      screenViewsToday += 1;
       uniqueTodaySessions.add(v.sessionHash);
+    } else if (day < todayStr) {
+      priorSessions.add(v.sessionHash);
     }
     const bucket = dailyMap.get(day);
     if (bucket) {
-      bucket.visits += 1;
+      bucket.screenViews += 1;
       bucket.sessions.add(v.sessionHash);
     }
     screenCounts.set(v.screen, (screenCounts.get(v.screen) ?? 0) + 1);
@@ -1433,9 +1477,14 @@ export function getAdminOverview(
     languageSplit[v.lang] += 1;
   }
 
+  let returningSessionsToday = 0;
+  for (const hash of uniqueTodaySessions) {
+    if (priorSessions.has(hash)) returningSessionsToday += 1;
+  }
+
   const dailyVisits14d = Array.from(dailyMap.entries()).map(([date, info]) => ({
     date,
-    visits: Math.max(info.visits, state.dailyVisitCounts?.[date] ?? 0),
+    visits: Math.max(0, Math.floor(state.dailyVisitCounts?.[date] ?? 0)),
     uniqueSessions: info.sessions.size,
   }));
 
@@ -1447,12 +1496,14 @@ export function getAdminOverview(
   const uniquePushUsers = new Set(state.pushSubscriptions.map((s) => s.userId)).size;
   const presence = presenceTracker.getOnlineBreakdown(now);
   const peakOnlineToday = Math.max(presence.onlineNow, state.peakOnlineByDate?.[todayStr] ?? 0);
-  const todayVisits = state.dailyVisitCounts?.[todayStr] ?? todayVisitsFallback;
+  const todayVisits = Math.max(0, Math.floor(state.dailyVisitCounts?.[todayStr] ?? 0));
   const totalVisits = reconcileMonotonicTotal({
     storedLifetime: state.totalVisitsLifetime ?? 0,
     archivedBeforeWindow: state.archivedVisitsBeforeWindow ?? 0,
     dailyVisitCounts: state.dailyVisitCounts,
   });
+  const totalScreenViews = Math.max(state.totalScreenViewsLifetime ?? 0, state.visitEvents.length);
+  const avgViewsPerVisit = totalVisits > 0 ? Math.round((totalScreenViews / totalVisits) * 10) / 10 : 0;
 
   return {
     generatedAt: new Date(now).toISOString(),
@@ -1466,6 +1517,9 @@ export function getAdminOverview(
       totalVisits,
       todayVisits,
       uniqueSessions7d: new Set(visits7d.map((v) => v.sessionHash)).size,
+      totalScreenViews,
+      screenViewsToday,
+      avgViewsPerVisit,
       predictionsTotal: state.predictions.length,
       predictionsVerified: state.predictions.filter((p) => Boolean(p.outcome)).length,
       councilSessionsTotal: state.councilSessions.length,
@@ -1480,6 +1534,7 @@ export function getAdminOverview(
       onlineScreens: presence.onlineScreens,
       peakOnlineToday,
       uniqueSessionsToday: uniqueTodaySessions.size,
+      returningSessionsToday,
       storageScope: IS_SERVERLESS ? 'SERVERLESS_EPHEMERAL' : 'PERSISTENT_STORE',
     },
     dailyVisits14d,

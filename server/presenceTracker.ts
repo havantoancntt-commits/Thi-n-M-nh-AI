@@ -15,7 +15,9 @@ export const VISIT_DEDUPE_WINDOW_MS = 3_000; // 3s guard for screen views / Reac
 const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 const CRAWLER_UA_PATTERN =
-  /googlebot|bingbot|gptbot|claudebot|oai-searchbot|yandexbot|duckduckbot|baiduspider|ahrefsbot|semrushbot|applebot|bytespider|petalbot|facebookexternalhit|twitterbot|discordbot|slackbot|slurp|mj12bot|dotbot|perplexitybot|ccbot/i;
+  /googlebot|bingbot|bingpreview|gptbot|claudebot|oai-searchbot|chatgpt-user|anthropic-ai|yandexbot|duckduckbot|baiduspider|ahrefsbot|semrushbot|applebot|bytespider|petalbot|facebookexternalhit|meta-externalagent|meta-externalfetcher|twitterbot|discordbot|slackbot|slurp|mj12bot|dotbot|perplexitybot|ccbot|amazonbot|linkedinbot|embedly|whatsapp|telegrambot|zalobot|skypeuripreview|diffbot|omgili|scrapy|archive\.org_bot|ia_archiver|sogou|exabot|headlesschrome|chrome-lighthouse|lighthouse|pagespeed|uptimerobot|pingdom|statuscake|betteruptime|datadog|newrelic|curl\/|wget\/|python-requests|python-urllib|httpx|aiohttp|node-fetch|undici|axios\/|go-http-client|okhttp|java\/|playwright|puppeteer|selenium|phantomjs/i;
+
+const SESSION_ID_PATTERN = /^[a-zA-Z0-9_-]{12,128}$/;
 
 export type DeviceKind = 'mobile' | 'desktop' | 'tablet';
 export type StorageScope =
@@ -42,6 +44,9 @@ export interface LiveTrafficSnapshot {
   uniqueSessionsToday: number;
   uniqueSessions7d: number;
   totalVisits: number;
+  screenViewsToday?: number;
+  totalScreenViews?: number;
+  returningSessionsToday?: number;
   dateKey: string;
   storageScope: StorageScope;
   updatedAt: string;
@@ -53,9 +58,16 @@ export interface PublicLiveStats {
   todayVisits: number;
   uniqueSessionsToday: number;
   totalVisits: number;
+  screenViewsToday?: number;
+  totalScreenViews?: number;
+  returningSessionsToday?: number;
   dateKey: string;
   storageScope: StorageScope;
   updatedAt: string;
+}
+
+export function isValidSessionId(raw: unknown): raw is string {
+  return typeof raw === 'string' && SESSION_ID_PATTERN.test(raw);
 }
 
 export function hashSessionId(sessionId: string): string {
@@ -74,11 +86,91 @@ export function getVietnamDateKey(nowMs: number = Date.now()): string {
 }
 
 /**
- * Identifies automated search/social/AI crawlers so they do not inflate human online or visit counts.
+ * Identifies automated search/social/AI crawlers, headless tools, uptime monitors,
+ * CLI HTTP clients, or empty/missing User-Agents so they never inflate human visit counts.
  */
 export function isKnownCrawlerUserAgent(userAgent: string | undefined): boolean {
-  if (!userAgent) return false;
-  return CRAWLER_UA_PATTERN.test(userAgent);
+  if (!userAgent) return true;
+  const trimmed = userAgent.trim();
+  if (trimmed.length < 12) return true;
+  return CRAWLER_UA_PATTERN.test(trimmed);
+}
+
+/**
+ * Recomputes canonical GA4-style daily visit counts (1 visit per hashed session per 30-min gap)
+ * from chronological screen-view event logs. Used for one-time migration healing of legacy logs.
+ */
+export function recomputeCanonicalDailyVisits(
+  events: ReadonlyArray<{ sessionHash: string; timestamp: string }>
+): { dailyVisitCounts: Record<string, number>; totalVisits: number } {
+  const parsed = events
+    .map((e) => ({
+      sessionHash: e.sessionHash,
+      ts: Date.parse(e.timestamp),
+    }))
+    .filter((e) => Boolean(e.sessionHash) && Number.isFinite(e.ts))
+    .sort((a, b) => a.ts - b.ts);
+
+  const lastVisitByHash = new Map<string, number>();
+  const dailyVisitCounts: Record<string, number> = {};
+  let totalVisits = 0;
+
+  for (const item of parsed) {
+    const prev = lastVisitByHash.get(item.sessionHash);
+    if (typeof prev !== 'number' || item.ts - prev >= VISIT_SESSION_TIMEOUT_MS) {
+      lastVisitByHash.set(item.sessionHash, item.ts);
+      const dayKey = getVietnamDateKey(item.ts);
+      dailyVisitCounts[dayKey] = (dailyVisitCounts[dayKey] ?? 0) + 1;
+      totalVisits += 1;
+    }
+  }
+
+  return { dailyVisitCounts, totalVisits };
+}
+
+/**
+ * Ephemeral in-memory anti-Sybil guard that limits distinct new sessionIds counted from a single
+ * hashed IP address within a rolling window (prevents script-driven UUID-rotation inflation while
+ * staying generous for NAT offices/cafes). Zero raw IPs are stored.
+ */
+export class NewVisitIpLimiter {
+  private buckets = new Map<string, number[]>();
+  private readonly maxPerWindow: number;
+  private readonly windowMs: number;
+
+  constructor(maxPerWindow = 10, windowMs = 10 * 60 * 1000) {
+    this.maxPerWindow = maxPerWindow;
+    this.windowMs = windowMs;
+  }
+
+  private hashKey(rawIp: string): string {
+    return crypto
+      .createHash('sha256')
+      .update(`tm-visit-ip-v1:${rawIp.slice(0, 80)}`)
+      .digest('hex')
+      .slice(0, 14);
+  }
+
+  allow(rawIp: string, nowMs: number = Date.now()): boolean {
+    const key = this.hashKey(rawIp || 'unknown');
+    const cutoff = nowMs - this.windowMs;
+    const prev = this.buckets.get(key) ?? [];
+    const active = prev.filter((ts) => ts > cutoff);
+    if (active.length >= this.maxPerWindow) {
+      this.buckets.set(key, active);
+      return false;
+    }
+    active.push(nowMs);
+    this.buckets.set(key, active);
+    if (this.buckets.size > 5_000) {
+      for (const [k, arr] of this.buckets.entries()) {
+        if (arr.every((ts) => ts <= cutoff)) {
+          this.buckets.delete(k);
+        }
+      }
+    }
+    return true;
+  }
 }
 
 /**

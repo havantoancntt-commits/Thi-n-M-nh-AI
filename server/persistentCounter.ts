@@ -20,11 +20,17 @@ import {
 
 const KEY_LIFETIME = 'tm:visits:lifetime';
 const KEY_DAILY_PREFIX = 'tm:visits:daily:';
+const KEY_VIEWS_LIFETIME = 'tm:views:lifetime';
+const KEY_VIEWS_DAILY_PREFIX = 'tm:views:daily:';
 const KEY_UNIQUE_PREFIX = 'tm:visits:unique:';
 const KEY_PEAK_PREFIX = 'tm:presence:peak:';
 const KEY_ONLINE_ZSET = 'tm:presence:online';
 const KEY_SESSION_LOCK_PREFIX = 'tm:visits:lock:';
 const KEY_SEEDED = 'tm:visits:seeded_v1';
+
+// Atomic max update prevents concurrent serverless instances from overwriting a higher daily peak.
+const LUA_UPDATE_MAX =
+  "local cur = tonumber(redis.call('GET', KEYS[1]) or '0') local nextVal = tonumber(ARGV[1]) if nextVal > cur then redis.call('SET', KEYS[1], nextVal, 'EX', ARGV[2]) return nextVal end return cur";
 
 const SESSION_LOCK_SEC = Math.floor(VISIT_SESSION_TIMEOUT_MS / 1000);
 const DAILY_RETENTION_SEC = 400 * 86_400; // keep daily counters 400 days; lifetime key never expires
@@ -112,6 +118,7 @@ async function ensureSeededFromRealBaseline(
 export async function recordKvVisit(params: {
   sessionId: string;
   seedLifetime?: number;
+  isScreenView?: boolean;
   nowMs?: number;
   config?: PersistentKvConfig | null;
   fetchFn?: FetchLike;
@@ -145,9 +152,10 @@ export async function recordKvVisit(params: {
   const counted = step1[0]?.result === 'OK';
   const onlineNow = asNonNegativeInt(step1[3]?.result);
   const prevPeak = asNonNegativeInt(step1[4]?.result);
-  const peakOnlineToday = Math.max(onlineNow, prevPeak);
+  let peakOnlineToday = Math.max(onlineNow, prevPeak);
 
-  // Step 2: Increment lifetime + daily + unique sets only if this is a genuinely new 30m visit
+  // Step 2: Increment lifetime + daily + unique sets only if this is a genuinely new 30m visit.
+  // Screen views are tracked independently and never inflate visit counts.
   const cmds: (string | number)[][] = [];
   if (counted) {
     cmds.push(['INCR', KEY_LIFETIME]);
@@ -159,9 +167,23 @@ export async function recordKvVisit(params: {
     cmds.push(['GET', KEY_LIFETIME]);
     cmds.push(['GET', `${KEY_DAILY_PREFIX}${dateKey}`]);
   }
+  const uniqueIdx = cmds.length;
   cmds.push(['SCARD', `${KEY_UNIQUE_PREFIX}${dateKey}`]);
-  if (peakOnlineToday > prevPeak) {
-    cmds.push(['SET', `${KEY_PEAK_PREFIX}${dateKey}`, peakOnlineToday, 'EX', DAILY_RETENTION_SEC]);
+
+  const viewsLifetimeIdx = cmds.length;
+  if (params.isScreenView) {
+    cmds.push(['INCR', KEY_VIEWS_LIFETIME]);
+    cmds.push(['INCR', `${KEY_VIEWS_DAILY_PREFIX}${dateKey}`]);
+    cmds.push(['EXPIRE', `${KEY_VIEWS_DAILY_PREFIX}${dateKey}`, DAILY_RETENTION_SEC]);
+  } else {
+    cmds.push(['GET', KEY_VIEWS_LIFETIME]);
+    cmds.push(['GET', `${KEY_VIEWS_DAILY_PREFIX}${dateKey}`]);
+  }
+  const viewsDailyIdx = viewsLifetimeIdx + 1;
+
+  const peakEvalIdx = onlineNow > prevPeak ? cmds.length : -1;
+  if (peakEvalIdx >= 0) {
+    cmds.push(['EVAL', LUA_UPDATE_MAX, 1, `${KEY_PEAK_PREFIX}${dateKey}`, onlineNow, DAILY_RETENTION_SEC]);
   }
 
   const step2 = await execPipeline(config, cmds, fetchFn);
@@ -169,8 +191,13 @@ export async function recordKvVisit(params: {
 
   const totalVisits = asNonNegativeInt(step2[0]?.result);
   const todayVisits = asNonNegativeInt(step2[1]?.result);
-  const uniqueIdx = counted ? 5 : 2;
   const uniqueSessionsToday = asNonNegativeInt(step2[uniqueIdx]?.result);
+  const totalScreenViews = asNonNegativeInt(step2[viewsLifetimeIdx]?.result);
+  const screenViewsToday = asNonNegativeInt(step2[viewsDailyIdx]?.result);
+  if (peakEvalIdx >= 0) {
+    const evalPeak = asNonNegativeInt(step2[peakEvalIdx]?.result);
+    if (evalPeak > 0) peakOnlineToday = Math.max(peakOnlineToday, evalPeak);
+  }
 
   return {
     counted,
@@ -180,6 +207,8 @@ export async function recordKvVisit(params: {
       todayVisits,
       uniqueSessionsToday,
       totalVisits,
+      screenViewsToday,
+      totalScreenViews,
       dateKey,
       storageScope: 'GLOBAL_PERSISTENT_KV',
       updatedAt: new Date(nowMs).toISOString(),
@@ -211,6 +240,8 @@ export async function touchKvPresence(params: {
       ['GET', KEY_LIFETIME],
       ['GET', `${KEY_DAILY_PREFIX}${dateKey}`],
       ['SCARD', `${KEY_UNIQUE_PREFIX}${dateKey}`],
+      ['GET', KEY_VIEWS_DAILY_PREFIX + dateKey],
+      ['GET', KEY_VIEWS_LIFETIME],
     ],
     fetchFn
   );
@@ -218,13 +249,15 @@ export async function touchKvPresence(params: {
 
   const onlineNow = asNonNegativeInt(res[2]?.result);
   const prevPeak = asNonNegativeInt(res[3]?.result);
-  const peakOnlineToday = Math.max(onlineNow, prevPeak);
-  if (peakOnlineToday > prevPeak) {
-    await execPipeline(
+  let peakOnlineToday = Math.max(onlineNow, prevPeak);
+  if (onlineNow > prevPeak) {
+    const peakRes = await execPipeline(
       config,
-      [['SET', `${KEY_PEAK_PREFIX}${dateKey}`, peakOnlineToday, 'EX', DAILY_RETENTION_SEC]],
+      [['EVAL', LUA_UPDATE_MAX, 1, `${KEY_PEAK_PREFIX}${dateKey}`, onlineNow, DAILY_RETENTION_SEC]],
       fetchFn
     );
+    const evalPeak = asNonNegativeInt(peakRes?.[0]?.result);
+    if (evalPeak > 0) peakOnlineToday = Math.max(peakOnlineToday, evalPeak);
   }
 
   return {
@@ -233,6 +266,8 @@ export async function touchKvPresence(params: {
     todayVisits: asNonNegativeInt(res[5]?.result),
     uniqueSessionsToday: asNonNegativeInt(res[6]?.result),
     totalVisits: asNonNegativeInt(res[4]?.result),
+    screenViewsToday: asNonNegativeInt(res[7]?.result),
+    totalScreenViews: asNonNegativeInt(res[8]?.result),
     dateKey,
     storageScope: 'GLOBAL_PERSISTENT_KV',
     updatedAt: new Date(nowMs).toISOString(),
@@ -271,6 +306,8 @@ export async function readKvLiveStats(params?: {
       ['GET', KEY_LIFETIME],
       ['GET', `${KEY_DAILY_PREFIX}${dateKey}`],
       ['SCARD', `${KEY_UNIQUE_PREFIX}${dateKey}`],
+      ['GET', KEY_VIEWS_DAILY_PREFIX + dateKey],
+      ['GET', KEY_VIEWS_LIFETIME],
     ],
     fetchFn
   );
@@ -285,6 +322,8 @@ export async function readKvLiveStats(params?: {
     todayVisits: asNonNegativeInt(res[4]?.result),
     uniqueSessionsToday: asNonNegativeInt(res[5]?.result),
     totalVisits: asNonNegativeInt(res[3]?.result),
+    screenViewsToday: asNonNegativeInt(res[6]?.result),
+    totalScreenViews: asNonNegativeInt(res[7]?.result),
     dateKey,
     storageScope: 'GLOBAL_PERSISTENT_KV',
     updatedAt: new Date(nowMs).toISOString(),

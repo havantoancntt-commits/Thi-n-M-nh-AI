@@ -436,13 +436,19 @@ export function AdminConsoleScreen({
 
                 <div className="rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/70 p-3.5">
                   <p className="text-[10.5px] uppercase tracking-[0.1em] text-slate-400">
-                    {isVi ? 'Phiên duy nhất hôm nay' : 'Unique Sessions Today'}
+                    {isVi ? 'Khách duy nhất hôm nay' : 'Unique Visitors Today'}
                   </p>
                   <p className="mt-1 font-mono text-3xl font-semibold tabular-nums text-sky-300">
                     {overview.livePresence.uniqueSessionsToday}
                   </p>
                   <p className="mt-0.5 text-[11px] text-slate-400">
-                    {isVi ? 'Mã băm SHA-256, không lưu IP' : 'SHA-256 hashed, zero IPs'}
+                    {typeof overview.livePresence.returningSessionsToday === 'number'
+                      ? isVi
+                        ? `${overview.livePresence.returningSessionsToday} quay lại · Mã băm SHA-256`
+                        : `${overview.livePresence.returningSessionsToday} returning · SHA-256`
+                      : isVi
+                        ? 'Mã băm SHA-256, không lưu IP'
+                        : 'SHA-256 hashed, zero IPs'}
                   </p>
                 </div>
 
@@ -526,9 +532,23 @@ export function AdminConsoleScreen({
             {[
               { label: isVi ? 'Tổng người dùng' : 'Total Users', value: overview.totals.users, sub: `${overview.totals.verifiedGoogleUsers} Google verified` },
               { label: isVi ? 'Hoạt động 24h' : 'Active 24h', value: overview.totals.activeUsers24h, sub: `${overview.totals.activeUsers7d} / 7 ngày` },
-              { label: isVi ? 'Lượt truy cập hôm nay' : 'Visits Today', value: overview.totals.todayVisits, sub: isVi ? `Tổng tích lũy: ${overview.totals.totalVisits}` : `Total: ${overview.totals.totalVisits}` },
-              { label: isVi ? 'Phiên duy nhất (7d)' : 'Unique Sessions', value: overview.totals.uniqueSessions7d, sub: isVi ? 'Ẩn danh không lưu IP' : 'Privacy-safe' },
-              { label: isVi ? 'Dự báo Sổ cái' : 'Ledger Forecasts', value: overview.totals.predictionsTotal, sub: `${overview.totals.predictionsVerified} đã xác minh` },
+              {
+                label: isVi ? 'Lượt truy cập thực (hôm nay)' : 'Real Visits Today',
+                value: overview.totals.todayVisits,
+                sub: isVi ? `Tổng tích lũy: ${overview.totals.totalVisits}` : `Lifetime: ${overview.totals.totalVisits}`,
+              },
+              {
+                label: isVi ? 'Lượt xem màn hình' : 'Screen Views',
+                value: overview.totals.totalScreenViews ?? overview.totals.totalVisits,
+                sub: isVi
+                  ? `${overview.totals.screenViewsToday ?? 0} hôm nay · ${overview.totals.avgViewsPerVisit ?? 0}/lượt`
+                  : `${overview.totals.screenViewsToday ?? 0} today · ${overview.totals.avgViewsPerVisit ?? 0}/visit`,
+              },
+              {
+                label: isVi ? 'Khách duy nhất (7d)' : 'Unique Visitors (7d)',
+                value: overview.totals.uniqueSessions7d,
+                sub: isVi ? 'Lọc bot · Chuẩn 30 phút' : 'Bot-filtered · 30m rule',
+              },
               { label: isVi ? 'Thiết bị bật Push' : 'Push Opt-in', value: overview.totals.pushSubscribers, sub: `${overview.totals.notificationsRead}/${overview.totals.notificationsSent} đã đọc` },
             ].map((stat) => (
               <Panel key={stat.label} className="space-y-1">

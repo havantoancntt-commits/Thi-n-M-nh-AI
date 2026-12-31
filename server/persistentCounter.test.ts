@@ -76,6 +76,17 @@ function makeFakeRedis() {
         out.push({ result: removed });
       } else if (op === 'ZCARD') {
         out.push({ result: zsets.get(key)?.size ?? 0 });
+      } else if (op === 'EVAL') {
+        // Simulates LUA_UPDATE_MAX: EVAL script 1 targetKey nextVal ttl
+        const targetKey = String(cmd[3]);
+        const nextVal = Number(cmd[4]);
+        const cur = Number(kv.get(targetKey) ?? 0) || 0;
+        if (nextVal > cur) {
+          kv.set(targetKey, String(nextVal));
+          out.push({ result: nextVal });
+        } else {
+          out.push({ result: cur });
+        }
       } else {
         out.push({ result: null });
       }
@@ -128,6 +139,7 @@ test('recordKvVisit seeds once from real baseline, increments once per 30m sessi
   const first = await recordKvVisit({
     sessionId: 'visitor-alpha',
     seedLifetime: 153,
+    isScreenView: true,
     nowMs: t0,
     config: TEST_CONFIG,
     fetchFn: fake.fetchFn,
@@ -138,12 +150,15 @@ test('recordKvVisit seeds once from real baseline, increments once per 30m sessi
   assert.equal(first.stats.totalVisits, 154);
   assert.equal(first.stats.todayVisits, 1);
   assert.equal(first.stats.uniqueSessionsToday, 1);
+  assert.equal(first.stats.screenViewsToday, 1);
+  assert.equal(first.stats.totalScreenViews, 1);
   assert.equal(first.stats.onlineNow, 1);
 
-  // Repeat visit from SAME visitor inside 30m does NOT increment lifetime or daily counters
+  // Repeat screen view from SAME visitor inside 30m increments screenViews ONLY, NOT visits
   const repeat = await recordKvVisit({
     sessionId: 'visitor-alpha',
     seedLifetime: 999, // even a higher seed after seeded_v1 must NOT overwrite KV
+    isScreenView: true,
     nowMs: t0 + 120_000,
     config: TEST_CONFIG,
     fetchFn: fake.fetchFn,
@@ -153,10 +168,13 @@ test('recordKvVisit seeds once from real baseline, increments once per 30m sessi
   assert.equal(repeat.stats.totalVisits, 154);
   assert.equal(repeat.stats.todayVisits, 1);
   assert.equal(repeat.stats.uniqueSessionsToday, 1);
+  assert.equal(repeat.stats.screenViewsToday, 2);
+  assert.equal(repeat.stats.totalScreenViews, 2);
 
   // Second distinct visitor increments lifetime to 155 and online to 2
   const second = await recordKvVisit({
     sessionId: 'visitor-beta',
+    isScreenView: true,
     nowMs: t0 + 130_000,
     config: TEST_CONFIG,
     fetchFn: fake.fetchFn,
@@ -166,6 +184,8 @@ test('recordKvVisit seeds once from real baseline, increments once per 30m sessi
   assert.equal(second.stats.totalVisits, 155);
   assert.equal(second.stats.todayVisits, 2);
   assert.equal(second.stats.uniqueSessionsToday, 2);
+  assert.equal(second.stats.screenViewsToday, 3);
+  assert.equal(second.stats.totalScreenViews, 3);
   assert.equal(second.stats.onlineNow, 2);
   assert.equal(second.stats.peakOnlineToday, 2);
 

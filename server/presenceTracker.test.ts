@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  NewVisitIpLimiter,
   ONLINE_TTL_MS,
   PresenceTracker,
   VISIT_SESSION_TIMEOUT_MS,
@@ -8,7 +9,9 @@ import {
   getVietnamDateKey,
   hashSessionId,
   isKnownCrawlerUserAgent,
+  isValidSessionId,
   pruneDailyCountsWithArchive,
+  recomputeCanonicalDailyVisits,
   reconcileMonotonicTotal,
 } from './presenceTracker';
 
@@ -20,6 +23,15 @@ test('hashSessionId produces deterministic 16-char hex digest without leaking ra
   assert.ok(!h1.includes('session'));
 });
 
+test('isValidSessionId accepts UUIDs/safe IDs and rejects malformed or short spam IDs', () => {
+  assert.equal(isValidSessionId('550e8400-e29b-41d4-a716-446655440000'), true);
+  assert.equal(isValidSessionId('sid_1735600000_abcd'), true);
+  assert.equal(isValidSessionId('abc'), false);
+  assert.equal(isValidSessionId('bad id with spaces!'), false);
+  assert.equal(isValidSessionId('a'.repeat(129)), false);
+  assert.equal(isValidSessionId(null), false);
+});
+
 test('getVietnamDateKey shifts UTC timestamps to Asia/Ho_Chi_Minh (UTC+7)', () => {
   // 2026-12-27T18:30:00Z is already 2026-12-28 01:30 in Vietnam (UTC+7)
   const utcEvening = Date.parse('2026-12-27T18:30:00.000Z');
@@ -28,12 +40,42 @@ test('getVietnamDateKey shifts UTC timestamps to Asia/Ho_Chi_Minh (UTC+7)', () =
   assert.equal(getVietnamDateKey(utcMorning), '2026-12-27');
 });
 
-test('isKnownCrawlerUserAgent blocks search/AI bots while allowing real browsers', () => {
+test('isKnownCrawlerUserAgent blocks search/AI/headless/CLI/empty UAs while allowing real browsers', () => {
   assert.equal(isKnownCrawlerUserAgent('Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'), true);
   assert.equal(isKnownCrawlerUserAgent('Mozilla/5.0 AppleWebKit/537.36 (compatible; GPTBot/1.0)'), true);
+  assert.equal(isKnownCrawlerUserAgent('Mozilla/5.0 HeadlessChrome/131.0.0.0 Safari/537.36'), true);
+  assert.equal(isKnownCrawlerUserAgent('curl/8.7.1'), true);
+  assert.equal(isKnownCrawlerUserAgent('UptimeRobot/2.0'), true);
+  assert.equal(isKnownCrawlerUserAgent(''), true);
+  assert.equal(isKnownCrawlerUserAgent(undefined), true);
   assert.equal(isKnownCrawlerUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1'), false);
   assert.equal(isKnownCrawlerUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0'), false);
-  assert.equal(isKnownCrawlerUserAgent(undefined), false);
+});
+
+test('recomputeCanonicalDailyVisits accurately separates 30-min visits from raw screen views', () => {
+  const base = Date.parse('2026-12-28T03:00:00.000Z'); // 10:00 UTC+7
+  const events = [
+    { sessionHash: 'u1', timestamp: new Date(base).toISOString() },
+    { sessionHash: 'u1', timestamp: new Date(base + 10_000).toISOString() },
+    { sessionHash: 'u1', timestamp: new Date(base + 120_000).toISOString() },
+    { sessionHash: 'u2', timestamp: new Date(base + 60_000).toISOString() },
+    { sessionHash: 'u1', timestamp: new Date(base + VISIT_SESSION_TIMEOUT_MS + 5_000).toISOString() },
+  ];
+  const res = recomputeCanonicalDailyVisits(events);
+  assert.equal(res.totalVisits, 3);
+  assert.equal(res.dailyVisitCounts['2026-12-28'], 3);
+});
+
+test('NewVisitIpLimiter caps rapid synthetic session rotation per IP window', () => {
+  const limiter = new NewVisitIpLimiter(2, 60_000);
+  const t0 = 1_700_000_000_000;
+  assert.equal(limiter.allow('203.0.113.10', t0), true);
+  assert.equal(limiter.allow('203.0.113.10', t0 + 1_000), true);
+  assert.equal(limiter.allow('203.0.113.10', t0 + 2_000), false);
+  // Different IP is unaffected
+  assert.equal(limiter.allow('203.0.113.11', t0 + 2_000), true);
+  // Window expiry restores quota
+  assert.equal(limiter.allow('203.0.113.10', t0 + 61_000), true);
 });
 
 test('PresenceTracker tracks real active sessions, prunes expired TTL, and handles instant leave', () => {

@@ -60,7 +60,7 @@ import {
 } from './db';
 import { looksLikeJwt, verifyFirebaseIdTokenRS256 } from './firebaseTokenVerifier';
 import { convertLunarToSolar } from '../src/lib/calculations/calendar';
-import { isKnownCrawlerUserAgent } from './presenceTracker';
+import { NewVisitIpLimiter, isKnownCrawlerUserAgent, isValidSessionId } from './presenceTracker';
 import { getVapidPublicInfo, sendWebPushMessage } from './pushService';
 import { isWithinQuietHours } from '../src/lib/notifications/smartEngine';
 import { getAiGatewayStatus, runSmartCouncilGateway } from './aiGateway';
@@ -343,7 +343,7 @@ const consentSchema = z.object({
 });
 
 const visitTelemetrySchema = z.object({
-  sessionId: z.string().min(6).max(128),
+  sessionId: z.string().refine(isValidSessionId, { message: 'INVALID_SESSION_ID' }),
   screen: z.string().min(1).max(40),
   device: z.enum(['mobile', 'desktop', 'tablet']).default('desktop'),
   lang: z.enum(['vi', 'en']).default('vi'),
@@ -351,14 +351,14 @@ const visitTelemetrySchema = z.object({
 });
 
 const presenceHeartbeatSchema = z.object({
-  sessionId: z.string().min(6).max(128),
+  sessionId: z.string().refine(isValidSessionId, { message: 'INVALID_SESSION_ID' }),
   screen: z.string().min(1).max(40),
   device: z.enum(['mobile', 'desktop', 'tablet']).default('desktop'),
   lang: z.enum(['vi', 'en']).default('vi'),
 });
 
 const presenceLeaveSchema = z.object({
-  sessionId: z.string().min(6).max(128),
+  sessionId: z.string().refine(isValidSessionId, { message: 'INVALID_SESSION_ID' }),
 });
 
 const notificationPrefsSchema = z.object({
@@ -414,10 +414,22 @@ const ALLOWED_SCREENS = new Set<ScreenId>([
   'forecast',
   'ledger',
   'calibration',
+  'personal-codex',
+  'decade-map',
+  'bias-court',
+  'astrolabe',
+  'life-chronicle',
+  'annual-events',
+  'sanctuary',
+  'pattern-radar',
+  'meridian-atlas',
+  'solar-compass',
   'report',
   'settings',
   'admin',
 ]);
+
+const newVisitIpLimiter = new NewVisitIpLimiter(12, 10 * 60 * 1000);
 
 const adminBroadcastSchema = z.object({
   audience: z.enum(['all', 'pending_predictions', 'missing_birth', 'push_only', 'single']),
@@ -1217,6 +1229,7 @@ export function createApiApp() {
     const safeScreen = ALLOWED_SCREENS.has(parsed.data.screen as ScreenId)
       ? parsed.data.screen
       : 'dashboard';
+    const allowNewVisitIncrement = newVisitIpLimiter.allow(extractClientIp(req));
     const localResult = recordVisitEvent({
       sessionId: parsed.data.sessionId,
       userId: maybeUser?.id ?? null,
@@ -1224,10 +1237,12 @@ export function createApiApp() {
       device: parsed.data.device,
       lang: parsed.data.lang,
       referrerHost: parsed.data.referrerHost ?? null,
+      allowNewVisitIncrement,
     });
     const kvResult = await recordKvVisit({
       sessionId: parsed.data.sessionId,
       seedLifetime: localResult.stats.totalVisits,
+      isScreenView: localResult.isScreenView,
     });
     res.setHeader('Cache-Control', 'no-store');
     res.json({ stats: kvResult?.stats ?? localResult.stats });

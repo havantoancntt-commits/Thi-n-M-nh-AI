@@ -141,7 +141,7 @@ function getAnonSessionId(): string {
     const saved =
       window.localStorage.getItem('tm_visitor_sid') ||
       window.sessionStorage.getItem('tm_anon_sid');
-    if (saved && saved.length >= 8) {
+    if (saved && /^[a-zA-Z0-9_-]{12,128}$/.test(saved)) {
       memSessionId = saved;
       window.localStorage.setItem('tm_visitor_sid', saved);
       return saved;
@@ -167,12 +167,35 @@ function detectDevice(): 'mobile' | 'desktop' | 'tablet' {
   return 'desktop';
 }
 
+const CLIENT_VISIT_DEDUPE_MS = 2_000;
+let lastVisitTrackAtMs = 0;
+let lastTrackedScreen: string | null = null;
+let lastTrackedScreenAtMs = 0;
+
+export function getLastVisitTrackAtMs(): number {
+  return lastVisitTrackAtMs;
+}
+
 export function trackVisitEvent(params: {
   screen: ScreenId;
   lang: Language;
   token?: string | null;
 }): void {
   if (typeof window === 'undefined') return;
+  if (
+    typeof document !== 'undefined' &&
+    (document.visibilityState as string) === 'prerender'
+  ) {
+    return;
+  }
+  const nowMs = Date.now();
+  if (lastTrackedScreen === params.screen && nowMs - lastTrackedScreenAtMs < CLIENT_VISIT_DEDUPE_MS) {
+    return;
+  }
+  lastTrackedScreen = params.screen;
+  lastTrackedScreenAtMs = nowMs;
+  lastVisitTrackAtMs = nowMs;
+
   let referrerHost: string | null = null;
   try {
     if (document.referrer) {

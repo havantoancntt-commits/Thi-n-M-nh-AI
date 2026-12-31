@@ -11,7 +11,11 @@ var ONLINE_TTL_MS = 9e4;
 var VISIT_SESSION_TIMEOUT_MS = 30 * 60 * 1e3;
 var VISIT_DEDUPE_WINDOW_MS = 3e3;
 var VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1e3;
-var CRAWLER_UA_PATTERN = /googlebot|bingbot|gptbot|claudebot|oai-searchbot|yandexbot|duckduckbot|baiduspider|ahrefsbot|semrushbot|applebot|bytespider|petalbot|facebookexternalhit|twitterbot|discordbot|slackbot|slurp|mj12bot|dotbot|perplexitybot|ccbot/i;
+var CRAWLER_UA_PATTERN = /googlebot|bingbot|bingpreview|gptbot|claudebot|oai-searchbot|chatgpt-user|anthropic-ai|yandexbot|duckduckbot|baiduspider|ahrefsbot|semrushbot|applebot|bytespider|petalbot|facebookexternalhit|meta-externalagent|meta-externalfetcher|twitterbot|discordbot|slackbot|slurp|mj12bot|dotbot|perplexitybot|ccbot|amazonbot|linkedinbot|embedly|whatsapp|telegrambot|zalobot|skypeuripreview|diffbot|omgili|scrapy|archive\.org_bot|ia_archiver|sogou|exabot|headlesschrome|chrome-lighthouse|lighthouse|pagespeed|uptimerobot|pingdom|statuscake|betteruptime|datadog|newrelic|curl\/|wget\/|python-requests|python-urllib|httpx|aiohttp|node-fetch|undici|axios\/|go-http-client|okhttp|java\/|playwright|puppeteer|selenium|phantomjs/i;
+var SESSION_ID_PATTERN = /^[a-zA-Z0-9_-]{12,128}$/;
+function isValidSessionId(raw) {
+  return typeof raw === "string" && SESSION_ID_PATTERN.test(raw);
+}
 function hashSessionId(sessionId) {
   return crypto.createHash("sha256").update(sessionId.slice(0, 128)).digest("hex").slice(0, 16);
 }
@@ -19,9 +23,60 @@ function getVietnamDateKey(nowMs = Date.now()) {
   return new Date(nowMs + VIETNAM_OFFSET_MS).toISOString().slice(0, 10);
 }
 function isKnownCrawlerUserAgent(userAgent) {
-  if (!userAgent) return false;
-  return CRAWLER_UA_PATTERN.test(userAgent);
+  if (!userAgent) return true;
+  const trimmed = userAgent.trim();
+  if (trimmed.length < 12) return true;
+  return CRAWLER_UA_PATTERN.test(trimmed);
 }
+function recomputeCanonicalDailyVisits(events) {
+  const parsed = events.map((e) => ({
+    sessionHash: e.sessionHash,
+    ts: Date.parse(e.timestamp)
+  })).filter((e) => Boolean(e.sessionHash) && Number.isFinite(e.ts)).sort((a, b) => a.ts - b.ts);
+  const lastVisitByHash = /* @__PURE__ */ new Map();
+  const dailyVisitCounts = {};
+  let totalVisits = 0;
+  for (const item of parsed) {
+    const prev = lastVisitByHash.get(item.sessionHash);
+    if (typeof prev !== "number" || item.ts - prev >= VISIT_SESSION_TIMEOUT_MS) {
+      lastVisitByHash.set(item.sessionHash, item.ts);
+      const dayKey = getVietnamDateKey(item.ts);
+      dailyVisitCounts[dayKey] = (dailyVisitCounts[dayKey] ?? 0) + 1;
+      totalVisits += 1;
+    }
+  }
+  return { dailyVisitCounts, totalVisits };
+}
+var NewVisitIpLimiter = class {
+  constructor(maxPerWindow = 10, windowMs = 10 * 60 * 1e3) {
+    this.buckets = /* @__PURE__ */ new Map();
+    this.maxPerWindow = maxPerWindow;
+    this.windowMs = windowMs;
+  }
+  hashKey(rawIp) {
+    return crypto.createHash("sha256").update(`tm-visit-ip-v1:${rawIp.slice(0, 80)}`).digest("hex").slice(0, 14);
+  }
+  allow(rawIp, nowMs = Date.now()) {
+    const key = this.hashKey(rawIp || "unknown");
+    const cutoff = nowMs - this.windowMs;
+    const prev = this.buckets.get(key) ?? [];
+    const active = prev.filter((ts) => ts > cutoff);
+    if (active.length >= this.maxPerWindow) {
+      this.buckets.set(key, active);
+      return false;
+    }
+    active.push(nowMs);
+    this.buckets.set(key, active);
+    if (this.buckets.size > 5e3) {
+      for (const [k, arr] of this.buckets.entries()) {
+        if (arr.every((ts) => ts <= cutoff)) {
+          this.buckets.delete(k);
+        }
+      }
+    }
+    return true;
+  }
+};
 function reconcileMonotonicTotal(params) {
   const safeLifetime = Math.max(0, Math.floor(Number.isFinite(params.storedLifetime) ? params.storedLifetime : 0));
   const safeArchived = Math.max(
@@ -189,11 +244,14 @@ var PresenceTracker = class {
 // server/persistentCounter.ts
 var KEY_LIFETIME = "tm:visits:lifetime";
 var KEY_DAILY_PREFIX = "tm:visits:daily:";
+var KEY_VIEWS_LIFETIME = "tm:views:lifetime";
+var KEY_VIEWS_DAILY_PREFIX = "tm:views:daily:";
 var KEY_UNIQUE_PREFIX = "tm:visits:unique:";
 var KEY_PEAK_PREFIX = "tm:presence:peak:";
 var KEY_ONLINE_ZSET = "tm:presence:online";
 var KEY_SESSION_LOCK_PREFIX = "tm:visits:lock:";
 var KEY_SEEDED = "tm:visits:seeded_v1";
+var LUA_UPDATE_MAX = "local cur = tonumber(redis.call('GET', KEYS[1]) or '0') local nextVal = tonumber(ARGV[1]) if nextVal > cur then redis.call('SET', KEYS[1], nextVal, 'EX', ARGV[2]) return nextVal end return cur";
 var SESSION_LOCK_SEC = Math.floor(VISIT_SESSION_TIMEOUT_MS / 1e3);
 var DAILY_RETENTION_SEC = 400 * 86400;
 function getPersistentKvConfig(env = process.env) {
@@ -268,7 +326,7 @@ async function recordKvVisit(params) {
   const counted = step1[0]?.result === "OK";
   const onlineNow = asNonNegativeInt(step1[3]?.result);
   const prevPeak = asNonNegativeInt(step1[4]?.result);
-  const peakOnlineToday = Math.max(onlineNow, prevPeak);
+  let peakOnlineToday = Math.max(onlineNow, prevPeak);
   const cmds = [];
   if (counted) {
     cmds.push(["INCR", KEY_LIFETIME]);
@@ -280,16 +338,33 @@ async function recordKvVisit(params) {
     cmds.push(["GET", KEY_LIFETIME]);
     cmds.push(["GET", `${KEY_DAILY_PREFIX}${dateKey}`]);
   }
+  const uniqueIdx = cmds.length;
   cmds.push(["SCARD", `${KEY_UNIQUE_PREFIX}${dateKey}`]);
-  if (peakOnlineToday > prevPeak) {
-    cmds.push(["SET", `${KEY_PEAK_PREFIX}${dateKey}`, peakOnlineToday, "EX", DAILY_RETENTION_SEC]);
+  const viewsLifetimeIdx = cmds.length;
+  if (params.isScreenView) {
+    cmds.push(["INCR", KEY_VIEWS_LIFETIME]);
+    cmds.push(["INCR", `${KEY_VIEWS_DAILY_PREFIX}${dateKey}`]);
+    cmds.push(["EXPIRE", `${KEY_VIEWS_DAILY_PREFIX}${dateKey}`, DAILY_RETENTION_SEC]);
+  } else {
+    cmds.push(["GET", KEY_VIEWS_LIFETIME]);
+    cmds.push(["GET", `${KEY_VIEWS_DAILY_PREFIX}${dateKey}`]);
+  }
+  const viewsDailyIdx = viewsLifetimeIdx + 1;
+  const peakEvalIdx = onlineNow > prevPeak ? cmds.length : -1;
+  if (peakEvalIdx >= 0) {
+    cmds.push(["EVAL", LUA_UPDATE_MAX, 1, `${KEY_PEAK_PREFIX}${dateKey}`, onlineNow, DAILY_RETENTION_SEC]);
   }
   const step2 = await execPipeline(config, cmds, fetchFn);
   if (!step2) return null;
   const totalVisits = asNonNegativeInt(step2[0]?.result);
   const todayVisits = asNonNegativeInt(step2[1]?.result);
-  const uniqueIdx = counted ? 5 : 2;
   const uniqueSessionsToday = asNonNegativeInt(step2[uniqueIdx]?.result);
+  const totalScreenViews = asNonNegativeInt(step2[viewsLifetimeIdx]?.result);
+  const screenViewsToday = asNonNegativeInt(step2[viewsDailyIdx]?.result);
+  if (peakEvalIdx >= 0) {
+    const evalPeak = asNonNegativeInt(step2[peakEvalIdx]?.result);
+    if (evalPeak > 0) peakOnlineToday = Math.max(peakOnlineToday, evalPeak);
+  }
   return {
     counted,
     stats: {
@@ -298,6 +373,8 @@ async function recordKvVisit(params) {
       todayVisits,
       uniqueSessionsToday,
       totalVisits,
+      screenViewsToday,
+      totalScreenViews,
       dateKey,
       storageScope: "GLOBAL_PERSISTENT_KV",
       updatedAt: new Date(nowMs).toISOString()
@@ -320,20 +397,24 @@ async function touchKvPresence(params) {
       ["GET", `${KEY_PEAK_PREFIX}${dateKey}`],
       ["GET", KEY_LIFETIME],
       ["GET", `${KEY_DAILY_PREFIX}${dateKey}`],
-      ["SCARD", `${KEY_UNIQUE_PREFIX}${dateKey}`]
+      ["SCARD", `${KEY_UNIQUE_PREFIX}${dateKey}`],
+      ["GET", KEY_VIEWS_DAILY_PREFIX + dateKey],
+      ["GET", KEY_VIEWS_LIFETIME]
     ],
     fetchFn
   );
   if (!res) return null;
   const onlineNow = asNonNegativeInt(res[2]?.result);
   const prevPeak = asNonNegativeInt(res[3]?.result);
-  const peakOnlineToday = Math.max(onlineNow, prevPeak);
-  if (peakOnlineToday > prevPeak) {
-    await execPipeline(
+  let peakOnlineToday = Math.max(onlineNow, prevPeak);
+  if (onlineNow > prevPeak) {
+    const peakRes = await execPipeline(
       config,
-      [["SET", `${KEY_PEAK_PREFIX}${dateKey}`, peakOnlineToday, "EX", DAILY_RETENTION_SEC]],
+      [["EVAL", LUA_UPDATE_MAX, 1, `${KEY_PEAK_PREFIX}${dateKey}`, onlineNow, DAILY_RETENTION_SEC]],
       fetchFn
     );
+    const evalPeak = asNonNegativeInt(peakRes?.[0]?.result);
+    if (evalPeak > 0) peakOnlineToday = Math.max(peakOnlineToday, evalPeak);
   }
   return {
     onlineNow,
@@ -341,6 +422,8 @@ async function touchKvPresence(params) {
     todayVisits: asNonNegativeInt(res[5]?.result),
     uniqueSessionsToday: asNonNegativeInt(res[6]?.result),
     totalVisits: asNonNegativeInt(res[4]?.result),
+    screenViewsToday: asNonNegativeInt(res[7]?.result),
+    totalScreenViews: asNonNegativeInt(res[8]?.result),
     dateKey,
     storageScope: "GLOBAL_PERSISTENT_KV",
     updatedAt: new Date(nowMs).toISOString()
@@ -366,7 +449,9 @@ async function readKvLiveStats(params) {
       ["GET", `${KEY_PEAK_PREFIX}${dateKey}`],
       ["GET", KEY_LIFETIME],
       ["GET", `${KEY_DAILY_PREFIX}${dateKey}`],
-      ["SCARD", `${KEY_UNIQUE_PREFIX}${dateKey}`]
+      ["SCARD", `${KEY_UNIQUE_PREFIX}${dateKey}`],
+      ["GET", KEY_VIEWS_DAILY_PREFIX + dateKey],
+      ["GET", KEY_VIEWS_LIFETIME]
     ],
     fetchFn
   );
@@ -379,6 +464,8 @@ async function readKvLiveStats(params) {
     todayVisits: asNonNegativeInt(res[4]?.result),
     uniqueSessionsToday: asNonNegativeInt(res[5]?.result),
     totalVisits: asNonNegativeInt(res[3]?.result),
+    screenViewsToday: asNonNegativeInt(res[6]?.result),
+    totalScreenViews: asNonNegativeInt(res[7]?.result),
     dateKey,
     storageScope: "GLOBAL_PERSISTENT_KV",
     updatedAt: new Date(nowMs).toISOString()
@@ -3205,26 +3292,40 @@ function loadState() {
         u.role = isAllowedAdmin ? "admin" : "user";
         if (!u.status) u.status = "active";
       }
-      if (!loaded.dailyVisitCounts || typeof loaded.dailyVisitCounts !== "object") {
-        const counts = {};
-        for (const v of loaded.visitEvents) {
-          const ts = Date.parse(v.timestamp);
-          const day = Number.isNaN(ts) ? v.timestamp.slice(0, 10) : getVietnamDateKey(ts);
-          counts[day] = (counts[day] ?? 0) + 1;
-        }
-        loaded.dailyVisitCounts = counts;
-      }
       if (typeof loaded.archivedVisitsBeforeWindow !== "number") {
         loaded.archivedVisitsBeforeWindow = 0;
       }
-      loaded.totalVisitsLifetime = reconcileMonotonicTotal({
-        storedLifetime: loaded.totalVisitsLifetime ?? 0,
-        archivedBeforeWindow: loaded.archivedVisitsBeforeWindow,
-        dailyVisitCounts: loaded.dailyVisitCounts,
-        minFloor: loaded.visitEvents.length
-      });
       if (typeof loaded.totalScreenViewsLifetime !== "number") {
         loaded.totalScreenViewsLifetime = loaded.visitEvents.length;
+      }
+      if (loaded.visitMetricsVersion !== 2) {
+        const canonical = recomputeCanonicalDailyVisits(loaded.visitEvents);
+        const existingDaily = loaded.dailyVisitCounts ?? {};
+        const mergedDaily = { ...existingDaily };
+        for (const [day, count] of Object.entries(canonical.dailyVisitCounts)) {
+          mergedDaily[day] = count;
+        }
+        loaded.dailyVisitCounts = mergedDaily;
+        const dailyTotal = Object.values(mergedDaily).reduce(
+          (acc, val) => acc + (typeof val === "number" && Number.isFinite(val) && val > 0 ? Math.floor(val) : 0),
+          0
+        );
+        loaded.totalVisitsLifetime = loaded.archivedVisitsBeforeWindow + dailyTotal;
+        loaded.totalScreenViewsLifetime = Math.max(
+          loaded.totalScreenViewsLifetime ?? 0,
+          loaded.visitEvents.length
+        );
+        loaded.visitMetricsVersion = 2;
+        try {
+          saveState(loaded);
+        } catch {
+        }
+      } else {
+        loaded.totalVisitsLifetime = reconcileMonotonicTotal({
+          storedLifetime: loaded.totalVisitsLifetime ?? 0,
+          archivedBeforeWindow: loaded.archivedVisitsBeforeWindow,
+          dailyVisitCounts: loaded.dailyVisitCounts
+        });
       }
       if (!loaded.peakOnlineByDate || typeof loaded.peakOnlineByDate !== "object") {
         loaded.peakOnlineByDate = {};
@@ -3239,6 +3340,7 @@ function loadState() {
     console.error("Failed to read store file, initializing clean state:", err);
   }
   stateCache = ensureEmptyState();
+  stateCache.visitMetricsVersion = 2;
   return stateCache;
 }
 function saveState(state) {
@@ -3249,13 +3351,20 @@ function saveState(state) {
     if (fs.existsSync(DB_FILE)) {
       const diskRaw = fs.readFileSync(DB_FILE, "utf-8");
       const disk = JSON.parse(diskRaw);
-      const diskLifetime = reconcileMonotonicTotal({
-        storedLifetime: disk.totalVisitsLifetime ?? 0,
-        archivedBeforeWindow: disk.archivedVisitsBeforeWindow ?? 0,
-        dailyVisitCounts: disk.dailyVisitCounts,
-        minFloor: Array.isArray(disk.visitEvents) ? disk.visitEvents.length : 0
-      });
-      state.totalVisitsLifetime = Math.max(state.totalVisitsLifetime ?? 0, diskLifetime);
+      if (state.visitMetricsVersion === 2 && disk.visitMetricsVersion === 2) {
+        const diskLifetime = reconcileMonotonicTotal({
+          storedLifetime: disk.totalVisitsLifetime ?? 0,
+          archivedBeforeWindow: disk.archivedVisitsBeforeWindow ?? 0,
+          dailyVisitCounts: disk.dailyVisitCounts
+        });
+        state.totalVisitsLifetime = Math.max(state.totalVisitsLifetime ?? 0, diskLifetime);
+      }
+      if (typeof disk.totalScreenViewsLifetime === "number") {
+        state.totalScreenViewsLifetime = Math.max(
+          state.totalScreenViewsLifetime ?? 0,
+          disk.totalScreenViewsLifetime
+        );
+      }
       if (typeof disk.archivedVisitsBeforeWindow === "number") {
         state.archivedVisitsBeforeWindow = Math.max(
           state.archivedVisitsBeforeWindow ?? 0,
@@ -3810,10 +3919,11 @@ function recordVisitEvent(params) {
   if (onlineNow > (state.peakOnlineByDate[dateKey] ?? 0)) {
     state.peakOnlineByDate[dateKey] = onlineNow;
   }
-  const shouldCountVisit = presenceTracker.shouldCountVisit({
+  const candidateNewVisit = presenceTracker.shouldCountVisit({
     sessionHash,
     nowMs
   });
+  const shouldCountVisit = candidateNewVisit && (params.allowNewVisitIncrement ?? true);
   const shouldLogView = presenceTracker.shouldCountScreenView({
     sessionHash,
     screen: params.screen,
@@ -3861,7 +3971,7 @@ function recordVisitEvent(params) {
     lastPresenceFlushMs = nowMs;
     saveState(state);
   }
-  return { counted: shouldCountVisit, stats: computePublicLiveStats(state, nowMs) };
+  return { counted: shouldCountVisit, isScreenView: shouldLogView, stats: computePublicLiveStats(state, nowMs) };
 }
 function touchPresence(params) {
   const state = loadState();
@@ -3903,16 +4013,23 @@ function computePublicLiveStats(state, nowMs = Date.now()) {
   const { onlineNow } = presenceTracker.getOnlineBreakdown(nowMs);
   const peakOnlineToday = Math.max(onlineNow, state.peakOnlineByDate?.[dateKey] ?? 0);
   const uniqueToday = /* @__PURE__ */ new Set();
-  let fallbackTodayCount = 0;
+  const priorSessions = /* @__PURE__ */ new Set();
+  let screenViewsToday = 0;
   for (const v of state.visitEvents) {
     const ts = Date.parse(v.timestamp);
     const day = Number.isNaN(ts) ? v.timestamp.slice(0, 10) : getVietnamDateKey(ts);
     if (day === dateKey) {
       uniqueToday.add(v.sessionHash);
-      fallbackTodayCount += 1;
+      screenViewsToday += 1;
+    } else if (day < dateKey) {
+      priorSessions.add(v.sessionHash);
     }
   }
-  const todayVisits = state.dailyVisitCounts?.[dateKey] ?? fallbackTodayCount;
+  let returningSessionsToday = 0;
+  for (const hash of uniqueToday) {
+    if (priorSessions.has(hash)) returningSessionsToday += 1;
+  }
+  const todayVisits = Math.max(0, Math.floor(state.dailyVisitCounts?.[dateKey] ?? 0));
   const totalVisits = reconcileMonotonicTotal({
     storedLifetime: state.totalVisitsLifetime ?? 0,
     archivedBeforeWindow: state.archivedVisitsBeforeWindow ?? 0,
@@ -3924,6 +4041,9 @@ function computePublicLiveStats(state, nowMs = Date.now()) {
     todayVisits,
     uniqueSessionsToday: uniqueToday.size,
     totalVisits,
+    screenViewsToday,
+    totalScreenViews: Math.max(state.totalScreenViewsLifetime ?? 0, state.visitEvents.length),
+    returningSessionsToday,
     dateKey,
     storageScope: IS_SERVERLESS ? "SERVERLESS_EPHEMERAL" : "PERSISTENT_STORE",
     updatedAt: new Date(nowMs).toISOString()
@@ -4126,44 +4246,53 @@ function getAdminOverview(vapidMode, geminiConfigured) {
   const dailyMap = /* @__PURE__ */ new Map();
   for (let i = 13; i >= 0; i--) {
     const d = getVietnamDateKey(now - i * dayMs);
-    dailyMap.set(d, { visits: 0, sessions: /* @__PURE__ */ new Set() });
+    dailyMap.set(d, { screenViews: 0, sessions: /* @__PURE__ */ new Set() });
   }
   const screenCounts = /* @__PURE__ */ new Map();
   const deviceSplit = { mobile: 0, desktop: 0, tablet: 0 };
   const languageSplit = { vi: 0, en: 0 };
   const uniqueTodaySessions = /* @__PURE__ */ new Set();
-  let todayVisitsFallback = 0;
+  const priorSessions = /* @__PURE__ */ new Set();
+  let screenViewsToday = 0;
   for (const v of state.visitEvents) {
     const ts = Date.parse(v.timestamp);
     const day = Number.isNaN(ts) ? v.timestamp.slice(0, 10) : getVietnamDateKey(ts);
     if (day === todayStr) {
-      todayVisitsFallback += 1;
+      screenViewsToday += 1;
       uniqueTodaySessions.add(v.sessionHash);
+    } else if (day < todayStr) {
+      priorSessions.add(v.sessionHash);
     }
     const bucket = dailyMap.get(day);
     if (bucket) {
-      bucket.visits += 1;
+      bucket.screenViews += 1;
       bucket.sessions.add(v.sessionHash);
     }
     screenCounts.set(v.screen, (screenCounts.get(v.screen) ?? 0) + 1);
     deviceSplit[v.device] += 1;
     languageSplit[v.lang] += 1;
   }
+  let returningSessionsToday = 0;
+  for (const hash of uniqueTodaySessions) {
+    if (priorSessions.has(hash)) returningSessionsToday += 1;
+  }
   const dailyVisits14d = Array.from(dailyMap.entries()).map(([date, info]) => ({
     date,
-    visits: Math.max(info.visits, state.dailyVisitCounts?.[date] ?? 0),
+    visits: Math.max(0, Math.floor(state.dailyVisitCounts?.[date] ?? 0)),
     uniqueSessions: info.sessions.size
   }));
   const topScreens = Array.from(screenCounts.entries()).map(([screen, count]) => ({ screen, count })).sort((a, b) => b.count - a.count).slice(0, 8);
   const uniquePushUsers = new Set(state.pushSubscriptions.map((s) => s.userId)).size;
   const presence = presenceTracker.getOnlineBreakdown(now);
   const peakOnlineToday = Math.max(presence.onlineNow, state.peakOnlineByDate?.[todayStr] ?? 0);
-  const todayVisits = state.dailyVisitCounts?.[todayStr] ?? todayVisitsFallback;
+  const todayVisits = Math.max(0, Math.floor(state.dailyVisitCounts?.[todayStr] ?? 0));
   const totalVisits = reconcileMonotonicTotal({
     storedLifetime: state.totalVisitsLifetime ?? 0,
     archivedBeforeWindow: state.archivedVisitsBeforeWindow ?? 0,
     dailyVisitCounts: state.dailyVisitCounts
   });
+  const totalScreenViews = Math.max(state.totalScreenViewsLifetime ?? 0, state.visitEvents.length);
+  const avgViewsPerVisit = totalVisits > 0 ? Math.round(totalScreenViews / totalVisits * 10) / 10 : 0;
   return {
     generatedAt: new Date(now).toISOString(),
     adminEmail: SYSTEM_ADMIN_EMAIL,
@@ -4176,6 +4305,9 @@ function getAdminOverview(vapidMode, geminiConfigured) {
       totalVisits,
       todayVisits,
       uniqueSessions7d: new Set(visits7d.map((v) => v.sessionHash)).size,
+      totalScreenViews,
+      screenViewsToday,
+      avgViewsPerVisit,
       predictionsTotal: state.predictions.length,
       predictionsVerified: state.predictions.filter((p) => Boolean(p.outcome)).length,
       councilSessionsTotal: state.councilSessions.length,
@@ -4190,6 +4322,7 @@ function getAdminOverview(vapidMode, geminiConfigured) {
       onlineScreens: presence.onlineScreens,
       peakOnlineToday,
       uniqueSessionsToday: uniqueTodaySessions.size,
+      returningSessionsToday,
       storageScope: IS_SERVERLESS ? "SERVERLESS_EPHEMERAL" : "PERSISTENT_STORE"
     },
     dailyVisits14d,
@@ -7431,20 +7564,20 @@ var consentSchema = z5.object({
   aiCouncilProcessing: z5.boolean()
 });
 var visitTelemetrySchema = z5.object({
-  sessionId: z5.string().min(6).max(128),
+  sessionId: z5.string().refine(isValidSessionId, { message: "INVALID_SESSION_ID" }),
   screen: z5.string().min(1).max(40),
   device: z5.enum(["mobile", "desktop", "tablet"]).default("desktop"),
   lang: z5.enum(["vi", "en"]).default("vi"),
   referrerHost: z5.string().max(120).optional().nullable()
 });
 var presenceHeartbeatSchema = z5.object({
-  sessionId: z5.string().min(6).max(128),
+  sessionId: z5.string().refine(isValidSessionId, { message: "INVALID_SESSION_ID" }),
   screen: z5.string().min(1).max(40),
   device: z5.enum(["mobile", "desktop", "tablet"]).default("desktop"),
   lang: z5.enum(["vi", "en"]).default("vi")
 });
 var presenceLeaveSchema = z5.object({
-  sessionId: z5.string().min(6).max(128)
+  sessionId: z5.string().refine(isValidSessionId, { message: "INVALID_SESSION_ID" })
 });
 var notificationPrefsSchema = z5.object({
   pushEnabled: z5.boolean(),
@@ -7496,10 +7629,21 @@ var ALLOWED_SCREENS = /* @__PURE__ */ new Set([
   "forecast",
   "ledger",
   "calibration",
+  "personal-codex",
+  "decade-map",
+  "bias-court",
+  "astrolabe",
+  "life-chronicle",
+  "annual-events",
+  "sanctuary",
+  "pattern-radar",
+  "meridian-atlas",
+  "solar-compass",
   "report",
   "settings",
   "admin"
 ]);
+var newVisitIpLimiter = new NewVisitIpLimiter(12, 10 * 60 * 1e3);
 var adminBroadcastSchema = z5.object({
   audience: z5.enum(["all", "pending_predictions", "missing_birth", "push_only", "single"]),
   targetUserId: z5.string().max(120).optional(),
@@ -8174,17 +8318,20 @@ data: ${JSON.stringify(data)}
     }
     const maybeUser = getUserByToken(extractBearer(req));
     const safeScreen = ALLOWED_SCREENS.has(parsed.data.screen) ? parsed.data.screen : "dashboard";
+    const allowNewVisitIncrement = newVisitIpLimiter.allow(extractClientIp(req));
     const localResult = recordVisitEvent({
       sessionId: parsed.data.sessionId,
       userId: maybeUser?.id ?? null,
       screen: safeScreen,
       device: parsed.data.device,
       lang: parsed.data.lang,
-      referrerHost: parsed.data.referrerHost ?? null
+      referrerHost: parsed.data.referrerHost ?? null,
+      allowNewVisitIncrement
     });
     const kvResult = await recordKvVisit({
       sessionId: parsed.data.sessionId,
-      seedLifetime: localResult.stats.totalVisits
+      seedLifetime: localResult.stats.totalVisits,
+      isScreenView: localResult.isScreenView
     });
     res.setHeader("Cache-Control", "no-store");
     res.json({ stats: kvResult?.stats ?? localResult.stats });
