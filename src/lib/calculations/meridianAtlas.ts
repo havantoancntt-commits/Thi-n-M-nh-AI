@@ -12,6 +12,7 @@
 import type { NatalChart } from './astrology';
 import type { BatTrachReport } from './numerology';
 import { jdFromDate } from './calendar';
+import { computeDaySolarSchedule } from './solarCompass';
 import type { BirthProfile, Language } from '../types';
 
 export interface AtlasCity {
@@ -207,37 +208,15 @@ export function dayOfYearUtc(date: Date): number {
 /**
  * Compute True Solar Time offset, Equation of Time, Sunrise/Solar Noon/Sunset,
  * and local golden windows shifted accurately to destination longitude.
+ * Delegates to the single canonical NOAA 5-term solver in solarCompass.ts
+ * so Meridian Atlas and AR Compass always agree to the exact minute.
  */
 export function computeLocalSolarMetrics(
   city: AtlasCity,
   refDate: Date = new Date()
 ): LocalSolarMetrics {
-  const doy = dayOfYearUtc(refDate);
-  const B = ((360 / 365) * (doy - 81)) * DEG;
-  const eot = 9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B);
-  const lonOffset = (city.lon - city.tzOffset * 15) * 4;
-  const totalSolarOffset = lonOffset + eot;
-
-  // Solar declination approximation (degrees)
-  const decDeg = -23.44 * Math.cos(((360 / 365) * (doy + 10)) * DEG);
-  const decRad = decDeg * DEG;
-  const latRad = city.lat * DEG;
-
-  const noonMin = 720 - totalSolarOffset;
-  const cosH =
-    (Math.cos(90.833 * DEG) - Math.sin(latRad) * Math.sin(decRad)) /
-    (Math.cos(latRad) * Math.cos(decRad));
-
-  let sunriseClock: string | null = null;
-  let sunsetClock: string | null = null;
-  let dayLengthHours: number | null = null;
-
-  if (cosH >= -1 && cosH <= 1) {
-    const halfDayMin = (Math.acos(cosH) * RAD) * 4;
-    sunriseClock = formatClockFromMinutes(noonMin - halfDayMin);
-    sunsetClock = formatClockFromMinutes(noonMin + halfDayMin);
-    dayLengthHours = Number(((halfDayMin * 2) / 60).toFixed(1));
-  }
+  const s = computeDaySolarSchedule(city.lat, city.lon, city.tzOffset, refDate);
+  const totalSolarOffset = s.totalSolarOffsetMin;
 
   // Classical focus windows centered on True Solar morning (08:00) and afternoon (14:00)
   const morningStart = 8 * 60 - totalSolarOffset;
@@ -248,13 +227,13 @@ export function computeLocalSolarMetrics(
   ];
 
   return {
-    equationOfTimeMin: Number(eot.toFixed(1)),
-    longitudeOffsetMin: Number(lonOffset.toFixed(1)),
-    totalSolarOffsetMin: Number(totalSolarOffset.toFixed(1)),
-    sunriseClock,
-    solarNoonClock: formatClockFromMinutes(noonMin),
-    sunsetClock,
-    dayLengthHours,
+    equationOfTimeMin: s.equationOfTimeMin,
+    longitudeOffsetMin: s.longitudeOffsetMin,
+    totalSolarOffsetMin: s.totalSolarOffsetMin,
+    sunriseClock: s.sunriseClock,
+    solarNoonClock: s.solarNoonClock,
+    sunsetClock: s.sunsetClock,
+    dayLengthHours: s.dayLengthHours,
     goldenWindowsLocal,
   };
 }
