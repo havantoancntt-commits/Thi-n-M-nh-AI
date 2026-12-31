@@ -49,7 +49,7 @@ const WORKSPACE_SCREENS = new Set<ScreenId>([
   'dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis',
   'tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'palmistry', 'numerology', 'astrology',
   'psychology', 'career-wealth', 'relationships', 'council',
-  'timing-radar', 'forecast', 'ledger', 'calibration', 'personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'annual-events', 'sanctuary', 'report', 'settings', 'admin',
+  'timing-radar', 'forecast', 'ledger', 'calibration', 'personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'annual-events', 'sanctuary', 'pattern-radar', 'meridian-atlas', 'report', 'settings', 'admin',
 ]);
 
 function readSavedScreen(): ScreenId | null {
@@ -365,7 +365,7 @@ export default function App() {
       'dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis',
       'tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'palmistry', 'numerology', 'astrology',
       'psychology', 'career-wealth', 'relationships', 'council',
-      'timing-radar', 'forecast', 'ledger', 'calibration', 'personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'annual-events', 'sanctuary', 'report', 'settings',
+      'timing-radar', 'forecast', 'ledger', 'calibration', 'personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'annual-events', 'sanctuary', 'pattern-radar', 'meridian-atlas', 'report', 'settings',
     ]);
     const qsRaw = new URLSearchParams(window.location.search).get('screen') as ScreenId | null;
     const qsScreen = qsRaw && validDeepLinks.has(qsRaw) ? qsRaw : null;

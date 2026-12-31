@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   Award,
   Bell,
   BookOpen,
@@ -12,6 +13,7 @@ import {
   FileText,
   Flame,
   Gavel,
+  Globe2,
   Hand,
   Hash,
   Heart,
@@ -132,13 +134,15 @@ const AstrolabeScreen = lazy(() => import('./screens/AstrolabeScreen').then((m) 
 const LifeChronicleScreen = lazy(() => import('./screens/LifeChronicleScreen').then((m) => ({ default: m.LifeChronicleScreen })));
 const AnnualEventsScreen = lazy(() => import('./screens/AnnualEventsScreen').then((m) => ({ default: m.AnnualEventsScreen })));
 const SanctuaryScreen = lazy(() => import('./screens/SanctuaryScreen').then((m) => ({ default: m.SanctuaryScreen })));
+const PatternRadarScreen = lazy(() => import('./screens/PatternRadarScreen').then((m) => ({ default: m.PatternRadarScreen })));
+const MeridianAtlasScreen = lazy(() => import('./screens/MeridianAtlasScreen').then((m) => ({ default: m.MeridianAtlasScreen })));
 const AdminConsoleScreen = lazy(() => import('./screens/AdminConsoleScreen').then((m) => ({ default: m.AdminConsoleScreen })));
 
 const ALLOWED_SW_SCREENS = new Set<ScreenId>([
   'dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis',
   'tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'palmistry', 'numerology', 'astrology',
   'psychology', 'career-wealth', 'relationships', 'council',
-  'timing-radar', 'forecast', 'ledger', 'calibration', 'personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'annual-events', 'sanctuary', 'report', 'settings', 'admin',
+  'timing-radar', 'forecast', 'ledger', 'calibration', 'personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'annual-events', 'sanctuary', 'pattern-radar', 'meridian-atlas', 'report', 'settings', 'admin',
 ]);
 
 function ModuleFallback() {
@@ -151,7 +155,7 @@ function ModuleFallback() {
 
 const SIDEBAR_GROUPS: { titleVi: string; titleEn: string; items: ScreenId[] }[] = [
   { titleVi: 'Trung tâm', titleEn: 'Core', items: ['dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis'] },
-  { titleVi: 'Chiến lược độc quyền', titleEn: 'Exclusive Advisory', items: ['personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'annual-events', 'sanctuary'] },
+  { titleVi: 'Chiến lược độc quyền', titleEn: 'Exclusive Advisory', items: ['personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'annual-events', 'sanctuary', 'pattern-radar', 'meridian-atlas'] },
   { titleVi: 'Phương Đông', titleEn: 'Eastern', items: ['tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'palmistry', 'numerology'] },
   { titleVi: 'Phương Tây & Tâm lý', titleEn: 'Western & Human', items: ['astrology', 'psychology', 'career-wealth', 'relationships'] },
   { titleVi: 'AI & Kiểm chứng', titleEn: 'AI & Verification', items: ['council', 'timing-radar', 'forecast', 'ledger', 'calibration', 'report', 'settings'] },
@@ -185,6 +189,8 @@ const NAV_ICONS: Partial<Record<ScreenId, React.ReactNode>> = {
   'life-chronicle': <History className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   'annual-events': <CalendarClock className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   sanctuary: <Waves className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  'pattern-radar': <Activity className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  'meridian-atlas': <Globe2 className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   report: <FileText className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   settings: <Settings className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   admin: <Shield className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
@@ -783,6 +789,25 @@ export default function WorkspaceShell({
             birth={birth}
             batTu={batTu}
             dailyPulse={dailyPulse}
+            onNavigate={navigate}
+          />
+        );
+      case 'pattern-radar':
+        return (
+          <PatternRadarScreen
+            lang={lang}
+            user={user}
+            birth={birth}
+            onNavigate={navigate}
+          />
+        );
+      case 'meridian-atlas':
+        return (
+          <MeridianAtlasScreen
+            lang={lang}
+            birth={birth}
+            natal={natal}
+            batTrach={batTrach}
             onNavigate={navigate}
           />
         );

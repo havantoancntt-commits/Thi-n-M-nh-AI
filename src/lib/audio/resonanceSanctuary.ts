@@ -228,7 +228,7 @@ export const SANCTUARY_MODES: Record<SanctuaryMode, SanctuaryModeSpec> = {
     binauralHz: 10,
     binauralLabelVi: 'Sóng Alpha 10Hz · Tập trung tỉnh thức',
     binauralLabelEn: '10Hz Alpha · Calm alertness',
-    defaultMix: { harmony: 0.58, nature: 0.34, chimes: 0.42, binaural: 0.25 },
+    defaultMix: { harmony: 0.56, nature: 0.30, chimes: 0.68, binaural: 0.22 },
   },
   reset: {
     id: 'reset',
@@ -242,7 +242,7 @@ export const SANCTUARY_MODES: Record<SanctuaryMode, SanctuaryModeSpec> = {
     binauralHz: 7.83,
     binauralLabelVi: 'Nhịp Schumann 7.83Hz · Tái cân bằng',
     binauralLabelEn: '7.83Hz Schumann · Grounded reset',
-    defaultMix: { harmony: 0.62, nature: 0.42, chimes: 0.5, binaural: 0.2 },
+    defaultMix: { harmony: 0.58, nature: 0.36, chimes: 0.74, binaural: 0.18 },
   },
   sleep: {
     id: 'sleep',
@@ -256,7 +256,7 @@ export const SANCTUARY_MODES: Record<SanctuaryMode, SanctuaryModeSpec> = {
     binauralHz: 4,
     binauralLabelVi: 'Sóng Theta 4Hz · Thư giãn sâu',
     binauralLabelEn: '4Hz Theta · Deep wind-down',
-    defaultMix: { harmony: 0.5, nature: 0.55, chimes: 0.24, binaural: 0.18 },
+    defaultMix: { harmony: 0.48, nature: 0.46, chimes: 0.52, binaural: 0.15 },
   },
 };
 

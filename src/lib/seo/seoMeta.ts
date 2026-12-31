@@ -220,6 +220,24 @@ export const SCREEN_SEO_MAP: Partial<Record<ScreenId, SeoEntry>> = {
       'Real-time procedural 432Hz soundscape and breathing sacred geometry aligned to your balancing element, Solar Term, and daily rhythm.',
     canonicalPath: '/?screen=sanctuary',
   },
+  'pattern-radar': {
+    titleVi: 'Radar Quy Luật Cá Nhân | Thiên Mệnh AI',
+    titleEn: 'Personal Pattern Radar | Thiên Mệnh AI',
+    descriptionVi:
+      'Phân tích chu kỳ năng lượng thật từ Nhịp Ngày, Gương Quyết Định và Buồng Cộng Hưởng theo thứ, tuần trăng và Can Ngày.',
+    descriptionEn:
+      'Synthesize real logs from Daily Pulse, Decision Mirror, and Sanctuary against weekdays, lunar phases, and day stems.',
+    canonicalPath: '/?screen=pattern-radar',
+  },
+  'meridian-atlas': {
+    titleVi: 'Bản Đồ Địa – Khí Toàn Cầu | Thiên Mệnh AI',
+    titleEn: 'Global Meridian Atlas | Thiên Mệnh AI',
+    descriptionVi:
+      'Tính giờ Mặt Trời thật theo kinh độ, bình minh, hoàng hôn, phương hướng Bát Trạch và kinh tuyến thiên văn MC/IC cho 18 thành phố.',
+    descriptionEn:
+      'True Solar Time by longitude, sunrise/sunset, Eight Mansions bearings, and natal Astrocartography MC/IC lines across 18 global cities.',
+    canonicalPath: '/?screen=meridian-atlas',
+  },
   auth: {
     titleVi: 'Đăng Nhập Tài Khoản | Thiên Mệnh AI',
     titleEn: 'Sign In & Account Sync | Thiên Mệnh AI',

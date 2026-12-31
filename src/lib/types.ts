@@ -41,6 +41,8 @@ export type ScreenId =
   | 'life-chronicle'
   | 'annual-events'
   | 'sanctuary'
+  | 'pattern-radar'
+  | 'meridian-atlas'
   | 'report'
   | 'settings'
   | 'admin';

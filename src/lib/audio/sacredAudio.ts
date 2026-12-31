@@ -76,33 +76,41 @@ class SacredAudioEngine {
     return this.enabled;
   }
 
-  /** Warm synthesized Tibetan singing bowl chime (zero external audio files). */
-  public playSingingBowl(baseFreq = 432, duration = 3.8) {
+  /** Warm synthesized bronze Tibetan singing bowl chime (zero external audio files). */
+  public playSingingBowl(baseFreq = 216, duration = 6.2) {
     if (!this.enabled) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
 
     const now = ctx.currentTime;
-    // Authentic harmonic partial ratios with gentle beating
+    const warmFreq = baseFreq > 360 ? baseFreq / 2 : baseFreq;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 1280;
+    filter.Q.value = 0.5;
+    filter.connect(this.masterGain);
+
+    // Rich deep bronze partial structure with velvet attack & zero metallic buzz
     const partials: [number, number, number][] = [
-      [1, 0.14, duration],
-      [1.003, 0.08, duration * 0.92],
-      [2.71, 0.045, duration * 0.62],
-      [4.9, 0.018, duration * 0.38],
+      [0.5, 0.18, duration * 1.15],
+      [1, 0.28, duration],
+      [1.0022, 0.16, duration * 0.94],
+      [2.0, 0.085, duration * 0.65],
+      [2.756, 0.032, duration * 0.38],
     ];
 
     for (const [ratio, peak, tail] of partials) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(baseFreq * ratio, now);
+      osc.frequency.setValueAtTime(warmFreq * ratio, now);
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(peak, now + 0.065);
+      gain.gain.exponentialRampToValueAtTime(peak, now + 0.085);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + tail);
       osc.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(filter);
       osc.start(now);
-      osc.stop(now + tail + 0.08);
+      osc.stop(now + tail + 0.12);
     }
   }
 

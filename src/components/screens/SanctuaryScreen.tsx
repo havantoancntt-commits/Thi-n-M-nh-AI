@@ -85,7 +85,9 @@ export function SanctuaryScreen({
     SANCTUARY_MODES[recommendation.mode].defaultDurationMin
   );
   const [mix, setMix] = useState<SanctuaryMix>(SANCTUARY_MODES[recommendation.mode].defaultMix);
-  const [masterVolume, setMasterVolume] = useState<number>(0.72);
+  const [masterVolume, setMasterVolume] = useState<number>(0.85);
+  const [reverbLevel, setReverbLevel] = useState<number>(0.42);
+  const [breathBell, setBreathBell] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(false);
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -116,6 +118,8 @@ export function SanctuaryScreen({
   const elapsedRef = useRef(elapsedSec);
   const modeRef = useRef(mode);
   const elementRef = useRef(element);
+  const breathBellRef = useRef(breathBell);
+  const lastCycleRef = useRef<number>(0);
   const runStartWallRef = useRef<number>(0);
   const baseElapsedRef = useRef<number>(0);
   const activeElementInitRef = useRef(false);
@@ -124,6 +128,7 @@ export function SanctuaryScreen({
   elapsedRef.current = elapsedSec;
   modeRef.current = mode;
   elementRef.current = element;
+  breathBellRef.current = breathBell;
 
   // Reload logs when switching signed-in user
   useEffect(() => {
@@ -145,16 +150,17 @@ export function SanctuaryScreen({
     };
   }, []);
 
-  // Push live mixer / volume / element / mode updates to synth
+  // Push live mixer / volume / reverb / element / mode updates to synth
   useEffect(() => {
     if (!isPlaying) return;
     sanctuarySynth.updateConfig({
       element,
       mode,
       masterVolume: muted ? 0 : masterVolume,
+      reverbLevel,
       mix,
     });
-  }, [isPlaying, element, mode, masterVolume, muted, mix]);
+  }, [isPlaying, element, mode, masterVolume, reverbLevel, muted, mix]);
 
   const handleTogglePlay = useCallback(() => {
     if (isPlayingRef.current) {
@@ -168,22 +174,28 @@ export function SanctuaryScreen({
     } else {
       baseElapsedRef.current = elapsedRef.current;
     }
+    lastCycleRef.current = computeBreathPhase(
+      baseElapsedRef.current,
+      SANCTUARY_MODES[modeRef.current].cadence
+    ).cycleIndex;
     setCompletedBanner(false);
     runStartWallRef.current = performance.now();
     sanctuarySynth.start({
       element: elementRef.current,
       mode: modeRef.current,
       masterVolume: muted ? 0 : masterVolume,
+      reverbLevel,
       mix,
     });
     setIsPlaying(true);
-  }, [durationMin, masterVolume, muted, mix]);
+  }, [durationMin, masterVolume, reverbLevel, muted, mix]);
 
   const handleReset = useCallback(() => {
     sanctuarySynth.stop();
     setIsPlaying(false);
     setElapsedSec(0);
     baseElapsedRef.current = 0;
+    lastCycleRef.current = 0;
     setCompletedBanner(false);
     setBreath(computeBreathPhase(0, SANCTUARY_MODES[modeRef.current].cadence));
   }, []);
@@ -196,6 +208,7 @@ export function SanctuaryScreen({
     setMix(spec.defaultMix);
     setElapsedSec(0);
     baseElapsedRef.current = 0;
+    lastCycleRef.current = 0;
     setCompletedBanner(false);
     setBreath(computeBreathPhase(0, spec.cadence));
   };
@@ -204,7 +217,7 @@ export function SanctuaryScreen({
     if (nextEl === element) return;
     setElement(nextEl);
     if (!isPlaying) {
-      sanctuarySynth.playBowl(ELEMENT_HARMONICS[nextEl].octaveFreqHz, 0.5);
+      sanctuarySynth.playBowl(ELEMENT_HARMONICS[nextEl].octaveFreqHz, 0.78);
     }
   };
 
@@ -245,7 +258,12 @@ export function SanctuaryScreen({
         return;
       }
       setElapsedSec(nextElapsed);
-      setBreath(computeBreathPhase(nextElapsed, SANCTUARY_MODES[modeRef.current].cadence));
+      const snap = computeBreathPhase(nextElapsed, SANCTUARY_MODES[modeRef.current].cadence);
+      if (breathBellRef.current && snap.cycleIndex > lastCycleRef.current) {
+        lastCycleRef.current = snap.cycleIndex;
+        sanctuarySynth.playBowl(ELEMENT_HARMONICS[elementRef.current].octaveFreqHz, 0.58);
+      }
+      setBreath(snap);
     }, 200);
     return () => window.clearInterval(interval);
   }, [isPlaying, durationMin, element, isVi, lang]);
@@ -625,12 +643,12 @@ export function SanctuaryScreen({
               <button
                 type="button"
                 onClick={() => {
-                  sanctuarySynth.playBowl(elSpec.octaveFreqHz, 0.85);
+                  sanctuarySynth.playBowl(elSpec.octaveFreqHz, 0.88);
                 }}
                 className="btn-ripple inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-4 text-xs font-medium text-[#F8E8B0] transition hover:bg-[#D4AF37]/18 cursor-pointer"
               >
                 <Bell className="h-4 w-4" aria-hidden="true" />
-                <span>{isVi ? 'Thử chuông' : 'Ring Bowl'}</span>
+                <span>{isVi ? 'Thử chuông trầm' : 'Deep Bowl'}</span>
               </button>
 
               <button
@@ -945,6 +963,68 @@ export function SanctuaryScreen({
                 <p className="text-[11px] text-slate-400">{row.hint}</p>
               </div>
             ))}
+
+            {/* Hall Reverb Slider */}
+            <div className="space-y-1 border-t border-[#F5F2EA]/8 pt-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-[#F5F2EA]">
+                  {isVi ? 'Độ vang thiền đường' : 'Hall Reverb'}
+                </span>
+                <span className="font-mono tabular-nums text-slate-400">
+                  {Math.round(reverbLevel * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                data-testid="sanctuary-reverb-slider"
+                value={reverbLevel}
+                onChange={(e) => setReverbLevel(parseFloat(e.target.value))}
+                aria-label={isVi ? 'Độ vang thiền đường' : 'Hall reverb'}
+                className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[#1C263B] accent-[#D4AF37]"
+              />
+              <p className="text-[11px] text-slate-400">
+                {isVi
+                  ? 'Không gian vang ấm 3,2 giây giúp tiếng chuông ngân dài, không gắt'
+                  : 'Warm 3.2s cedar hall tail so bowls bloom without harshness'}
+              </p>
+            </div>
+
+            {/* Optional Breath-Cycle Inhale Bell Toggle */}
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-[#F5F2EA]">
+                  {isVi ? 'Chuông nhắc nhịp hít' : 'Breath-cycle bowl cue'}
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {isVi
+                    ? 'Điểm một tiếng chuông trầm êm mỗi đầu chu kỳ thở'
+                    : 'Soft deep bowl chime at the start of every inhale cycle'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={breathBell}
+                data-testid="sanctuary-breath-bell"
+                onClick={() => setBreathBell((v) => !v)}
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition cursor-pointer ${
+                  breathBell
+                    ? 'border-[#D4AF37]/80 bg-[#D4AF37]/30'
+                    : 'border-[#F5F2EA]/15 bg-[#060913]/80'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full transition ${
+                    breathBell
+                      ? 'translate-x-6 bg-[#F8E8B0]'
+                      : 'translate-x-1 bg-slate-400'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
         </Panel>
       </div>

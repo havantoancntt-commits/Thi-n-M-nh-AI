@@ -76,6 +76,8 @@ export const NAV_LABELS: Record<ScreenId, { vi: string; en: string }> = {
   'life-chronicle': { vi: 'Trục Thời Gian Ký Ức', en: 'Life Chronicle' },
   'annual-events': { vi: 'Lịch Sự Kiện & Đếm Ngược', en: 'Events & Countdown' },
   sanctuary: { vi: 'Buồng Cộng Hưởng', en: 'Resonance Sanctuary' },
+  'pattern-radar': { vi: 'Radar Quy Luật', en: 'Pattern Radar' },
+  'meridian-atlas': { vi: 'Bản Đồ Địa – Khí', en: 'Meridian Atlas' },
   report: { vi: 'Báo cáo tổng hợp', en: 'Master Report' },
   settings: { vi: 'Cài đặt & Riêng tư', en: 'Settings' },
   admin: { vi: 'Quản trị hệ thống', en: 'Admin Console' },

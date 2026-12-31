@@ -285,6 +285,52 @@ export function DashboardScreen({
             </button>
           ))}
         </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          {[
+            {
+              id: 'pattern-radar' as ScreenId,
+              index: 'VII',
+              title: isVi ? 'Radar Quy Luật Cá Nhân' : 'Personal Pattern Radar',
+              meta: isVi ? 'Dữ liệu thật 100%' : 'Real-log synthesis',
+              desc: isVi
+                ? 'Đối chiếu dữ liệu từ Nhịp Ngày, Gương Quyết Định và Buồng Cộng Hưởng theo thứ, tuần trăng và Can Ngày.'
+                : 'Cross-reference real Daily Pulse, Decision Mirror, and Sanctuary logs with weekdays, moon phases & stems.',
+              cta: isVi ? 'Mở radar quy luật' : 'Open Pattern Radar',
+            },
+            {
+              id: 'meridian-atlas' as ScreenId,
+              index: 'VIII',
+              title: isVi ? 'Bản Đồ Địa – Khí Toàn Cầu' : 'Global Meridian Atlas',
+              meta: isVi ? '18 thành phố + Tùy chỉnh' : '18 cities + Custom',
+              desc: isVi
+                ? 'Giờ Mặt Trời thật theo kinh độ, bình minh/hoàng hôn, hướng Bát Trạch và kinh tuyến thiên văn MC/IC.'
+                : 'True Solar Time by longitude, sunrise/sunset, Eight Mansions bearings & natal MC/IC meridian lines.',
+              cta: isVi ? 'Khám phá bản đồ' : 'Explore Atlas',
+            },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onNavigate(item.id)}
+              className="panel-luxury tilt-luxury group flex flex-col justify-between gap-4 rounded-2xl border border-[#D4AF37]/20 bg-[#0A1020]/88 p-5 text-left transition hover:border-[#D4AF37]/50 cursor-pointer"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-mono text-[#D4AF37]">{item.index}</span>
+                  <span className="font-mono tabular-nums text-slate-400">{item.meta}</span>
+                </div>
+                <h3 className="font-display text-xl font-semibold text-[#F5F2EA]">
+                  {item.title}
+                </h3>
+                <p className="text-xs leading-relaxed text-slate-300">{item.desc}</p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E5C76B] transition group-hover:translate-x-0.5">
+                <span>{item.cta}</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+            </button>
+          ))}
+        </div>
       </section>
 
       {/* Daily One-Cast I Ching Ritual (3D antique brass coins + daily lock) */}
