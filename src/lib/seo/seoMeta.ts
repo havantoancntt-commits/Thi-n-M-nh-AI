@@ -238,6 +238,15 @@ export const SCREEN_SEO_MAP: Partial<Record<ScreenId, SeoEntry>> = {
       'True Solar Time by longitude, sunrise/sunset, Eight Mansions bearings, and natal Astrocartography MC/IC lines across 18 global cities.',
     canonicalPath: '/?screen=meridian-atlas',
   },
+  'solar-compass': {
+    titleVi: 'La Bàn AR & Giờ Mặt Trời Thực | Thiên Mệnh AI',
+    titleEn: 'AR Compass & True Solar Time | Thiên Mệnh AI',
+    descriptionVi:
+      'La bàn AR và đồng hồ Giờ Mặt Trời thực theo GPS: xem hướng nắng, bình minh, hoàng hôn, góc chống lóa và hướng Bát Trạch ngay trên máy.',
+    descriptionEn:
+      'Live GPS True Solar Time and Camera AR compass with sun path arc, glare advice, circadian light cues, and Eight Mansions sectors on-device.',
+    canonicalPath: '/?screen=solar-compass',
+  },
   auth: {
     titleVi: 'Đăng Nhập Tài Khoản | Thiên Mệnh AI',
     titleEn: 'Sign In & Account Sync | Thiên Mệnh AI',

@@ -78,6 +78,7 @@ export const NAV_LABELS: Record<ScreenId, { vi: string; en: string }> = {
   sanctuary: { vi: 'Buồng Cộng Hưởng', en: 'Resonance Sanctuary' },
   'pattern-radar': { vi: 'Radar Quy Luật', en: 'Pattern Radar' },
   'meridian-atlas': { vi: 'Bản Đồ Địa – Khí', en: 'Meridian Atlas' },
+  'solar-compass': { vi: 'La Bàn AR & Nắng Thực', en: 'AR Compass & Solar Time' },
   report: { vi: 'Báo cáo tổng hợp', en: 'Master Report' },
   settings: { vi: 'Cài đặt & Riêng tư', en: 'Settings' },
   admin: { vi: 'Quản trị hệ thống', en: 'Admin Console' },

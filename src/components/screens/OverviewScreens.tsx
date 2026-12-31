@@ -285,7 +285,7 @@ export function DashboardScreen({
             </button>
           ))}
         </div>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-3">
           {[
             {
               id: 'pattern-radar' as ScreenId,
@@ -306,6 +306,16 @@ export function DashboardScreen({
                 ? 'Giờ Mặt Trời thật theo kinh độ, bình minh/hoàng hôn, hướng Bát Trạch và kinh tuyến thiên văn MC/IC.'
                 : 'True Solar Time by longitude, sunrise/sunset, Eight Mansions bearings & natal MC/IC meridian lines.',
               cta: isVi ? 'Khám phá bản đồ' : 'Explore Atlas',
+            },
+            {
+              id: 'solar-compass' as ScreenId,
+              index: 'IX',
+              title: isVi ? 'La Bàn AR & Nắng Thực' : 'AR Compass & Solar Time',
+              meta: isVi ? 'GPS · Camera AR' : 'GPS · Camera AR',
+              desc: isVi
+                ? 'Đồng hồ Giờ Mặt Trời thực theo GPS, đường nắng trong ngày, góc chống lóa và la bàn Camera AR/2D đối chiếu Bát Trạch.'
+                : 'Live GPS True Solar Time, daily sun arc, glare guidance & Camera AR / 2D compass synced with Eight Mansions.',
+              cta: isVi ? 'Mở la bàn AR' : 'Open AR Compass',
             },
           ].map((item) => (
             <button

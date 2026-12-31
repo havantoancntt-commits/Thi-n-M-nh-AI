@@ -545,6 +545,7 @@ const COMMAND_MODULES: { id: ScreenId; groupVi: string; groupEn: string; keyword
   { id: 'sanctuary', groupVi: 'Chiến lược độc quyền', groupEn: 'Exclusive Advisory', keywords: 'buong cong huong ngu hanh 432hz am thanh thien tho sau tap trung ngu sanctuary soundscape breathing' },
   { id: 'pattern-radar', groupVi: 'Chiến lược độc quyền', groupEn: 'Exclusive Advisory', keywords: 'radar quy luat ca nhan chu ky trang can ngay du lieu that pattern rhythm' },
   { id: 'meridian-atlas', groupVi: 'Chiến lược độc quyền', groupEn: 'Exclusive Advisory', keywords: 'ban do dia khi toan cau du lich dinh cu astrocartography bat trach kinh tuyen gio mat troi atlas city' },
+  { id: 'solar-compass', groupVi: 'Chiến lược độc quyền', groupEn: 'Exclusive Advisory', keywords: 'la ban ar camera gps gio mat troi thuc binh minh hoang hon huong nang bat trach solar compass ar sunlight' },
   { id: 'report', groupVi: 'AI & Kiểm chứng', groupEn: 'Report', keywords: 'bao cao pdf in xuat master' },
   { id: 'settings', groupVi: 'AI & Kiểm chứng', groupEn: 'Settings', keywords: 'cai dat quyen rieng tu sql pwa' },
 ];

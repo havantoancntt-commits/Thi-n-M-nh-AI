@@ -43,6 +43,7 @@ export type ScreenId =
   | 'sanctuary'
   | 'pattern-radar'
   | 'meridian-atlas'
+  | 'solar-compass'
   | 'report'
   | 'settings'
   | 'admin';
