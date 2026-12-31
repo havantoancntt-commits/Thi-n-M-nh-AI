@@ -18,14 +18,15 @@ import {
   Hash,
   Heart,
   HeartHandshake,
+  HeartPulse,
   History,
   LayoutDashboard,
   LocateFixed,
-  LogIn,
   LogOut,
   Menu,
   Network,
   Orbit,
+  Palette,
   Scale,
   ScanFace,
   ScrollText,
@@ -33,6 +34,7 @@ import {
   Settings,
   Shield,
   Sun,
+  Telescope,
   TrendingUp,
   UserRound,
   Waves,
@@ -62,6 +64,15 @@ import { build12LifeCategories } from '../lib/knowledge/graph';
 import { NAV_LABELS } from '../lib/i18n';
 import { UserAvatar } from './ui/GoogleBrand';
 import { BirthRequiredCard } from './ui/BirthRequiredCard';
+import { SmartGmailPrompt } from './ui/SmartGmailPrompt';
+import {
+  DEFAULT_DISMISS_COOLDOWN_MS,
+  LATER_COOLDOWN_MS,
+  loadGmailPromptDismissState,
+  saveGmailPromptDismissState,
+  shouldShowSmartGmailPrompt,
+  type GmailPromptDismissState,
+} from '../lib/auth/smartGmailPrompt';
 import type { LegalTab } from './ui/LegalModal';
 import {
   BackToTopButton,
@@ -138,13 +149,16 @@ const SanctuaryScreen = lazy(() => import('./screens/SanctuaryScreen').then((m) 
 const PatternRadarScreen = lazy(() => import('./screens/PatternRadarScreen').then((m) => ({ default: m.PatternRadarScreen })));
 const MeridianAtlasScreen = lazy(() => import('./screens/MeridianAtlasScreen').then((m) => ({ default: m.MeridianAtlasScreen })));
 const SolarCompassScreen = lazy(() => import('./screens/SolarCompassScreen').then((m) => ({ default: m.SolarCompassScreen })));
+const BioPulseScreen = lazy(() => import('./screens/BioPulseScreen').then((m) => ({ default: m.BioPulseScreen })));
+const SkyDomeScreen = lazy(() => import('./screens/SkyDomeScreen').then((m) => ({ default: m.SkyDomeScreen })));
+const ElementLensScreen = lazy(() => import('./screens/ElementLensScreen').then((m) => ({ default: m.ElementLensScreen })));
 const AdminConsoleScreen = lazy(() => import('./screens/AdminConsoleScreen').then((m) => ({ default: m.AdminConsoleScreen })));
 
 const ALLOWED_SW_SCREENS = new Set<ScreenId>([
   'dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis',
   'tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'palmistry', 'numerology', 'astrology',
   'psychology', 'career-wealth', 'relationships', 'council',
-  'timing-radar', 'forecast', 'ledger', 'calibration', 'personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'annual-events', 'sanctuary', 'pattern-radar', 'meridian-atlas', 'solar-compass', 'report', 'settings', 'admin',
+  'timing-radar', 'forecast', 'ledger', 'calibration', 'personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'annual-events', 'sanctuary', 'pattern-radar', 'meridian-atlas', 'solar-compass', 'bio-pulse', 'sky-dome', 'element-lens', 'report', 'settings', 'admin',
 ]);
 
 function ModuleFallback() {
@@ -157,7 +171,7 @@ function ModuleFallback() {
 
 const SIDEBAR_GROUPS: { titleVi: string; titleEn: string; items: ScreenId[] }[] = [
   { titleVi: 'Trung tâm', titleEn: 'Core', items: ['dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis'] },
-  { titleVi: 'Chiến lược độc quyền', titleEn: 'Exclusive Advisory', items: ['personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'annual-events', 'sanctuary', 'pattern-radar', 'meridian-atlas', 'solar-compass'] },
+  { titleVi: 'Chiến lược độc quyền', titleEn: 'Exclusive Advisory', items: ['personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'annual-events', 'sanctuary', 'pattern-radar', 'meridian-atlas', 'solar-compass', 'bio-pulse', 'sky-dome', 'element-lens'] },
   { titleVi: 'Phương Đông', titleEn: 'Eastern', items: ['tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'palmistry', 'numerology'] },
   { titleVi: 'Phương Tây & Tâm lý', titleEn: 'Western & Human', items: ['astrology', 'psychology', 'career-wealth', 'relationships'] },
   { titleVi: 'AI & Kiểm chứng', titleEn: 'AI & Verification', items: ['council', 'timing-radar', 'forecast', 'ledger', 'calibration', 'report', 'settings'] },
@@ -194,6 +208,9 @@ const NAV_ICONS: Partial<Record<ScreenId, React.ReactNode>> = {
   'pattern-radar': <Activity className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   'meridian-atlas': <Globe2 className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   'solar-compass': <LocateFixed className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  'bio-pulse': <HeartPulse className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  'sky-dome': <Telescope className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
+  'element-lens': <Palette className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   report: <FileText className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   settings: <Settings className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
   admin: <Shield className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />,
@@ -289,6 +306,34 @@ export default function WorkspaceShell({
   });
   const [astrolabeTargetYear, setAstrolabeTargetYear] = useState<number | null>(null);
   const [chronicleTargetYear, setChronicleTargetYear] = useState<number | null>(null);
+  const [exploredScreens, setExploredScreens] = useState<string[]>([screen]);
+  const [gmailDismissedSession, setGmailDismissedSession] = useState(false);
+  const [gmailDismissState, setGmailDismissState] = useState<GmailPromptDismissState | null>(() =>
+    loadGmailPromptDismissState()
+  );
+
+  useEffect(() => {
+    setExploredScreens((prev) => (prev.includes(screen) ? prev : [...prev, screen]));
+  }, [screen]);
+
+  const showSmartGmailBanner = useMemo(
+    () =>
+      shouldShowSmartGmailPrompt({
+        isAuthenticated: Boolean(user),
+        screen,
+        exploredCount: exploredScreens.length,
+        hasBirth: Boolean(birth),
+        dismissedInSession: gmailDismissedSession,
+        dismissState: gmailDismissState,
+      }),
+    [birth, exploredScreens.length, gmailDismissState, gmailDismissedSession, screen, user]
+  );
+
+  const handleDismissGmailPrompt = (cooldownMs: number) => {
+    setGmailDismissedSession(true);
+    saveGmailPromptDismissState(cooldownMs);
+    setGmailDismissState({ dismissedAt: Date.now(), cooldownMs });
+  };
 
   const isSystemAdminUser = Boolean(
     user && user.role === 'admin' && user.email.toLowerCase() === 'prof.toan@gmail.com'
@@ -823,6 +868,34 @@ export default function WorkspaceShell({
             onNavigate={navigate}
           />
         );
+      case 'bio-pulse':
+        return (
+          <BioPulseScreen
+            lang={lang}
+            user={user}
+            batTu={batTu}
+            onNavigate={navigate}
+          />
+        );
+      case 'sky-dome':
+        return (
+          <SkyDomeScreen
+            lang={lang}
+            birth={birth}
+            natal={natal}
+            onNavigate={navigate}
+          />
+        );
+      case 'element-lens':
+        return (
+          <ElementLensScreen
+            lang={lang}
+            user={user}
+            batTu={batTu}
+            dailyPulse={dailyPulse}
+            onNavigate={navigate}
+          />
+        );
       case 'report':
         return birth && categories.length > 0 ? (
           <MasterReportScreen lang={lang} birth={birth} categories={categories} predictions={predictions} />
@@ -972,14 +1045,12 @@ export default function WorkspaceShell({
               </button>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-3 text-xs font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/20 cursor-pointer"
-            >
-              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{lang === 'vi' ? 'Đăng nhập để lưu dữ liệu' : 'Sign in to save'}</span>
-            </button>
+            <SmartGmailPrompt
+              variant="sidebar"
+              screen={screen}
+              lang={lang}
+              onOpenAuth={onOpenAuth}
+            />
           )}
 
           <div className="flex flex-col gap-1 border-t border-[#F5F2EA]/5 pt-2">
@@ -1075,6 +1146,16 @@ export default function WorkspaceShell({
               onOpenNotifications={() => setNotifOpen(true)}
               onNavigate={navigate}
             />
+            {showSmartGmailBanner && (
+              <SmartGmailPrompt
+                variant="inline"
+                screen={screen}
+                lang={lang}
+                onOpenAuth={onOpenAuth}
+                onDismiss={() => handleDismissGmailPrompt(DEFAULT_DISMISS_COOLDOWN_MS)}
+                onLater={() => handleDismissGmailPrompt(LATER_COOLDOWN_MS)}
+              />
+            )}
             <Suspense fallback={<ModuleFallback />}>
               {renderMain()}
             </Suspense>

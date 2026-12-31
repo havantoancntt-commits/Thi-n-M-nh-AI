@@ -7639,6 +7639,9 @@ var ALLOWED_SCREENS = /* @__PURE__ */ new Set([
   "pattern-radar",
   "meridian-atlas",
   "solar-compass",
+  "bio-pulse",
+  "sky-dome",
+  "element-lens",
   "report",
   "settings",
   "admin"

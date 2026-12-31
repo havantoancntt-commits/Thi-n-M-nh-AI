@@ -399,7 +399,7 @@ export function LandingScreen({
                   <Compass className="h-5 w-5 text-[#E5C76B]" aria-hidden="true" />
                 </div>
                 <h3 className="font-display text-2xl font-semibold text-[#F5F2EA]">
-                  {isVi ? '28 Module Trí tuệ' : '28 Intelligence Modules'}
+                  {isVi ? '35 Module Trí tuệ' : '35 Intelligence Modules'}
                 </h3>
                 <p className="text-sm leading-[1.7] text-slate-300">
                   {isVi

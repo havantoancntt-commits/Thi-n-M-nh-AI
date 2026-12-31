@@ -40,6 +40,7 @@ import {
   type SanctuarySessionLog,
 } from '../../lib/audio/resonanceSanctuary';
 import { sanctuarySynth } from '../../lib/audio/sanctuarySynth';
+import { consumeSanctuaryHandoff } from '../../lib/sensors/rppgPulse';
 import type { FiveElement } from '../../lib/calculations/calendar';
 
 function isReducedMotion(): boolean {
@@ -85,6 +86,21 @@ export function SanctuaryScreen({
     SANCTUARY_MODES[recommendation.mode].defaultDurationMin
   );
   const [mix, setMix] = useState<SanctuaryMix>(SANCTUARY_MODES[recommendation.mode].defaultMix);
+
+  useEffect(() => {
+    const handoff = consumeSanctuaryHandoff();
+    if (!handoff) return;
+    setMode(handoff.mode);
+    setElement(handoff.element);
+    setDurationMin(SANCTUARY_MODES[handoff.mode].defaultDurationMin);
+    setMix(SANCTUARY_MODES[handoff.mode].defaultMix);
+    showVisualToast({
+      message: isVi
+        ? `Đã đồng bộ từ Cảm Biến Nhịp Tim (${handoff.bpm} BPM) → chế độ ${SANCTUARY_MODES[handoff.mode].labelVi}`
+        : `Synced from Optical Pulse (${handoff.bpm} BPM) → ${SANCTUARY_MODES[handoff.mode].labelEn}`,
+      tone: 'gold',
+    });
+  }, [isVi]);
   const [masterVolume, setMasterVolume] = useState<number>(0.85);
   const [reverbLevel, setReverbLevel] = useState<number>(0.42);
   const [breathBell, setBreathBell] = useState<boolean>(false);

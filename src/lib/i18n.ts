@@ -79,6 +79,9 @@ export const NAV_LABELS: Record<ScreenId, { vi: string; en: string }> = {
   'pattern-radar': { vi: 'Radar Quy Luật', en: 'Pattern Radar' },
   'meridian-atlas': { vi: 'Bản Đồ Địa – Khí', en: 'Meridian Atlas' },
   'solar-compass': { vi: 'La Bàn AR & Nắng Thực', en: 'AR Compass & Solar Time' },
+  'bio-pulse': { vi: 'Cảm Biến Nhịp Tim rPPG', en: 'Optical Pulse Sensor' },
+  'sky-dome': { vi: 'Vòm Sao Thực Tại AR', en: 'AR Sky Dome' },
+  'element-lens': { vi: 'Thấu Kính Ngũ Hành', en: 'Five-Element Lens' },
   report: { vi: 'Báo cáo tổng hợp', en: 'Master Report' },
   settings: { vi: 'Cài đặt & Riêng tư', en: 'Settings' },
   admin: { vi: 'Quản trị hệ thống', en: 'Admin Console' },
@@ -93,7 +96,7 @@ export const TEXT = {
     liveBadge: 'Kết nối AI Gateway trực tiếp',
     noApiTitle: 'Đang chạy ODF Expert Engine nội bộ (0 API Key)',
     noApiBody:
-      'Toàn bộ 32 chuyên mục thiên văn, Bát Tự, Tử Vi, Kinh Dịch, Chỉ tay, Nhân tướng, Lịch Sự Kiện, Thiên Cầu, Trục Ký Ức, Buồng Cộng Hưởng, Radar Quy Luật, Bản Đồ Địa – Khí, La Bàn AR và Hội đồng 7 AI Agent vận hành độc lập 100% không cần khóa API. Có thể tùy chọn gắn AI Gateway khi muốn mở rộng suy luận LLM.',
+      'Toàn bộ 35 chuyên mục thiên văn, Bát Tự, Tử Vi, Kinh Dịch, Chỉ tay, Nhân tướng, Lịch Sự Kiện, Thiên Cầu, Trục Ký Ức, Buồng Cộng Hưởng, Radar Quy Luật, Bản Đồ Địa – Khí, La Bàn AR, Cảm Biến Nhịp Tim, Vòm Sao AR, Thấu Kính Ngũ Hành và Hội đồng 7 AI Agent vận hành độc lập 100% không cần khóa API. Có thể tùy chọn gắn AI Gateway khi muốn mở rộng suy luận LLM.',
   },
   en: {
     brand: 'Thiên Mệnh AI',
@@ -103,7 +106,7 @@ export const TEXT = {
     liveBadge: 'Live AI Gateway Connected',
     noApiTitle: 'Running Zero-Key Local ODF Expert Engine',
     noApiBody:
-      'All 32 deterministic modules (Tu Vi, Four Pillars, I Ching, Palmistry, Physiognomy, Events Countdown, Astrolabe, Life Chronicle, Sanctuary, Pattern Radar, Meridian Atlas, AR Compass, and the 7-Agent Council) run seamlessly without any API key. Optional AI Gateway keys can be connected anytime.',
+      'All 35 deterministic modules (Tu Vi, Four Pillars, I Ching, Palmistry, Physiognomy, Events Countdown, Astrolabe, Life Chronicle, Sanctuary, Pattern Radar, Meridian Atlas, AR Compass, Optical Pulse, AR Sky Dome, Five-Element Lens, and the 7-Agent Council) run seamlessly without any API key. Optional AI Gateway keys can be connected anytime.',
   },
 } as const;
 

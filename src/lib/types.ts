@@ -44,6 +44,9 @@ export type ScreenId =
   | 'pattern-radar'
   | 'meridian-atlas'
   | 'solar-compass'
+  | 'bio-pulse'
+  | 'sky-dome'
+  | 'element-lens'
   | 'report'
   | 'settings'
   | 'admin';

@@ -247,6 +247,33 @@ export const SCREEN_SEO_MAP: Partial<Record<ScreenId, SeoEntry>> = {
       'Live GPS True Solar Time and Camera AR compass with sun path arc, glare advice, circadian light cues, and Eight Mansions sectors on-device.',
     canonicalPath: '/?screen=solar-compass',
   },
+  'bio-pulse': {
+    titleVi: 'Cảm Biến Nhịp Tim Quang Học rPPG | Thiên Mệnh AI',
+    titleEn: 'Optical Pulse & Calm Sensor | Thiên Mệnh AI',
+    descriptionVi:
+      'Đo nhịp tim ước tính và chỉ số tĩnh tại bằng camera sau ngay trên thiết bị, tự động đồng bộ nhịp thở phù hợp với Buồng Cộng Hưởng Ngũ Hành.',
+    descriptionEn:
+      'On-device camera optical pulse and calm readiness estimator that syncs your ideal breathing cadence directly into the Resonance Sanctuary.',
+    canonicalPath: '/?screen=bio-pulse',
+  },
+  'sky-dome': {
+    titleVi: 'Vòm Sao Thực Tại AR & Góc Chiếu Transit | Thiên Mệnh AI',
+    titleEn: 'AR Sky Dome & Live Natal Transits | Thiên Mệnh AI',
+    descriptionVi:
+      'Chiếu chính xác vị trí Mặt Trời, Mặt Trăng, 5 hành tinh cổ điển và 12 cung Hoàng Đạo lên bầu trời thực tại GPS, kèm góc chiếu lên Bản đồ sao gốc.',
+    descriptionEn:
+      'Live astronomical sky dome over your GPS coordinates with AR camera projection and active planetary transits to your natal chart.',
+    canonicalPath: '/?screen=sky-dome',
+  },
+  'element-lens': {
+    titleVi: 'Thấu Kính Ngũ Hành — Quét Phổ Màu | Thiên Mệnh AI',
+    titleEn: 'Five-Element Lens & Palette Harmony | Thiên Mệnh AI',
+    descriptionVi:
+      'Phân tích 3 gam màu chủ đạo từ camera hoặc ảnh ngay trên thiết bị, đối chiếu Dụng Thần Bát Tự và gợi ý 1 màu nhấn cân bằng tinh tế.',
+    descriptionEn:
+      'Extract dominant hues on-device from camera or photo, score Five-Element harmony with your chart, and discover one balancing accent swatch.',
+    canonicalPath: '/?screen=element-lens',
+  },
   auth: {
     titleVi: 'Đăng Nhập Tài Khoản | Thiên Mệnh AI',
     titleEn: 'Sign In & Account Sync | Thiên Mệnh AI',

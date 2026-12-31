@@ -317,6 +317,36 @@ export function DashboardScreen({
                 : 'Live GPS True Solar Time, daily sun arc, glare guidance & Camera AR / 2D compass synced with Eight Mansions.',
               cta: isVi ? 'Mở la bàn AR' : 'Open AR Compass',
             },
+            {
+              id: 'bio-pulse' as ScreenId,
+              index: 'X',
+              title: isVi ? 'Cảm Biến Nhịp Tim rPPG' : 'Optical Pulse Sensor',
+              meta: isVi ? 'Camera rPPG · 432Hz' : 'Camera rPPG · 432Hz',
+              desc: isVi
+                ? 'Đo nhịp tim ước tính & chỉ số tĩnh tại bằng camera sau, tự đồng bộ nhịp thở phù hợp sang Buồng Cộng Hưởng.'
+                : 'Estimate pulse & calm readiness via rear camera and hand off your ideal breathing cadence to Sanctuary.',
+              cta: isVi ? 'Đo nhịp tĩnh tại' : 'Start Pulse Scan',
+            },
+            {
+              id: 'sky-dome' as ScreenId,
+              index: 'XI',
+              title: isVi ? 'Vòm Sao Thực Tại AR' : 'AR Sky Dome',
+              meta: isVi ? 'GPS · Camera AR · Transit' : 'GPS · AR · Transits',
+              desc: isVi
+                ? 'Chiếu vị trí 7 hành tinh cổ điển & 12 cung Hoàng Đạo lên bầu trời thực tại GPS kèm góc chiếu Transit bản đồ sao gốc.'
+                : 'Project 7 classical planets & 12 Zodiac markers onto your live GPS sky with active natal transit highlights.',
+              cta: isVi ? 'Mở vòm sao AR' : 'Open Sky Dome',
+            },
+            {
+              id: 'element-lens' as ScreenId,
+              index: 'XII',
+              title: isVi ? 'Thấu Kính Ngũ Hành' : 'Five-Element Lens',
+              meta: isVi ? 'Camera · Phổ màu' : 'Camera · Colorimetry',
+              desc: isVi
+                ? 'Tách 3 gam màu chủ đạo từ camera hoặc ảnh, chấm điểm hài hòa Dụng Thần Bát Tự và gợi ý 1 màu nhấn cân bằng.'
+                : 'Extract dominant hues from camera or photo, score Five-Element harmony, and suggest one balancing accent.',
+              cta: isVi ? 'Quét phổ màu' : 'Scan Colors',
+            },
           ].map((item) => (
             <button
               key={item.id}
