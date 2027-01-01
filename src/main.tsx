@@ -13,9 +13,19 @@ import {
   notifyOfflineReady,
 } from './lib/pwa/swBridge';
 import {
+  DISPLAY_PREFS_EVENT,
+  DISPLAY_PREFS_STORAGE_KEY,
   applyDisplayPrefsToDocument,
   loadDisplayPrefs,
+  type DisplayPreferences,
 } from './lib/accessibility/displayPrefs';
+import {
+  APP_PREFS_EVENT,
+  hydrateMissingPrefsFromVault,
+  idbMirrorSet,
+  loadAppPrefs,
+  requestPersistentStorage,
+} from './lib/pwa/appPrefs';
 import { initClientSecurityGuard } from './lib/security/clientGuard';
 import './index.css';
 
@@ -24,6 +34,39 @@ initClientSecurityGuard();
 
 // Apply saved accessibility preferences (text scale, high contrast, motion) before first paint
 applyDisplayPrefsToDocument(loadDisplayPrefs());
+
+// Keep IndexedDB mirror fresh whenever display preferences change (zero circular imports)
+window.addEventListener(DISPLAY_PREFS_EVENT, (ev) => {
+  const detail = (ev as CustomEvent<DisplayPreferences>).detail;
+  if (detail) {
+    void idbMirrorSet(DISPLAY_PREFS_STORAGE_KEY, JSON.stringify(detail));
+  }
+});
+
+// Recover any preferences dropped by browser eviction from durable IndexedDB mirror
+void hydrateMissingPrefsFromVault().then((res) => {
+  if (res.displayRestored) {
+    const recoveredDisplay = loadDisplayPrefs();
+    applyDisplayPrefsToDocument(recoveredDisplay);
+    window.dispatchEvent(
+      new CustomEvent<DisplayPreferences>(DISPLAY_PREFS_EVENT, { detail: recoveredDisplay })
+    );
+  }
+  if (res.appPrefsRestored) {
+    window.dispatchEvent(new CustomEvent(APP_PREFS_EVENT, { detail: loadAppPrefs() }));
+  }
+  if (res.langRestored && typeof document !== 'undefined') {
+    document.documentElement.lang = res.langRestored;
+  }
+});
+
+// In installed standalone PWA mode, quietly request OS persistent storage protection
+const isRunningStandalone =
+  window.matchMedia?.('(display-mode: standalone)').matches ||
+  (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+if (isRunningStandalone) {
+  void requestPersistentStorage();
+}
 
 // Capture native beforeinstallprompt immediately before React mounts so it is never missed
 initGlobalInstallPromptCapture();
@@ -43,6 +86,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
       if (!registration) return;
 
       const safeCheck = (minIntervalMs: number) => {
+        if (!loadAppPrefs().autoCheckUpdates) return;
         const now = Date.now();
         if (!isUpdateCheckDue({ lastCheckedAtMs: lastCheckedAt, nowMs: now, minIntervalMs })) {
           return;
@@ -51,7 +95,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
         registration.update().catch(() => {});
       };
 
-      // Smart automatic background update checks:
+      // Smart automatic background update checks (honors user's autoCheckUpdates preference):
       // 1. Periodic check every 20 minutes while app stays open
       window.setInterval(() => safeCheck(DEFAULT_UPDATE_CHECK_INTERVAL_MS), DEFAULT_UPDATE_CHECK_INTERVAL_MS);
 

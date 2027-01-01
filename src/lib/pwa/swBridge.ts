@@ -26,6 +26,7 @@ const listeners = new Set<Listener>();
 let registrationRef: ServiceWorkerRegistration | null = null;
 let updateSWFn: ((reloadPage?: boolean) => Promise<void>) | null = null;
 let hasReloadedForUpdate = false;
+let userApprovedUpdate = false;
 
 function emit() {
   for (const listener of listeners) {
@@ -55,7 +56,7 @@ export function attachSWHandlers(params: {
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (hasReloadedForUpdate) return;
-      if (state.needRefresh) {
+      if (userApprovedUpdate) {
         hasReloadedForUpdate = true;
         window.location.reload();
       }
@@ -85,6 +86,7 @@ export function dismissNeedRefresh() {
 
 export async function applyPendingUpdate(): Promise<void> {
   hasReloadedForUpdate = false;
+  userApprovedUpdate = true;
   if (updateSWFn) {
     try {
       await updateSWFn(true);

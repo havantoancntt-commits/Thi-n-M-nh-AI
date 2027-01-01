@@ -205,6 +205,9 @@
       .tm-sub{font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:rgba(229,199,107,.82)}
       @keyframes tm-spin{to{transform:rotate(360deg)}}
     </style>
+    <script>
+      try{var l=localStorage.getItem('tm_lang');if(l==='vi'||l==='en')document.documentElement.lang=l;var d=JSON.parse(localStorage.getItem('tm_display_prefs_v1')||'null');if(d&&typeof d==='object'){var s=d.textScale==='large'||d.textScale==='xlarge'?d.textScale:'normal';document.documentElement.setAttribute('data-text-scale',s);document.documentElement.setAttribute('data-high-contrast',d.highContrast?'true':'false');document.documentElement.setAttribute('data-reduce-motion',d.reduceMotion?'true':'false');}}catch(e){}
+    </script>
   </head>
   <body class="bg-[#060913] text-[#F5F2EA] antialiased selection:bg-[#D4AF37]/30 selection:text-[#F5F2EA]">
     <div id="root">

@@ -20,7 +20,7 @@
         "updatedAt": "2026-12-25T03:37:41.053Z"
       },
       "status": "active",
-      "lastActiveAt": "2026-12-31T12:54:07.872Z"
+      "lastActiveAt": "2027-01-01T08:11:24.668Z"
     }
   ],
   "sessions": [
@@ -678,6 +678,36 @@
     }
   ],
   "visitEvents": [
+    {
+      "id": "044a6036-1215-419f-9e27-d6fa1694983e",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-01T08:12:23.877Z"
+    },
+    {
+      "id": "a31c5719-01e7-4e12-9d57-7dc6424b6122",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-01T08:12:21.073Z"
+    },
+    {
+      "id": "ca9ea7fe-7ec6-4c30-8bc8-fd489a9d1e7d",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "solar-compass",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-01T08:11:24.668Z"
+    },
     {
       "id": "21e4f429-e012-457c-8de0-f64a6b3f3b15",
       "sessionHash": "69b1aa2eb7495f4c",
@@ -9002,7 +9032,7 @@
       "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
       "createdAt": "2026-12-30T08:02:56.674Z",
       "readAt": null,
-      "dismissedAt": null,
+      "dismissedAt": "2027-01-01T08:17:05.025Z",
       "senderRole": "system",
       "id": "32cb6150-1152-43bb-baba-be322e360a19"
     },
@@ -9020,7 +9050,7 @@
       "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
       "createdAt": "2026-12-29T10:49:50.631Z",
       "readAt": null,
-      "dismissedAt": null,
+      "dismissedAt": "2027-01-01T08:17:04.424Z",
       "senderRole": "system",
       "id": "c54d7e98-c158-4557-9de2-03ff02d8947c"
     },
@@ -9038,7 +9068,7 @@
       "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
       "createdAt": "2026-12-28T09:57:33.452Z",
       "readAt": null,
-      "dismissedAt": null,
+      "dismissedAt": "2027-01-01T08:17:03.724Z",
       "senderRole": "system",
       "id": "17484a4c-7122-4b9a-b813-e0bd18141420"
     },
@@ -9079,36 +9109,38 @@
   ],
   "notificationPrefs": {},
   "pushSubscriptions": [],
-  "totalVisitsLifetime": 142,
+  "totalVisitsLifetime": 143,
   "dailyVisitCounts": {
     "2026-12-27": 8,
     "2026-12-26": 16,
     "2026-12-28": 27,
     "2026-12-29": 44,
     "2026-12-30": 31,
-    "2026-12-31": 16
+    "2026-12-31": 16,
+    "2027-01-01": 1
   },
   "peakOnlineByDate": {
     "2026-12-27": 3,
     "2026-12-28": 4,
     "2026-12-29": 7,
     "2026-12-30": 5,
-    "2026-12-31": 4
+    "2026-12-31": 4,
+    "2027-01-01": 1
   },
   "activePresence": [
     {
       "sessionHash": "69b1aa2eb7495f4c",
-      "screen": "sanctuary",
+      "screen": "dashboard",
       "device": "mobile",
       "lang": "vi",
       "authenticated": true,
-      "lastSeenMs": 1798722021705
+      "lastSeenMs": 1798791343866
     }
   ],
   "archivedVisitsBeforeWindow": 0,
-  "totalScreenViewsLifetime": 829,
+  "totalScreenViewsLifetime": 832,
   "lastVisitCountedBySession": {
-    "69b1aa2eb7495f4c": 1798721647872
+    "69b1aa2eb7495f4c": 1798791084668
   },
   "visitMetricsVersion": 2
 }

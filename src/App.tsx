@@ -16,8 +16,15 @@ import { OfflineBanner } from './components/ui/Primitives';
 import { PWAUpdateToast } from './components/ui/PWAExperience';
 import { InAppBrowserGuide, openInAppBrowserGuide } from './components/ui/InAppBrowserGuide';
 import { detectInAppBrowserInfo } from './lib/pwa/pwaCore';
+import {
+  idbMirrorSet,
+  loadAppPrefs,
+  loadLastScreenLocal,
+  resolveInitialPWAScreen,
+  saveLastScreenLocal,
+} from './lib/pwa/appPrefs';
 import { applyDocumentSeo } from './lib/seo/seoMeta';
-import { LANGUAGE_STORAGE_KEY, detectPreferredLanguage } from './lib/i18n/languages';
+import { LANGUAGE_STORAGE_KEY, detectPreferredLanguage, parseLanguageParam } from './lib/i18n/languages';
 import type { LegalTab } from './components/ui/LegalModal';
 import { LandingScreen } from './components/screens/LandingScreen';
 import type { InstantBirthDraft } from './components/ui/InstantDestinyPreview';
@@ -44,7 +51,6 @@ const LogoutConfirmModal = lazy(() =>
   import('./components/ui/LogoutConfirmModal').then((m) => ({ default: m.LogoutConfirmModal }))
 );
 
-const LAST_SCREEN_KEY = 'tm_last_screen';
 const WORKSPACE_SCREENS = new Set<ScreenId>([
   'dashboard', 'profile', 'birth-input', 'birth-chart', 'synthesis',
   'tu-vi', 'bat-tu', 'kinh-dich', 'physiognomy', 'palmistry', 'numerology', 'astrology',
@@ -53,24 +59,12 @@ const WORKSPACE_SCREENS = new Set<ScreenId>([
 ]);
 
 function readSavedScreen(): ScreenId | null {
-  try {
-    const raw = window.sessionStorage.getItem(LAST_SCREEN_KEY) as ScreenId | null;
-    return raw && WORKSPACE_SCREENS.has(raw) ? raw : null;
-  } catch {
-    return null;
-  }
+  const saved = loadLastScreenLocal();
+  return saved && WORKSPACE_SCREENS.has(saved) ? saved : null;
 }
 
 function writeSavedScreen(screenId: ScreenId | null): void {
-  try {
-    if (screenId && WORKSPACE_SCREENS.has(screenId)) {
-      window.sessionStorage.setItem(LAST_SCREEN_KEY, screenId);
-    } else {
-      window.sessionStorage.removeItem(LAST_SCREEN_KEY);
-    }
-  } catch {
-    // ignore storage errors
-  }
+  saveLastScreenLocal(screenId && WORKSPACE_SCREENS.has(screenId) ? screenId : null);
 }
 
 function readGoogleHintSafe(): boolean {
@@ -327,25 +321,38 @@ export default function App() {
     [handleAuthenticated, lang]
   );
 
-  // Persist language choice and keep <html lang> accurate for global accessibility & SEO
+  // Persist language choice across localStorage + IndexedDB mirror and keep <html lang> accurate
   useEffect(() => {
     try {
-      window.localStorage.setItem('tm_lang', lang);
+      window.localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
     } catch {
       // ignore storage errors
     }
+    void idbMirrorSet(LANGUAGE_STORAGE_KEY, lang);
     if (typeof document !== 'undefined') {
       document.documentElement.lang = lang;
     }
   }, [lang]);
 
-  // Persist current workspace screen ID & dynamically update SEO meta tags per screen/language
+  // Sync language across multiple open browser tabs / PWA windows
   useEffect(() => {
-    if (user && WORKSPACE_SCREENS.has(screen)) {
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === LANGUAGE_STORAGE_KEY && ev.newValue) {
+        const next = parseLanguageParam(ev.newValue);
+        if (next) setLang(next);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  // Persist current workspace screen ID for BOTH signed-in users and guests (survives PWA close)
+  useEffect(() => {
+    if ((user || guestMode) && WORKSPACE_SCREENS.has(screen)) {
       writeSavedScreen(screen);
     }
     applyDocumentSeo(screen, lang);
-  }, [user, screen, lang]);
+  }, [user, guestMode, screen, lang]);
 
   // Auto-dismiss success notices smoothly
   useEffect(() => {
@@ -367,16 +374,34 @@ export default function App() {
       'psychology', 'career-wealth', 'relationships', 'council',
       'timing-radar', 'forecast', 'ledger', 'calibration', 'personal-codex', 'decade-map', 'bias-court', 'astrolabe', 'life-chronicle', 'annual-events', 'sanctuary', 'pattern-radar', 'meridian-atlas', 'solar-compass', 'bio-pulse', 'sky-dome', 'element-lens', 'report', 'settings',
     ]);
-    const qsRaw = new URLSearchParams(window.location.search).get('screen') as ScreenId | null;
+    const params = new URLSearchParams(window.location.search);
+    const qsRaw = params.get('screen') as ScreenId | null;
     const qsScreen = qsRaw && validDeepLinks.has(qsRaw) ? qsRaw : null;
-    if (qsScreen) {
+    const isStandalone =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.matchMedia?.('(display-mode: window-controls-overlay)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    const isPwaSourceParam = params.get('source') === 'pwa';
+    const hasGoogleHint = readRedirectPendingSafe() || readGoogleHintSafe();
+    const initialTarget = resolveInitialPWAScreen({
+      queryScreen: qsScreen,
+      isStandalone,
+      isPwaSourceParam,
+      lastSavedScreen: readSavedScreen(),
+      appPrefs: loadAppPrefs(),
+      hasGoogleHint,
+    });
+    if (initialTarget && !hasGoogleHint) {
+      setGuestMode(true);
+      setScreen(initialTarget);
+    } else if (qsScreen) {
       setGuestMode(true);
       setScreen(qsScreen);
     }
 
     // Complete pending redirect OR silently restore persisted Gmail session
-    if (readRedirectPendingSafe() || readGoogleHintSafe()) {
-      void restoreGoogleSession(qsScreen);
+    if (hasGoogleHint) {
+      void restoreGoogleSession(initialTarget ?? qsScreen);
     }
 
     // Privacy-safe visit event for landing

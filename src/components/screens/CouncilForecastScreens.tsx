@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, Heart, Lock, LogOut, Printer, Scale, Send, ShieldAlert, Trash2 } from 'lucide-react';
 import type {
   AppConfigStatus,
@@ -23,6 +23,7 @@ import { DisplayPreferencesPanel } from '../ui/AccessibilityControl';
 import { LanguageSwitcher } from '../ui/LanguageSwitcher';
 import { SocialChannels } from '../ui/SocialChannels';
 import { SupportPanel } from '../ui/SupportDonate';
+import { loadConsentDraft, saveConsentDraft } from '../../lib/pwa/appPrefs';
 import { runLocalExpertCouncil } from '../../lib/council/localExpertEngine';
 import type { BatTuChart } from '../../lib/calculations/battu';
 import type { TuViChart } from '../../lib/calculations/tuvi';
@@ -947,17 +948,62 @@ export function SettingsScreen({
     if (onSelectLang) onSelectLang(next);
     else if (next !== lang) onToggleLang();
   };
-  const [consent, setConsent] = useState<Omit<UserConsent, 'updatedAt'>>({
-    storeBirthData: Boolean(user?.consent.storeBirthData),
-    storeAssessmentData: Boolean(user?.consent.storeAssessmentData),
-    personalIntelligenceMemory: Boolean(user?.consent.personalIntelligenceMemory),
-    aiCouncilProcessing: Boolean(user?.consent.aiCouncilProcessing),
+  const [consent, setConsent] = useState<Omit<UserConsent, 'updatedAt'>>(() => {
+    if (user?.consent) {
+      return {
+        storeBirthData: Boolean(user.consent.storeBirthData),
+        storeAssessmentData: Boolean(user.consent.storeAssessmentData),
+        personalIntelligenceMemory: Boolean(user.consent.personalIntelligenceMemory),
+        aiCouncilProcessing: Boolean(user.consent.aiCouncilProcessing),
+      };
+    }
+    return (
+      loadConsentDraft() ?? {
+        storeBirthData: false,
+        storeAssessmentData: false,
+        personalIntelligenceMemory: false,
+        aiCouncilProcessing: false,
+      }
+    );
   });
+  const [consentDirty, setConsentDirty] = useState(false);
   const [notice, setNotice] = useState('');
 
+  // Re-sync checkboxes cleanly when user finishes async Gmail restore or updates consent on server
+  useEffect(() => {
+    if (!user?.consent || consentDirty) return;
+    const synced: Omit<UserConsent, 'updatedAt'> = {
+      storeBirthData: Boolean(user.consent.storeBirthData),
+      storeAssessmentData: Boolean(user.consent.storeAssessmentData),
+      personalIntelligenceMemory: Boolean(user.consent.personalIntelligenceMemory),
+      aiCouncilProcessing: Boolean(user.consent.aiCouncilProcessing),
+    };
+    setConsent(synced);
+    saveConsentDraft(synced);
+  }, [
+    user?.consent?.storeBirthData,
+    user?.consent?.storeAssessmentData,
+    user?.consent?.personalIntelligenceMemory,
+    user?.consent?.aiCouncilProcessing,
+    user?.consent?.updatedAt,
+    consentDirty,
+  ]);
+
+  const handleConsentToggle = (key: keyof Omit<UserConsent, 'updatedAt'>, checked: boolean) => {
+    setConsent((prev) => {
+      const next = { ...prev, [key]: checked };
+      saveConsentDraft(next);
+      return next;
+    });
+    setConsentDirty(true);
+    setNotice('');
+  };
+
   const handleSaveConsent = async () => {
+    saveConsentDraft(consent);
     await onConsentUpdate(consent);
-    setNotice(isVi ? 'Đã cập nhật tùy chọn quyền riêng tư (Nghị định 13/2023/NĐ-CP).' : 'Privacy preferences updated.');
+    setConsentDirty(false);
+    setNotice(isVi ? 'Đã cập nhật & khóa lưu tùy chọn quyền riêng tư (Nghị định 13/2023/NĐ-CP).' : 'Privacy preferences saved & persisted.');
   };
 
   const handleExport = async () => {
@@ -1059,7 +1105,16 @@ export function SettingsScreen({
             </div>
           </dl>
           <div className="space-y-3 pt-2">
-            <PWASettingsCard lang={lang} />
+            <PWASettingsCard
+              lang={lang}
+              consentDraft={consent}
+              onRestoreLang={handleSelectLang}
+              onRestoreConsent={(restored) => {
+                setConsent(restored);
+                saveConsentDraft(restored);
+                setConsentDirty(Boolean(user));
+              }}
+            />
             {isSystemAdminUser && (
               <button
                 type="button"
@@ -1082,17 +1137,35 @@ export function SettingsScreen({
               ['personalIntelligenceMemory', 'Cho phép Personal Intelligence Memory so sánh thay đổi'],
               ['aiCouncilProcessing', 'Cho phép gửi ngữ cảnh tóm tắt tới Hội đồng AI khi tôi bấm chạy'],
             ].map(([key, label]) => (
-              <label key={key} className="flex items-center gap-3">
+              <label key={key} className="flex items-center gap-3 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={consent[key as keyof typeof consent]}
-                  onChange={(e) => setConsent({ ...consent, [key]: e.target.checked })}
-                  className="h-4 w-4 accent-[#D4AF37]"
+                  onChange={(e) =>
+                    handleConsentToggle(
+                      key as keyof Omit<UserConsent, 'updatedAt'>,
+                      e.target.checked
+                    )
+                  }
+                  className="h-4 w-4 accent-[#D4AF37] cursor-pointer"
                 />
                 <span>{label}</span>
               </label>
             ))}
           </div>
+          <p className="text-[11px] leading-relaxed text-slate-400">
+            {user
+              ? consentDirty
+                ? isVi
+                  ? 'Đã lưu tạm trên thiết bị (đóng app không bị mất). Nhấn “Lưu tùy chọn” để đồng bộ lên tài khoản.'
+                  : 'Kept safely on this device. Tap “Save Preferences” to sync to your account.'
+                : isVi
+                  ? 'Đã đồng bộ trên cả thiết bị và tài khoản máy chủ.'
+                  : 'Synced on both this device and your account.'
+              : isVi
+                ? 'Mọi tùy chọn được tự động lưu bền vững ngay trên thiết bị này.'
+                : 'All choices are saved automatically on this device.'}
+          </p>
           {notice && <p className="text-xs text-emerald-300">{notice}</p>}
           <div className="flex flex-wrap gap-2 pt-2">
             {user ? (

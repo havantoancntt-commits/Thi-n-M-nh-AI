@@ -65,6 +65,7 @@ import { NAV_LABELS } from '../lib/i18n';
 import { UserAvatar } from './ui/GoogleBrand';
 import { BirthRequiredCard } from './ui/BirthRequiredCard';
 import { SmartGmailPrompt } from './ui/SmartGmailPrompt';
+import { useAppPrefs } from '../hooks/useAppPrefs';
 import {
   DEFAULT_DISMISS_COOLDOWN_MS,
   LATER_COOLDOWN_MS,
@@ -308,9 +309,49 @@ export default function WorkspaceShell({
   const [chronicleTargetYear, setChronicleTargetYear] = useState<number | null>(null);
   const [exploredScreens, setExploredScreens] = useState<string[]>([screen]);
   const [gmailDismissedSession, setGmailDismissedSession] = useState(false);
+  const { appPrefs } = useAppPrefs();
   const [gmailDismissState, setGmailDismissState] = useState<GmailPromptDismissState | null>(() =>
     loadGmailPromptDismissState()
   );
+
+  // Honor persistent Screen Wake Lock preference during active sensor/mindfulness sessions
+  useEffect(() => {
+    const WAKE_SCREENS = new Set<ScreenId>([
+      'solar-compass',
+      'bio-pulse',
+      'sanctuary',
+      'sky-dome',
+      'element-lens',
+    ]);
+    if (!appPrefs.keepScreenAwake || !WAKE_SCREENS.has(screen)) return;
+    if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+
+    let sentinel: { release: () => Promise<void> } | null = null;
+    let cancelled = false;
+    const wl = (navigator as unknown as {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    }).wakeLock;
+
+    const acquire = async () => {
+      if (cancelled || document.visibilityState !== 'visible' || !wl) return;
+      try {
+        sentinel = await wl.request('screen');
+      } catch {
+        sentinel = null;
+      }
+    };
+
+    void acquire();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void acquire();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
+      void sentinel?.release().catch(() => {});
+    };
+  }, [appPrefs.keepScreenAwake, screen]);
 
   useEffect(() => {
     setExploredScreens((prev) => (prev.includes(screen) ? prev : [...prev, screen]));

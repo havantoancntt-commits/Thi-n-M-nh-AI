@@ -49,6 +49,7 @@ import {
   type CompassFilterState,
   type CompassQualityReport,
 } from '../../lib/calculations/compassSensor';
+import { useAppPrefs } from '../../hooks/useAppPrefs';
 import type { BirthProfile, Language, ScreenId } from '../../lib/types';
 
 type ViewMode = 'compass2d' | 'camera-ar';
@@ -115,12 +116,27 @@ export function SolarCompassScreen({
 }) {
   const isVi = lang === 'vi';
 
+  const { appPrefs, updateAppPrefs } = useAppPrefs();
   const [coords, setCoords] = useState<GeoCoords>(() => defaultCoordsFromBirth(birth));
   const [viewMode, setViewMode] = useState<ViewMode>('compass2d');
   const [headingDeg, setHeadingDeg] = useState<number>(135);
-  const [northRefMode, setNorthRefMode] = useState<NorthRefMode>('true');
+  const northRefMode: NorthRefMode = appPrefs.compassNorthRef;
+  const setNorthRefMode = useCallback(
+    (updater: NorthRefMode | ((prev: NorthRefMode) => NorthRefMode)) => {
+      const next = typeof updater === 'function' ? updater(northRefModeRef.current) : updater;
+      updateAppPrefs({ compassNorthRef: next });
+    },
+    [updateAppPrefs]
+  );
   const [lockedHeadingDeg, setLockedHeadingDeg] = useState<number | null>(null);
-  const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(true);
+  const hapticsEnabled = appPrefs.hapticsEnabled;
+  const setHapticsEnabled = useCallback(
+    (updater: boolean | ((prev: boolean) => boolean)) => {
+      const next = typeof updater === 'function' ? updater(hapticsEnabledRef.current) : updater;
+      updateAppPrefs({ hapticsEnabled: next });
+    },
+    [updateAppPrefs]
+  );
   const [sensorStatus, setSensorStatus] = useState<SensorStatus>('idle');
   const [sensorQuality, setSensorQuality] = useState<CompassQualityReport>({
     stability: 'calibrating',

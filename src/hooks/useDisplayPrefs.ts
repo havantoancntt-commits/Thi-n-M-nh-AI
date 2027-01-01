@@ -43,7 +43,8 @@ export function useDisplayPrefs() {
   }, []);
 
   const updatePrefs = useCallback((patch: Partial<DisplayPreferences>) => {
-    setPrefs((prev) => saveDisplayPrefs({ ...prev, ...patch }));
+    const next = saveDisplayPrefs({ ...loadDisplayPrefs(), ...patch });
+    setPrefs(next);
   }, []);
 
   const setTextScale = useCallback(
@@ -52,7 +53,9 @@ export function useDisplayPrefs() {
   );
 
   const toggleNextTextScale = useCallback(() => {
-    setPrefs((prev) => saveDisplayPrefs({ ...prev, textScale: cycleTextScale(prev.textScale) }));
+    const current = loadDisplayPrefs();
+    const next = saveDisplayPrefs({ ...current, textScale: cycleTextScale(current.textScale) });
+    setPrefs(next);
   }, []);
 
   const resetPrefs = useCallback(() => {
