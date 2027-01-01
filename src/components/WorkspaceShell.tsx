@@ -103,6 +103,14 @@ import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   buildPersonalizedNotifications,
 } from '../lib/notifications/smartEngine';
+import {
+  NOTIF_PREFS_EVENT,
+  SETTINGS_VAULT_RESTORED_EVENT,
+  loadNotifPrefsDraft,
+  loadNotifPrefsRecord,
+  reconcileNotifPrefsState,
+  saveNotifPrefsDraft,
+} from '../lib/pwa/appPrefs';
 import { trackVisitEvent } from '../lib/notifications/pushClient';
 import { useLiveStats } from '../hooks/useLiveStats';
 import {
@@ -298,7 +306,9 @@ export default function WorkspaceShell({
   const [commandOpen, setCommandOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(
+    () => loadNotifPrefsDraft(user?.id ?? 'guest') ?? DEFAULT_NOTIFICATION_PREFERENCES
+  );
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [syncingNotifs, setSyncingNotifs] = useState(false);
   const [shareCard, setShareCard] = useState<{ open: boolean; variant: ShareCardVariant }>({
@@ -356,6 +366,37 @@ export default function WorkspaceShell({
   useEffect(() => {
     setExploredScreens((prev) => (prev.includes(screen) ? prev : [...prev, screen]));
   }, [screen]);
+
+  // Keep notification preferences synced across backup import, IndexedDB restore, and account switch
+  useEffect(() => {
+    const scope = user?.id ?? 'guest';
+    const local = loadNotifPrefsDraft(scope);
+    if (local) {
+      setNotifPrefs(local);
+    } else if (!user) {
+      setNotifPrefs(DEFAULT_NOTIFICATION_PREFERENCES);
+    }
+  }, [user?.id, user]);
+
+  useEffect(() => {
+    const onNotifEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<NotificationPreferences>).detail;
+      if (detail) setNotifPrefs(detail);
+    };
+    const onVaultRestored = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ notifPrefsRestored?: boolean }>).detail;
+      if (detail?.notifPrefsRestored) {
+        const restored = loadNotifPrefsDraft(user?.id ?? 'guest');
+        if (restored) setNotifPrefs(restored);
+      }
+    };
+    window.addEventListener(NOTIF_PREFS_EVENT, onNotifEvent);
+    window.addEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
+    return () => {
+      window.removeEventListener(NOTIF_PREFS_EVENT, onNotifEvent);
+      window.removeEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
+    };
+  }, [user?.id]);
 
   const showSmartGmailBanner = useMemo(
     () =>
@@ -476,7 +517,40 @@ export default function WorkspaceShell({
         if (res.ok) {
           const data = await res.json();
           setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
-          if (data.preferences) setNotifPrefs(data.preferences);
+          if (data.preferences) {
+            const reconciled = reconcileNotifPrefsState({
+              local: loadNotifPrefsRecord(),
+              server: data.preferences,
+              userId: user.id,
+            });
+            setNotifPrefs(reconciled.effective);
+            saveNotifPrefsDraft(reconciled.effective, {
+              scope: user.id,
+              updatedAt: reconciled.effective.updatedAt,
+              dirty: reconciled.shouldSyncToServer,
+            });
+            if (reconciled.shouldSyncToServer) {
+              const { updatedAt: _u, ...payload } = reconciled.effective;
+              void fetch('/api/notifications/preferences', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify(payload),
+              })
+                .then(async (r) => {
+                  if (!r.ok) return;
+                  const saved = await r.json();
+                  if (saved?.preferences) {
+                    setNotifPrefs(saved.preferences);
+                    saveNotifPrefsDraft(saved.preferences, {
+                      scope: user.id,
+                      updatedAt: saved.preferences.updatedAt,
+                      dirty: false,
+                    });
+                  }
+                })
+                .catch(() => {});
+            }
+          }
           if (typeof data.pushSubscribed === 'boolean') setPushSubscribed(data.pushSubscribed);
         }
       } else {
@@ -541,17 +615,33 @@ export default function WorkspaceShell({
   };
 
   const handleSaveNotifPrefs = async (prefs: Omit<NotificationPreferences, 'updatedAt'>) => {
-    const updated = { ...prefs, updatedAt: new Date().toISOString() };
+    const scope = user?.id ?? 'guest';
+    const nowIso = new Date().toISOString();
+    const updated = saveNotifPrefsDraft(
+      { ...prefs, updatedAt: nowIso },
+      { scope, updatedAt: nowIso, dirty: Boolean(token && user) }
+    );
     setNotifPrefs(updated);
     if (token && user) {
-      const res = await fetch('/api/notifications/preferences', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(prefs),
-      });
-      if (res.ok) {
-        const d = await res.json();
-        if (d.preferences) setNotifPrefs(d.preferences);
+      try {
+        const res = await fetch('/api/notifications/preferences', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify(prefs),
+        });
+        if (res.ok) {
+          const d = await res.json();
+          if (d.preferences) {
+            setNotifPrefs(d.preferences);
+            saveNotifPrefsDraft(d.preferences, {
+              scope,
+              updatedAt: d.preferences.updatedAt,
+              dirty: false,
+            });
+          }
+        }
+      } catch {
+        // Local copy stays marked dirty and auto-syncs on next connection
       }
     }
   };

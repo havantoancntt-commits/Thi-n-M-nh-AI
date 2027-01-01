@@ -26,9 +26,11 @@ import {
   formatStorageBytes,
   inspectStoragePersistence,
   loadLastScreenLocal,
+  loadNotifPrefsDraft,
   parseSettingsBackupSnapshot,
   requestPersistentStorage,
   saveLastScreenLocal,
+  saveNotifPrefsDraft,
   type PWAStartupScreenMode,
   type StoragePersistenceInfo,
 } from '../../lib/pwa/appPrefs';
@@ -475,6 +477,7 @@ export function PWASettingsCard({
       appPrefs,
       lastScreen: loadLastScreenLocal(),
       consentDraft,
+      notifPrefs: loadNotifPrefsDraft(),
     });
     const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -506,10 +509,16 @@ export function PWASettingsCard({
       updateAppPrefs(parsed.appPrefs);
       updateDisplayPrefs(parsed.displayPrefs);
       if (parsed.lastScreen) saveLastScreenLocal(parsed.lastScreen);
+      if (parsed.notifPrefs) {
+        saveNotifPrefsDraft(parsed.notifPrefs, {
+          updatedAt: new Date().toISOString(),
+          dirty: true,
+        });
+      }
       if (onRestoreLang) onRestoreLang(parsed.lang);
       if (parsed.consentDraft && onRestoreConsent) onRestoreConsent(parsed.consentDraft);
       setBackupMsg({
-        text: isVi ? 'Đã khôi phục toàn bộ tùy chọn hiển thị và PWA.' : 'All display and PWA preferences restored.',
+        text: isVi ? 'Đã khôi phục toàn bộ tùy chọn hiển thị, thông báo và PWA.' : 'All display, notification, and PWA preferences restored.',
         tone: 'ok',
       });
     } catch {

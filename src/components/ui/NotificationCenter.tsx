@@ -209,7 +209,22 @@ export function NotificationCenterDrawer({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [busyPush, setBusyPush] = useState(false);
 
+  const debounceSaveRef = React.useRef<number | null>(null);
+  const pendingDraftRef = React.useRef<Omit<NotificationPreferences, 'updatedAt'> | null>(null);
+  const draftRef = React.useRef<Omit<NotificationPreferences, 'updatedAt'>>(draft);
+  draftRef.current = draft;
+
   React.useEffect(() => {
+    return () => {
+      if (debounceSaveRef.current !== null) {
+        window.clearTimeout(debounceSaveRef.current);
+        debounceSaveRef.current = null;
+      }
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (pendingDraftRef.current) return;
     setDraft({
       pushEnabled: preferences.pushEnabled,
       dailyBriefing: preferences.dailyBriefing ?? true,
@@ -227,6 +242,32 @@ export function NotificationCenterDrawer({
       maxDailyAlerts: preferences.maxDailyAlerts,
     });
   }, [preferences]);
+
+  const applyDraftPatch = (
+    patch: Partial<Omit<NotificationPreferences, 'updatedAt'>>,
+    immediate = true
+  ) => {
+    const next = { ...draftRef.current, ...patch };
+    draftRef.current = next;
+    pendingDraftRef.current = next;
+    setDraft(next);
+    if (debounceSaveRef.current !== null) {
+      window.clearTimeout(debounceSaveRef.current);
+      debounceSaveRef.current = null;
+    }
+    if (immediate) {
+      void onSavePreferences(next).finally(() => {
+        if (pendingDraftRef.current === next) pendingDraftRef.current = null;
+      });
+    } else {
+      debounceSaveRef.current = window.setTimeout(() => {
+        debounceSaveRef.current = null;
+        void onSavePreferences(next).finally(() => {
+          if (pendingDraftRef.current === next) pendingDraftRef.current = null;
+        });
+      }, 450);
+    }
+  };
 
   const filteredNotifications = useMemo(() => {
     if (filter === 'all') return notifications;
@@ -457,11 +498,16 @@ export function NotificationCenterDrawer({
   };
 
   const handleSavePrefs = async () => {
+    if (debounceSaveRef.current !== null) {
+      window.clearTimeout(debounceSaveRef.current);
+      debounceSaveRef.current = null;
+    }
+    pendingDraftRef.current = null;
     await onSavePreferences(draft);
     setStatusMsg(
       isVi
-        ? 'Đã lưu cấu hình thông báo thông minh & lịch yên lặng.'
-        : 'Smart notification preferences saved.'
+        ? 'Đã lưu bền vững cấu hình thông báo thông minh & lịch yên lặng.'
+        : 'Smart notification preferences saved durably.'
     );
   };
 
@@ -939,7 +985,7 @@ export function NotificationCenterDrawer({
                 </p>
                 <LuxuryToggle
                   checked={draft.dailyBriefing}
-                  onChange={(v) => setDraft({ ...draft, dailyBriefing: v })}
+                  onChange={(v) => applyDraftPatch({ dailyBriefing: v })}
                   label={isVi ? 'Bản tin Điều hành Sáng' : 'Morning Executive Briefing'}
                   hint={
                     isVi
@@ -949,7 +995,7 @@ export function NotificationCenterDrawer({
                 />
                 <LuxuryToggle
                   checked={draft.goldenWindow}
-                  onChange={(v) => setDraft({ ...draft, goldenWindow: v })}
+                  onChange={(v) => applyDraftPatch({ goldenWindow: v })}
                   label={isVi ? 'Cảnh báo Giờ Hoàng Đạo' : 'Golden Window Alerts'}
                   hint={
                     isVi
@@ -959,32 +1005,32 @@ export function NotificationCenterDrawer({
                 />
                 <LuxuryToggle
                   checked={draft.predictionDue}
-                  onChange={(v) => setDraft({ ...draft, predictionDue: v })}
+                  onChange={(v) => applyDraftPatch({ predictionDue: v })}
                   label={isVi ? 'Nhắc hạn xác minh dự báo (Sổ cái)' : 'Forecast verification due'}
                 />
                 <LuxuryToggle
                   checked={draft.solarTerm}
-                  onChange={(v) => setDraft({ ...draft, solarTerm: v })}
+                  onChange={(v) => applyDraftPatch({ solarTerm: v })}
                   label={isVi ? 'Đếm ngược Tiết khí & Nhịp 12 tháng' : 'Solar-term shift countdown'}
                 />
                 <LuxuryToggle
                   checked={draft.streakSaver}
-                  onChange={(v) => setDraft({ ...draft, streakSaver: v })}
+                  onChange={(v) => applyDraftPatch({ streakSaver: v })}
                   label={isVi ? 'Nhắc giữ chuỗi Check-in buổi tối' : 'Evening streak saver'}
                 />
                 <LuxuryToggle
                   checked={draft.calibrationCheck}
-                  onChange={(v) => setDraft({ ...draft, calibrationCheck: v })}
+                  onChange={(v) => applyDraftPatch({ calibrationCheck: v })}
                   label={isVi ? 'Cảnh báo lệch tự tin (Hiệu chuẩn)' : 'Calibration bias insights'}
                 />
                 <LuxuryToggle
                   checked={draft.profileNudge}
-                  onChange={(v) => setDraft({ ...draft, profileNudge: v })}
+                  onChange={(v) => applyDraftPatch({ profileNudge: v })}
                   label={isVi ? 'Gợi ý hoàn thiện hồ sơ sinh / tâm lý' : 'Profile completion nudges'}
                 />
                 <LuxuryToggle
                   checked={draft.adminAnnouncements}
-                  onChange={(v) => setDraft({ ...draft, adminAnnouncements: v })}
+                  onChange={(v) => applyDraftPatch({ adminAnnouncements: v })}
                   label={isVi ? 'Thông báo chính thức từ Prof.TOAN' : 'Official system updates'}
                 />
               </div>
@@ -993,7 +1039,7 @@ export function NotificationCenterDrawer({
               <div className="space-y-3 rounded-2xl border border-[#F5F2EA]/10 bg-[#0A1020]/70 p-4 text-xs">
                 <LuxuryToggle
                   checked={draft.quietHoursEnabled}
-                  onChange={(v) => setDraft({ ...draft, quietHoursEnabled: v })}
+                  onChange={(v) => applyDraftPatch({ quietHoursEnabled: v })}
                   label={isVi ? 'Khung giờ yên lặng' : 'Quiet Hours'}
                   hint={
                     isVi
@@ -1010,7 +1056,7 @@ export function NotificationCenterDrawer({
                       max={23}
                       value={draft.quietStartHour}
                       onChange={(e) =>
-                        setDraft({ ...draft, quietStartHour: Number(e.target.value) })
+                        applyDraftPatch({ quietStartHour: Number(e.target.value) }, false)
                       }
                       className="w-full rounded-lg border border-[#F5F2EA]/15 bg-[#060913] px-2.5 py-2 font-mono text-[#F5F2EA]"
                     />
@@ -1023,7 +1069,7 @@ export function NotificationCenterDrawer({
                       max={23}
                       value={draft.quietEndHour}
                       onChange={(e) =>
-                        setDraft({ ...draft, quietEndHour: Number(e.target.value) })
+                        applyDraftPatch({ quietEndHour: Number(e.target.value) }, false)
                       }
                       className="w-full rounded-lg border border-[#F5F2EA]/15 bg-[#060913] px-2.5 py-2 font-mono text-[#F5F2EA]"
                     />
@@ -1038,7 +1084,7 @@ export function NotificationCenterDrawer({
                       max={23}
                       value={draft.preferredHour}
                       onChange={(e) =>
-                        setDraft({ ...draft, preferredHour: Number(e.target.value) })
+                        applyDraftPatch({ preferredHour: Number(e.target.value) }, false)
                       }
                       className="w-full rounded-lg border border-[#F5F2EA]/15 bg-[#060913] px-2.5 py-2 font-mono text-[#F5F2EA]"
                     />
@@ -1051,12 +1097,17 @@ export function NotificationCenterDrawer({
                       max={8}
                       value={draft.maxDailyAlerts}
                       onChange={(e) =>
-                        setDraft({ ...draft, maxDailyAlerts: Number(e.target.value) })
+                        applyDraftPatch({ maxDailyAlerts: Number(e.target.value) }, false)
                       }
                       className="w-full rounded-lg border border-[#F5F2EA]/15 bg-[#060913] px-2.5 py-2 font-mono text-[#F5F2EA]"
                     />
                   </label>
                 </div>
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  {isVi
+                    ? 'Mọi tùy chọn được tự động lưu bền vững ngay khi bạn bật/tắt.'
+                    : 'Every switch auto-saves durably as soon as you toggle it.'}
+                </p>
                 <button
                   type="button"
                   onClick={handleSavePrefs}

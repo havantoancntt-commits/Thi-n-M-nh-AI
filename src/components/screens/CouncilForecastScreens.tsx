@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Heart, Lock, LogOut, Printer, Scale, Send, ShieldAlert, Trash2 } from 'lucide-react';
 import type {
   AppConfigStatus,
@@ -23,7 +23,14 @@ import { DisplayPreferencesPanel } from '../ui/AccessibilityControl';
 import { LanguageSwitcher } from '../ui/LanguageSwitcher';
 import { SocialChannels } from '../ui/SocialChannels';
 import { SupportPanel } from '../ui/SupportDonate';
-import { loadConsentDraft, saveConsentDraft } from '../../lib/pwa/appPrefs';
+import {
+  DEFAULT_CONSENT_FLAGS,
+  SETTINGS_VAULT_RESTORED_EVENT,
+  loadConsentDraftForScope,
+  loadConsentRecord,
+  reconcileConsentState,
+  saveConsentRecord,
+} from '../../lib/pwa/appPrefs';
 import { runLocalExpertCouncil } from '../../lib/council/localExpertEngine';
 import type { BatTuChart } from '../../lib/calculations/battu';
 import type { TuViChart } from '../../lib/calculations/tuvi';
@@ -949,61 +956,255 @@ export function SettingsScreen({
     else if (next !== lang) onToggleLang();
   };
   const [consent, setConsent] = useState<Omit<UserConsent, 'updatedAt'>>(() => {
-    if (user?.consent) {
-      return {
-        storeBirthData: Boolean(user.consent.storeBirthData),
-        storeAssessmentData: Boolean(user.consent.storeAssessmentData),
-        personalIntelligenceMemory: Boolean(user.consent.personalIntelligenceMemory),
-        aiCouncilProcessing: Boolean(user.consent.aiCouncilProcessing),
-      };
+    if (user?.id) {
+      return reconcileConsentState({
+        local: loadConsentRecord(),
+        server: user.consent ?? null,
+        userId: user.id,
+      }).effective;
     }
-    return (
-      loadConsentDraft() ?? {
-        storeBirthData: false,
-        storeAssessmentData: false,
-        personalIntelligenceMemory: false,
-        aiCouncilProcessing: false,
-      }
-    );
+    return loadConsentDraftForScope('guest') ?? { ...DEFAULT_CONSENT_FLAGS };
   });
-  const [consentDirty, setConsentDirty] = useState(false);
+  const [syncState, setSyncState] = useState<
+    'idle' | 'saving' | 'synced' | 'offline-pending' | 'guest-saved'
+  >(() => (user ? 'synced' : 'guest-saved'));
   const [notice, setNotice] = useState('');
+  const pendingConsentRef = useRef<Omit<UserConsent, 'updatedAt'> | null>(null);
+  const debounceTimerRef = useRef<number | null>(null);
+  const latestUserRef = useRef<UserAccount | null>(user);
+  const latestTokenRef = useRef<string | null>(token);
+  const mountedRef = useRef(true);
 
-  // Re-sync checkboxes cleanly when user finishes async Gmail restore or updates consent on server
   useEffect(() => {
-    if (!user?.consent || consentDirty) return;
-    const synced: Omit<UserConsent, 'updatedAt'> = {
-      storeBirthData: Boolean(user.consent.storeBirthData),
-      storeAssessmentData: Boolean(user.consent.storeAssessmentData),
-      personalIntelligenceMemory: Boolean(user.consent.personalIntelligenceMemory),
-      aiCouncilProcessing: Boolean(user.consent.aiCouncilProcessing),
+    latestUserRef.current = user;
+    latestTokenRef.current = token;
+  }, [user, token]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
     };
-    setConsent(synced);
-    saveConsentDraft(synced);
+  }, []);
+
+  const pushConsentToServer = useCallback(
+    async (
+      nextConsent: Omit<UserConsent, 'updatedAt'>,
+      opts?: { showSuccessNotice?: boolean; updatedAt?: string }
+    ) => {
+      const currentUser = latestUserRef.current;
+      const currentToken = latestTokenRef.current;
+      if (!currentUser || !currentToken) {
+        if (mountedRef.current) setSyncState('guest-saved');
+        return;
+      }
+      if (mountedRef.current) setSyncState('saving');
+      try {
+        await onConsentUpdate(nextConsent);
+        pendingConsentRef.current = null;
+        if (mountedRef.current) {
+          setSyncState('synced');
+          if (opts?.showSuccessNotice) {
+            setNotice(
+              isVi
+                ? 'Đã lưu bền vững trên thiết bị & đồng bộ tài khoản (Luật BVDLCN 91/2025 & NĐ 13/2023).'
+                : 'Privacy preferences saved on this device & synced to your account.'
+            );
+          }
+        }
+      } catch {
+        // Keep timestamped local copy marked dirty so reopening retries sync automatically
+        saveConsentRecord(nextConsent, {
+          scope: currentUser.id,
+          updatedAt: opts?.updatedAt ?? new Date().toISOString(),
+          dirty: true,
+        });
+        pendingConsentRef.current = nextConsent;
+        if (mountedRef.current) {
+          setSyncState('offline-pending');
+        }
+      }
+    },
+    [isVi, onConsentUpdate]
+  );
+
+  const scheduleAutoSync = useCallback(
+    (nextConsent: Omit<UserConsent, 'updatedAt'>, updatedAt: string) => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      if (!latestUserRef.current || !latestTokenRef.current) {
+        pendingConsentRef.current = null;
+        setSyncState('guest-saved');
+        return;
+      }
+      pendingConsentRef.current = nextConsent;
+      setSyncState('saving');
+      debounceTimerRef.current = window.setTimeout(() => {
+        debounceTimerRef.current = null;
+        void pushConsentToServer(nextConsent, { updatedAt });
+      }, 550);
+    },
+    [pushConsentToServer]
+  );
+
+  // Flush any pending authenticated consent sync immediately if user closes or backgrounds the PWA
+  useEffect(() => {
+    const flushKeepalive = () => {
+      const pending = pendingConsentRef.current;
+      const currentUser = latestUserRef.current;
+      const currentToken = latestTokenRef.current;
+      if (!pending || !currentUser || !currentToken) return;
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      try {
+        void fetch('/api/user/consent', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${currentToken}`,
+          },
+          body: JSON.stringify({
+            storeBirthData: Boolean(pending.storeBirthData),
+            storeAssessmentData: Boolean(pending.storeAssessmentData),
+            personalIntelligenceMemory: Boolean(pending.personalIntelligenceMemory),
+            aiCouncilProcessing: Boolean(pending.aiCouncilProcessing),
+          }),
+          keepalive: true,
+        });
+      } catch {
+        // Local record remains marked dirty and will reconcile on next launch
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushKeepalive();
+    };
+    window.addEventListener('pagehide', flushKeepalive);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushKeepalive);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  // Reconcile cleanly when account restores asynchronously or switches account.
+  // Never overwrites newer/dirty local toggles with a stale or reset server record.
+  useEffect(() => {
+    if (!user?.id) {
+      const guestDraft = loadConsentDraftForScope('guest');
+      setConsent(guestDraft ?? { ...DEFAULT_CONSENT_FLAGS });
+      pendingConsentRef.current = null;
+      setSyncState('guest-saved');
+      return;
+    }
+
+    const result = reconcileConsentState({
+      local: loadConsentRecord(),
+      server: user.consent ?? null,
+      userId: user.id,
+    });
+    setConsent(result.effective);
+
+    if (result.shouldSyncToServer && token) {
+      saveConsentRecord(result.effective, {
+        scope: user.id,
+        updatedAt: result.updatedAt,
+        dirty: true,
+      });
+      pendingConsentRef.current = result.effective;
+      void pushConsentToServer(result.effective, { updatedAt: result.updatedAt });
+    } else if (result.source === 'server') {
+      saveConsentRecord(result.effective, {
+        scope: user.id,
+        updatedAt: result.updatedAt,
+        dirty: false,
+      });
+      pendingConsentRef.current = null;
+      setSyncState('synced');
+    } else if (result.source === 'local') {
+      setSyncState('offline-pending');
+    } else {
+      setSyncState('synced');
+    }
   }, [
+    user?.id,
     user?.consent?.storeBirthData,
     user?.consent?.storeAssessmentData,
     user?.consent?.personalIntelligenceMemory,
     user?.consent?.aiCouncilProcessing,
     user?.consent?.updatedAt,
-    consentDirty,
+    token,
+    pushConsentToServer,
   ]);
 
+  // Refresh checkboxes immediately if IndexedDB restored consent after localStorage eviction
+  useEffect(() => {
+    const onVaultRestored = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ consentRestored?: boolean }>).detail;
+      if (!detail?.consentRestored) return;
+      const currentUser = latestUserRef.current;
+      if (currentUser?.id) {
+        const result = reconcileConsentState({
+          local: loadConsentRecord(),
+          server: currentUser.consent ?? null,
+          userId: currentUser.id,
+        });
+        setConsent(result.effective);
+        if (result.shouldSyncToServer && latestTokenRef.current) {
+          void pushConsentToServer(result.effective, { updatedAt: result.updatedAt });
+        }
+      } else {
+        const guestDraft = loadConsentDraftForScope('guest');
+        if (guestDraft) setConsent(guestDraft);
+      }
+    };
+    window.addEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
+    return () => window.removeEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
+  }, [pushConsentToServer]);
+
   const handleConsentToggle = (key: keyof Omit<UserConsent, 'updatedAt'>, checked: boolean) => {
+    const nowIso = new Date().toISOString();
     setConsent((prev) => {
       const next = { ...prev, [key]: checked };
-      saveConsentDraft(next);
+      saveConsentRecord(next, {
+        scope: user?.id ?? 'guest',
+        updatedAt: nowIso,
+        dirty: Boolean(user),
+      });
+      scheduleAutoSync(next, nowIso);
       return next;
     });
-    setConsentDirty(true);
     setNotice('');
   };
 
   const handleSaveConsent = async () => {
-    saveConsentDraft(consent);
-    await onConsentUpdate(consent);
-    setConsentDirty(false);
-    setNotice(isVi ? 'Đã cập nhật & khóa lưu tùy chọn quyền riêng tư (Luật BVDLCN 91/2025 & NĐ 13/2023).' : 'Privacy preferences saved & persisted.');
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    const nowIso = new Date().toISOString();
+    saveConsentRecord(consent, {
+      scope: user?.id ?? 'guest',
+      updatedAt: nowIso,
+      dirty: Boolean(user),
+    });
+    if (!user) {
+      setSyncState('guest-saved');
+      setNotice(
+        isVi
+          ? 'Đã khóa lưu tùy chọn quyền riêng tư ngay trên thiết bị này.'
+          : 'Privacy preferences saved on this device.'
+      );
+      return;
+    }
+    await pushConsentToServer(consent, { showSuccessNotice: true, updatedAt: nowIso });
   };
 
   const handleExport = async () => {
@@ -1110,9 +1311,14 @@ export function SettingsScreen({
               consentDraft={consent}
               onRestoreLang={handleSelectLang}
               onRestoreConsent={(restored) => {
+                const nowIso = new Date().toISOString();
                 setConsent(restored);
-                saveConsentDraft(restored);
-                setConsentDirty(Boolean(user));
+                saveConsentRecord(restored, {
+                  scope: user?.id ?? 'guest',
+                  updatedAt: nowIso,
+                  dirty: Boolean(user),
+                });
+                scheduleAutoSync(restored, nowIso);
               }}
             />
             {isSystemAdminUser && (
@@ -1155,16 +1361,20 @@ export function SettingsScreen({
           </div>
           <p className="text-[11px] leading-relaxed text-slate-400">
             {user
-              ? consentDirty
+              ? syncState === 'saving'
                 ? isVi
-                  ? 'Đã lưu tạm trên thiết bị (đóng app không bị mất). Nhấn “Lưu tùy chọn” để đồng bộ lên tài khoản.'
-                  : 'Kept safely on this device. Tap “Save Preferences” to sync to your account.'
-                : isVi
-                  ? 'Đã đồng bộ trên cả thiết bị và tài khoản máy chủ.'
-                  : 'Synced on both this device and your account.'
+                  ? 'Đã lưu ngay trên thiết bị · Đang tự đồng bộ lên tài khoản…'
+                  : 'Saved on device · Auto-syncing to your account…'
+                : syncState === 'offline-pending'
+                  ? isVi
+                    ? 'Đã lưu bền vững trên thiết bị (đóng app không bị mất). Sẽ tự đồng bộ lên tài khoản khi kết nối ổn định.'
+                    : 'Saved durably on this device. Will auto-sync to your account when back online.'
+                  : isVi
+                    ? 'Tự động lưu kép trên thiết bị & đã đồng bộ với tài khoản.'
+                    : 'Auto-saved on this device & synced with your account.'
               : isVi
-                ? 'Mọi tùy chọn được tự động lưu bền vững ngay trên thiết bị này.'
-                : 'All choices are saved automatically on this device.'}
+                ? 'Mọi tùy chọn được tự động lưu bền vững ngay trên thiết bị này (kể cả khi đóng ứng dụng).'
+                : 'All choices are auto-saved durably on this device even after closing the app.'}
           </p>
           {notice && <p className="text-xs text-emerald-300">{notice}</p>}
           <div className="flex flex-wrap gap-2 pt-2">

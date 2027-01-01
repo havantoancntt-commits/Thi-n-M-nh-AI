@@ -21,9 +21,12 @@ import {
 } from './lib/accessibility/displayPrefs';
 import {
   APP_PREFS_EVENT,
+  NOTIF_PREFS_EVENT,
+  SETTINGS_VAULT_RESTORED_EVENT,
   hydrateMissingPrefsFromVault,
   idbMirrorSet,
   loadAppPrefs,
+  loadNotifPrefsDraft,
   requestPersistentStorage,
 } from './lib/pwa/appPrefs';
 import { initClientSecurityGuard } from './lib/security/clientGuard';
@@ -55,9 +58,16 @@ void hydrateMissingPrefsFromVault().then((res) => {
   if (res.appPrefsRestored) {
     window.dispatchEvent(new CustomEvent(APP_PREFS_EVENT, { detail: loadAppPrefs() }));
   }
+  if (res.notifPrefsRestored) {
+    const recoveredNotifs = loadNotifPrefsDraft();
+    if (recoveredNotifs) {
+      window.dispatchEvent(new CustomEvent(NOTIF_PREFS_EVENT, { detail: recoveredNotifs }));
+    }
+  }
   if (res.langRestored && typeof document !== 'undefined') {
     document.documentElement.lang = res.langRestored;
   }
+  window.dispatchEvent(new CustomEvent(SETTINGS_VAULT_RESTORED_EVENT, { detail: res }));
 });
 
 // In installed standalone PWA mode, quietly request OS persistent storage protection

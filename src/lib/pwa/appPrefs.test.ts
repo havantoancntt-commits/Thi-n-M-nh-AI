@@ -5,9 +5,14 @@ import {
   buildSettingsBackupSnapshot,
   formatStorageBytes,
   parseSettingsBackupSnapshot,
+  reconcileConsentState,
+  reconcileNotifPrefsState,
   resolveInitialPWAScreen,
   sanitizeAppPrefs,
   sanitizeConsentDraft,
+  sanitizeConsentRecord,
+  sanitizeNotifPrefsRecord,
+  sanitizeNotificationPrefs,
   sanitizeRestorableScreen,
 } from './appPrefs';
 
@@ -127,4 +132,156 @@ test('sanitizeRestorableScreen, sanitizeConsentDraft, and formatStorageBytes han
   assert.equal(formatStorageBytes(512), '512 B');
   assert.equal(formatStorageBytes(2048), '2.0 KB');
   assert.equal(formatStorageBytes(2 * 1024 * 1024), '2.0 MB');
+});
+
+test('reconcileConsentState isolates accounts and protects newer local choices from stale/reset server data', () => {
+  // Legacy plain object migrates safely as untagged guest with epoch timestamp
+  const legacy = sanitizeConsentRecord({
+    storeBirthData: true,
+    storeAssessmentData: true,
+    personalIntelligenceMemory: false,
+    aiCouncilProcessing: true,
+  });
+  assert.ok(legacy);
+  assert.equal(legacy.scope, 'guest');
+  assert.equal(legacy.dirty, false);
+
+  // Privacy rule (PDPL 91/2025): different user or guest draft NEVER leaks into another account
+  const crossAccount = reconcileConsentState({
+    local: {
+      storeBirthData: true,
+      storeAssessmentData: true,
+      personalIntelligenceMemory: true,
+      aiCouncilProcessing: true,
+      scope: 'user-A',
+      updatedAt: '2027-05-01T10:00:00.000Z',
+      dirty: true,
+    },
+    server: {
+      storeBirthData: false,
+      storeAssessmentData: false,
+      personalIntelligenceMemory: false,
+      aiCouncilProcessing: false,
+      updatedAt: '2027-01-01T00:00:00.000Z',
+    },
+    userId: 'user-B',
+  });
+  assert.equal(crossAccount.source, 'server');
+  assert.equal(crossAccount.shouldSyncToServer, false);
+  assert.equal(crossAccount.effective.storeBirthData, false);
+
+  // Same account with newer local record (e.g. after serverless /tmp reset) wins & triggers server re-sync
+  const newerLocal = reconcileConsentState({
+    local: {
+      storeBirthData: true,
+      storeAssessmentData: false,
+      personalIntelligenceMemory: true,
+      aiCouncilProcessing: false,
+      scope: 'user-A',
+      updatedAt: '2027-05-02T12:00:00.000Z',
+      dirty: false,
+    },
+    server: {
+      storeBirthData: false,
+      storeAssessmentData: false,
+      personalIntelligenceMemory: false,
+      aiCouncilProcessing: false,
+      updatedAt: '2027-01-01T00:00:00.000Z',
+    },
+    userId: 'user-A',
+  });
+  assert.equal(newerLocal.source, 'local');
+  assert.equal(newerLocal.shouldSyncToServer, true);
+  assert.equal(newerLocal.effective.storeBirthData, true);
+  assert.equal(newerLocal.effective.personalIntelligenceMemory, true);
+
+  // Same account with newer server record updates cleanly without redundant re-sync
+  const newerServer = reconcileConsentState({
+    local: {
+      storeBirthData: true,
+      storeAssessmentData: false,
+      personalIntelligenceMemory: false,
+      aiCouncilProcessing: false,
+      scope: 'user-A',
+      updatedAt: '2027-01-01T00:00:00.000Z',
+      dirty: false,
+    },
+    server: {
+      storeBirthData: false,
+      storeAssessmentData: true,
+      personalIntelligenceMemory: false,
+      aiCouncilProcessing: true,
+      updatedAt: '2027-06-01T00:00:00.000Z',
+    },
+    userId: 'user-A',
+  });
+  assert.equal(newerServer.source, 'server');
+  assert.equal(newerServer.shouldSyncToServer, false);
+  assert.equal(newerServer.effective.storeAssessmentData, true);
+  assert.equal(newerServer.effective.aiCouncilProcessing, true);
+
+  // Same account with dirty flag at equal timestamp still syncs local choice
+  const dirtyTie = reconcileConsentState({
+    local: {
+      storeBirthData: true,
+      storeAssessmentData: true,
+      personalIntelligenceMemory: false,
+      aiCouncilProcessing: false,
+      scope: 'user-A',
+      updatedAt: '2027-06-01T00:00:00.000Z',
+      dirty: true,
+    },
+    server: {
+      storeBirthData: false,
+      storeAssessmentData: false,
+      personalIntelligenceMemory: false,
+      aiCouncilProcessing: false,
+      updatedAt: '2027-06-01T00:00:00.000Z',
+    },
+    userId: 'user-A',
+  });
+  assert.equal(dirtyTie.source, 'local');
+  assert.equal(dirtyTie.shouldSyncToServer, true);
+  assert.equal(dirtyTie.effective.storeBirthData, true);
+});
+
+test('notification prefs sanitize bounds, reconcile timestamps, and round-trip in backup snapshots', () => {
+  const clean = sanitizeNotificationPrefs({
+    dailyBriefing: false,
+    quietStartHour: 99,
+    quietEndHour: -4,
+    preferredHour: 6.4,
+    maxDailyAlerts: 50,
+    updatedAt: '2027-04-01T08:00:00.000Z',
+  });
+  assert.equal(clean.dailyBriefing, false);
+  assert.equal(clean.quietStartHour, 23);
+  assert.equal(clean.quietEndHour, 0);
+  assert.equal(clean.preferredHour, 6);
+  assert.equal(clean.maxDailyAlerts, 8);
+
+  const rec = sanitizeNotifPrefsRecord({ prefs: clean, scope: 'user-Z', dirty: true });
+  assert.ok(rec);
+  const reconciled = reconcileNotifPrefsState({
+    local: rec,
+    server: { ...clean, dailyBriefing: true, updatedAt: '1970-01-01T00:00:00.000Z' },
+    userId: 'user-Z',
+  });
+  assert.equal(reconciled.source, 'local');
+  assert.equal(reconciled.shouldSyncToServer, true);
+  assert.equal(reconciled.effective.dailyBriefing, false);
+
+  const snap = buildSettingsBackupSnapshot({
+    lang: 'vi',
+    displayPrefs: { textScale: 'large', highContrast: false, reduceMotion: true },
+    appPrefs: DEFAULT_APP_PREFS,
+    lastScreen: 'settings',
+    consentDraft: null,
+    notifPrefs: clean,
+    nowIso: '2027-04-01T08:05:00.000Z',
+  });
+  const parsed = parseSettingsBackupSnapshot(JSON.stringify(snap));
+  assert.ok(parsed?.notifPrefs);
+  assert.equal(parsed.notifPrefs.dailyBriefing, false);
+  assert.equal(parsed.notifPrefs.maxDailyAlerts, 8);
 });

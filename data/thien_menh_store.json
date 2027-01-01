@@ -20,22 +20,10 @@
         "updatedAt": "2026-12-25T03:37:41.053Z"
       },
       "status": "active",
-      "lastActiveAt": "2027-01-01T09:40:54.614Z"
+      "lastActiveAt": "2027-01-01T11:30:02.822Z"
     }
   ],
   "sessions": [
-    {
-      "tokenHash": "ed953e91e90ac08a6573f8607ea671a429920c5ffdb5575049a199e594c67b26",
-      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
-      "createdAt": "2026-12-25T03:37:41.053Z",
-      "expiresAt": "2027-01-01T03:37:41.054Z"
-    },
-    {
-      "tokenHash": "9d5c51cd4b8e7e176132e784a7294617822cf57e6ae1a0d4865326c25798f5e6",
-      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
-      "createdAt": "2026-12-25T03:58:01.384Z",
-      "expiresAt": "2027-01-01T03:58:01.385Z"
-    },
     {
       "tokenHash": "33301043b67340db53b8b71f2646e1c44628851c47e7982d15c99c3254bdf425",
       "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
@@ -119,6 +107,12 @@
       "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
       "createdAt": "2026-12-31T12:41:46.905Z",
       "expiresAt": "2027-01-07T12:41:46.905Z"
+    },
+    {
+      "tokenHash": "f2e54025f3730d12535ca4c8875e78228640a2663006c259ee31053acea3d7a4",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "createdAt": "2027-01-01T11:30:02.822Z",
+      "expiresAt": "2027-01-08T11:30:02.823Z"
     }
   ],
   "revokedTokenIds": [
@@ -434,6 +428,15 @@
   ],
   "auditLogs": [
     {
+      "id": "c7c50a52-acbb-49a3-81c9-1a1f09b4cc3c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "action": "USER_GOOGLE_LOGIN",
+      "entityType": "user",
+      "entityId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "summary": "Đăng nhập trực tiếp bằng Google (Gmail) đã xác thực.",
+      "timestamp": "2027-01-01T11:30:02.823Z"
+    },
+    {
       "id": "bbf43b7f-f3e9-45b4-bf7b-fd84b4eefbe5",
       "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
       "action": "USER_GOOGLE_LOGIN",
@@ -678,6 +681,116 @@
     }
   ],
   "visitEvents": [
+    {
+      "id": "fb78d469-b30c-4a47-84bf-4a82c22eb4db",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2027-01-01T11:35:19.866Z"
+    },
+    {
+      "id": "c775cfd1-2773-42ac-889e-97af52ac6ef6",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2027-01-01T11:34:52.702Z"
+    },
+    {
+      "id": "6339e8de-3748-49eb-9c64-018d45e6b8c2",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "sanctuary",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2027-01-01T11:33:15.785Z"
+    },
+    {
+      "id": "929eedfc-bda7-46da-8c09-bc7f589bcd91",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "life-chronicle",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2027-01-01T11:33:08.658Z"
+    },
+    {
+      "id": "9aab5e4a-bb6a-457f-a6bd-3e59156194e3",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "meridian-atlas",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2027-01-01T11:31:46.118Z"
+    },
+    {
+      "id": "938844c4-4394-4475-99d1-ad6d301a555c",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "personal-codex",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2027-01-01T11:31:24.054Z"
+    },
+    {
+      "id": "d4efacc5-b156-40d7-b581-08e02ba3d421",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2027-01-01T11:31:16.892Z"
+    },
+    {
+      "id": "9cf39344-adde-4f03-aeb0-ec7e512cb50e",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "birth-chart",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2027-01-01T11:30:31.144Z"
+    },
+    {
+      "id": "2a838b54-10ec-4329-a54d-d54fc8e8dd7a",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "birth-input",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2027-01-01T11:30:24.650Z"
+    },
+    {
+      "id": "53747068-42cb-4cd2-9708-19b95b25358e",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2027-01-01T11:30:04.409Z"
+    },
+    {
+      "id": "b4aeecc2-15ca-4710-bf97-edf01e665462",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": null,
+      "screen": "landing",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "ais-dev-hfd7t4utrplsxpp4gmgek7-75199758782.asia-east1.run.app",
+      "timestamp": "2027-01-01T11:29:58.756Z"
+    },
     {
       "id": "246be7dd-78ac-4c99-857c-b280ea884131",
       "sessionHash": "69b1aa2eb7495f4c",
@@ -9303,6 +9416,42 @@
     {
       "category": "daily_briefing",
       "priority": "high",
+      "titleVi": "Bản tin sáng: Kết nối & Đồng điệu (74/100)",
+      "titleEn": "Daily Briefing: Connect & Align (74/100)",
+      "bodyVi": "Canh Thìn (24/11 Âm lịch) · ♑ Ma Kết · Ngày cá nhân #2. Giờ vàng: 09:00–11:00 & 15:00–17:00. Chủ động nhắn một lời cảm ơn hoặc đề xuất 15 phút trò chuyện với một người quan trọng.",
+      "bodyEn": "Geng Dragon · ♑ Capricorn. Golden windows: 09:00–11:00 & 15:00–17:00. Send one thoughtful note or schedule a 15-minute check-in with someone who matters.",
+      "targetScreen": "dashboard",
+      "actionLabelVi": "Xem Bản tin",
+      "actionLabelEn": "Open Briefing",
+      "dedupeKey": "daily-brief:2027-01-01",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "createdAt": "2027-01-01T11:30:04.425Z",
+      "readAt": null,
+      "dismissedAt": null,
+      "senderRole": "system",
+      "id": "fde39879-68b0-4fae-a3ac-e29a5887d585"
+    },
+    {
+      "category": "solar_term",
+      "priority": "normal",
+      "titleVi": "Nhịp tháng 1/2027: Mở rộng",
+      "titleEn": "Monthly rhythm (Jan 27): Expand",
+      "bodyVi": "Lưu nguyệt Tân Sửu · Tiết Tiểu Hàn · ♑ Ma Kết · Tháng cá nhân #1 (85/100, lớp biểu tượng).",
+      "bodyEn": "Tân Sửu · ♑ Capricorn · Personal Month #1 (85/100, symbolic layer).",
+      "targetScreen": "timing-radar",
+      "actionLabelVi": "Mở Radar 12T",
+      "actionLabelEn": "Open Radar",
+      "dedupeKey": "solar-rhythm:2027-01",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "createdAt": "2027-01-01T11:30:04.425Z",
+      "readAt": null,
+      "dismissedAt": null,
+      "senderRole": "system",
+      "id": "fbd4826a-9f0f-4242-9e66-f609591a6dec"
+    },
+    {
+      "category": "daily_briefing",
+      "priority": "high",
       "titleVi": "Bản tin sáng: Kết nối & Đồng điệu (79/100)",
       "titleEn": "Daily Briefing: Connect & Align (79/100)",
       "bodyVi": "Kỷ Mão (23/11 Âm lịch) · ♑ Ma Kết · Ngày cá nhân #6. Giờ vàng: 05:00–07:00 & 11:00–13:00. Chủ động nhắn một lời cảm ơn hoặc đề xuất 15 phút trò chuyện với một người quan trọng.",
@@ -9409,7 +9558,7 @@
   ],
   "notificationPrefs": {},
   "pushSubscriptions": [],
-  "totalVisitsLifetime": 145,
+  "totalVisitsLifetime": 146,
   "dailyVisitCounts": {
     "2026-12-27": 8,
     "2026-12-26": 16,
@@ -9417,7 +9566,7 @@
     "2026-12-29": 44,
     "2026-12-30": 31,
     "2026-12-31": 16,
-    "2027-01-01": 3
+    "2027-01-01": 4
   },
   "peakOnlineByDate": {
     "2026-12-27": 3,
@@ -9434,13 +9583,13 @@
       "device": "mobile",
       "lang": "vi",
       "authenticated": true,
-      "lastSeenMs": 1798796724985
+      "lastSeenMs": 1798803319866
     }
   ],
   "archivedVisitsBeforeWindow": 0,
-  "totalScreenViewsLifetime": 862,
+  "totalScreenViewsLifetime": 873,
   "lastVisitCountedBySession": {
-    "69b1aa2eb7495f4c": 1798796454614
+    "69b1aa2eb7495f4c": 1798802998756
   },
   "visitMetricsVersion": 2
 }

@@ -17,10 +17,14 @@ import { PWAUpdateToast } from './components/ui/PWAExperience';
 import { InAppBrowserGuide, openInAppBrowserGuide } from './components/ui/InAppBrowserGuide';
 import { detectInAppBrowserInfo } from './lib/pwa/pwaCore';
 import {
+  SETTINGS_VAULT_RESTORED_EVENT,
+  clearConsentDraftForScope,
+  clearNotifPrefsForScope,
   idbMirrorSet,
   loadAppPrefs,
   loadLastScreenLocal,
   resolveInitialPWAScreen,
+  saveConsentRecord,
   saveLastScreenLocal,
 } from './lib/pwa/appPrefs';
 import { applyDocumentSeo } from './lib/seo/seoMeta';
@@ -321,18 +325,53 @@ export default function App() {
     [handleAuthenticated, lang]
   );
 
+  // Track whether the initial language was explicitly chosen (?lang= or localStorage)
+  // so cold launch NEVER overwrites an IndexedDB backup before vault hydration finishes.
+  const langPersistedRef = useRef<boolean | null>(null);
+  if (langPersistedRef.current === null) {
+    let hasSaved = false;
+    try {
+      const hasQuery = new URLSearchParams(window.location.search).has('lang');
+      const hasLocal = Boolean(window.localStorage.getItem(LANGUAGE_STORAGE_KEY));
+      hasSaved = hasQuery || hasLocal;
+    } catch {
+      hasSaved = false;
+    }
+    langPersistedRef.current = hasSaved;
+  }
+  const prevLangRef = useRef<Language>(lang);
+
   // Persist language choice across localStorage + IndexedDB mirror and keep <html lang> accurate
   useEffect(() => {
+    const userChanged = prevLangRef.current !== lang;
+    prevLangRef.current = lang;
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang;
+    }
+    if (!userChanged && !langPersistedRef.current) {
+      return;
+    }
+    langPersistedRef.current = true;
     try {
       window.localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
     } catch {
       // ignore storage errors
     }
     void idbMirrorSet(LANGUAGE_STORAGE_KEY, lang);
-    if (typeof document !== 'undefined') {
-      document.documentElement.lang = lang;
-    }
   }, [lang]);
+
+  // Apply restored language from IndexedDB vault if localStorage was evicted while closed
+  useEffect(() => {
+    const onVaultRestored = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ langRestored?: Language | null }>).detail;
+      if (detail?.langRestored) {
+        langPersistedRef.current = true;
+        setLang(detail.langRestored);
+      }
+    };
+    window.addEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
+    return () => window.removeEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
+  }, []);
 
   // Sync language across multiple open browser tabs / PWA windows
   useEffect(() => {
@@ -707,7 +746,12 @@ export default function App() {
       const res = await fetch('/api/user/consent', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(consent),
+        body: JSON.stringify({
+          storeBirthData: Boolean(consent.storeBirthData),
+          storeAssessmentData: Boolean(consent.storeAssessmentData),
+          personalIntelligenceMemory: Boolean(consent.personalIntelligenceMemory),
+          aiCouncilProcessing: Boolean(consent.aiCouncilProcessing),
+        }),
       });
       if (!res.ok) {
         throw new Error(
@@ -716,12 +760,24 @@ export default function App() {
       }
       const d = await res.json();
       setUser(d.user);
+      if (d?.user?.id && d?.user?.consent) {
+        saveConsentRecord(d.user.consent, {
+          scope: d.user.id,
+          updatedAt: d.user.consent.updatedAt,
+          dirty: false,
+        });
+      }
     }
   };
 
   const handleDeleteAccount = async () => {
+    const deletedUserId = user?.id ?? null;
     if (token && user) {
       await fetch('/api/user/account', { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    }
+    if (deletedUserId) {
+      clearConsentDraftForScope(deletedUserId);
+      clearNotifPrefsForScope(deletedUserId);
     }
     await safeSignOutGoogle();
     resetWorkspaceState();

@@ -10,18 +10,22 @@
  * 5. Portable JSON Export / Import settings snapshot (preferences only — zero secrets/tokens)
  */
 
-import type { Language, ScreenId, UserConsent } from '../types';
+import type { Language, NotificationPreferences, ScreenId, UserConsent } from '../types';
 import {
   DEFAULT_DISPLAY_PREFS,
   DISPLAY_PREFS_STORAGE_KEY,
   sanitizeDisplayPrefs,
   type DisplayPreferences,
 } from '../accessibility/displayPrefs';
+import { DEFAULT_NOTIFICATION_PREFERENCES } from '../notifications/smartEngine';
 import { LANGUAGE_STORAGE_KEY, parseLanguageParam } from '../i18n/languages';
 
 export const APP_PREFS_STORAGE_KEY = 'tm_pwa_app_prefs_v1';
 export const APP_PREFS_EVENT = 'tm:app-prefs-changed';
 export const GUEST_CONSENT_STORAGE_KEY = 'tm_guest_consent_v1';
+export const NOTIFICATION_PREFS_STORAGE_KEY = 'tm_notif_prefs_v1';
+export const NOTIF_PREFS_EVENT = 'tm:notif-prefs-changed';
+export const SETTINGS_VAULT_RESTORED_EVENT = 'tm:settings-vault-restored';
 export const LAST_SCREEN_LOCAL_KEY = 'tm_last_screen_v1';
 export const SETTINGS_VAULT_DB = 'thienmenh_settings_vault';
 export const SETTINGS_VAULT_STORE = 'kv';
@@ -146,6 +150,37 @@ export function sanitizeAppPrefs(raw: unknown): PWAAppPreferences {
   };
 }
 
+export interface StoredConsentRecord extends Omit<UserConsent, 'updatedAt'> {
+  updatedAt: string;
+  scope: string; // 'guest' or exact account userId
+  dirty: boolean;
+}
+
+export interface StoredNotifPrefsRecord {
+  prefs: NotificationPreferences;
+  scope: string; // 'guest' or exact account userId
+  dirty: boolean;
+}
+
+export const DEFAULT_CONSENT_FLAGS: Omit<UserConsent, 'updatedAt'> = {
+  storeBirthData: false,
+  storeAssessmentData: false,
+  personalIntelligenceMemory: false,
+  aiCouncilProcessing: false,
+};
+
+function parseValidTimestampMs(iso: unknown): number {
+  if (typeof iso !== 'string' || iso.length < 10) return 0;
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(num)));
+}
+
 export function sanitizeConsentDraft(raw: unknown): Omit<UserConsent, 'updatedAt'> | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
@@ -154,6 +189,202 @@ export function sanitizeConsentDraft(raw: unknown): Omit<UserConsent, 'updatedAt
     storeAssessmentData: Boolean(obj.storeAssessmentData),
     personalIntelligenceMemory: Boolean(obj.personalIntelligenceMemory),
     aiCouncilProcessing: Boolean(obj.aiCouncilProcessing),
+  };
+}
+
+export function extractConsentFlags(
+  consent: Pick<
+    UserConsent,
+    'storeBirthData' | 'storeAssessmentData' | 'personalIntelligenceMemory' | 'aiCouncilProcessing'
+  >
+): Omit<UserConsent, 'updatedAt'> {
+  return {
+    storeBirthData: Boolean(consent.storeBirthData),
+    storeAssessmentData: Boolean(consent.storeAssessmentData),
+    personalIntelligenceMemory: Boolean(consent.personalIntelligenceMemory),
+    aiCouncilProcessing: Boolean(consent.aiCouncilProcessing),
+  };
+}
+
+export function sanitizeConsentRecord(raw: unknown): StoredConsentRecord | null {
+  const flags = sanitizeConsentDraft(raw);
+  if (!flags) return null;
+  const obj = raw as Record<string, unknown>;
+  const scopeRaw = typeof obj.scope === 'string' && obj.scope.trim().length > 0 ? obj.scope.trim() : 'guest';
+  const updatedMs = parseValidTimestampMs(obj.updatedAt);
+  return {
+    ...flags,
+    scope: scopeRaw,
+    updatedAt: updatedMs > 0 ? new Date(updatedMs).toISOString() : '1970-01-01T00:00:00.000Z',
+    dirty: Boolean(obj.dirty),
+  };
+}
+
+/**
+ * Pure timestamp-aware consent reconciliation.
+ * Privacy rule (PDPL 91/2025/QH15 & Decree 13/2023/NĐ-CP):
+ * - A different account (or untagged guest draft) NEVER leaks into an authenticated user.
+ * - For the same userId, a newer or dirty local record wins over a stale/reset server record
+ *   and flags `shouldSyncToServer: true` so the client auto-restores it to the backend.
+ */
+export function reconcileConsentState(params: {
+  local: StoredConsentRecord | null;
+  server: UserConsent | null;
+  userId: string;
+}): {
+  effective: Omit<UserConsent, 'updatedAt'>;
+  updatedAt: string;
+  source: 'local' | 'server' | 'default';
+  shouldSyncToServer: boolean;
+} {
+  const localForUser =
+    params.local && params.local.scope === params.userId ? params.local : null;
+  const server = params.server ? extractConsentFlags(params.server) : null;
+  const localMs = localForUser ? parseValidTimestampMs(localForUser.updatedAt) : 0;
+  const serverMs = params.server ? parseValidTimestampMs(params.server.updatedAt) : 0;
+
+  if (localForUser && server) {
+    const flagsDiffer =
+      localForUser.storeBirthData !== server.storeBirthData ||
+      localForUser.storeAssessmentData !== server.storeAssessmentData ||
+      localForUser.personalIntelligenceMemory !== server.personalIntelligenceMemory ||
+      localForUser.aiCouncilProcessing !== server.aiCouncilProcessing;
+
+    if ((localForUser.dirty && localMs >= serverMs) || localMs > serverMs) {
+      return {
+        effective: extractConsentFlags(localForUser),
+        updatedAt: localForUser.updatedAt,
+        source: 'local',
+        shouldSyncToServer: flagsDiffer || localForUser.dirty,
+      };
+    }
+    return {
+      effective: server,
+      updatedAt: serverMs > 0 ? new Date(serverMs).toISOString() : new Date(0).toISOString(),
+      source: 'server',
+      shouldSyncToServer: false,
+    };
+  }
+
+  if (localForUser) {
+    return {
+      effective: extractConsentFlags(localForUser),
+      updatedAt: localForUser.updatedAt,
+      source: 'local',
+      shouldSyncToServer: true,
+    };
+  }
+
+  if (server) {
+    return {
+      effective: server,
+      updatedAt: serverMs > 0 ? new Date(serverMs).toISOString() : new Date(0).toISOString(),
+      source: 'server',
+      shouldSyncToServer: false,
+    };
+  }
+
+  return {
+    effective: { ...DEFAULT_CONSENT_FLAGS },
+    updatedAt: '1970-01-01T00:00:00.000Z',
+    source: 'default',
+    shouldSyncToServer: false,
+  };
+}
+
+export function sanitizeNotificationPrefs(raw: unknown): NotificationPreferences {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+  }
+  const obj = raw as Record<string, unknown>;
+  const updatedMs = parseValidTimestampMs(obj.updatedAt);
+  return {
+    pushEnabled: obj.pushEnabled === true,
+    dailyBriefing: obj.dailyBriefing !== false,
+    goldenWindow: obj.goldenWindow !== false,
+    streakSaver: obj.streakSaver !== false,
+    predictionDue: obj.predictionDue !== false,
+    solarTerm: obj.solarTerm !== false,
+    calibrationCheck: obj.calibrationCheck !== false,
+    profileNudge: obj.profileNudge !== false,
+    adminAnnouncements: obj.adminAnnouncements !== false,
+    quietHoursEnabled: obj.quietHoursEnabled !== false,
+    quietStartHour: clampInt(obj.quietStartHour, 0, 23, DEFAULT_NOTIFICATION_PREFERENCES.quietStartHour),
+    quietEndHour: clampInt(obj.quietEndHour, 0, 23, DEFAULT_NOTIFICATION_PREFERENCES.quietEndHour),
+    preferredHour: clampInt(obj.preferredHour, 0, 23, DEFAULT_NOTIFICATION_PREFERENCES.preferredHour),
+    maxDailyAlerts: clampInt(obj.maxDailyAlerts, 1, 8, DEFAULT_NOTIFICATION_PREFERENCES.maxDailyAlerts),
+    updatedAt: updatedMs > 0 ? new Date(updatedMs).toISOString() : DEFAULT_NOTIFICATION_PREFERENCES.updatedAt,
+  };
+}
+
+export function sanitizeNotifPrefsRecord(raw: unknown): StoredNotifPrefsRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (obj.prefs && typeof obj.prefs === 'object') {
+    const scope = typeof obj.scope === 'string' && obj.scope.trim().length > 0 ? obj.scope.trim() : 'guest';
+    return {
+      prefs: sanitizeNotificationPrefs(obj.prefs),
+      scope,
+      dirty: Boolean(obj.dirty),
+    };
+  }
+  return {
+    prefs: sanitizeNotificationPrefs(obj),
+    scope: 'guest',
+    dirty: false,
+  };
+}
+
+export function reconcileNotifPrefsState(params: {
+  local: StoredNotifPrefsRecord | null;
+  server: NotificationPreferences | null;
+  userId: string;
+}): {
+  effective: NotificationPreferences;
+  source: 'local' | 'server' | 'default';
+  shouldSyncToServer: boolean;
+} {
+  const localForUser =
+    params.local && params.local.scope === params.userId ? params.local : null;
+  const server = params.server ? sanitizeNotificationPrefs(params.server) : null;
+  const localMs = localForUser ? parseValidTimestampMs(localForUser.prefs.updatedAt) : 0;
+  const serverMs = server ? parseValidTimestampMs(server.updatedAt) : 0;
+
+  if (localForUser && server) {
+    if ((localForUser.dirty && localMs >= serverMs) || localMs > serverMs) {
+      return {
+        effective: localForUser.prefs,
+        source: 'local',
+        shouldSyncToServer: true,
+      };
+    }
+    return {
+      effective: server,
+      source: 'server',
+      shouldSyncToServer: false,
+    };
+  }
+
+  if (localForUser) {
+    return {
+      effective: localForUser.prefs,
+      source: 'local',
+      shouldSyncToServer: true,
+    };
+  }
+
+  if (server) {
+    return {
+      effective: server,
+      source: 'server',
+      shouldSyncToServer: false,
+    };
+  }
+
+  return {
+    effective: { ...DEFAULT_NOTIFICATION_PREFERENCES },
+    source: 'default',
+    shouldSyncToServer: false,
   };
 }
 
@@ -204,6 +435,7 @@ export interface SettingsBackupSnapshot {
   appPrefs: PWAAppPreferences;
   lastScreen: ScreenId | null;
   consentDraft: Omit<UserConsent, 'updatedAt'> | null;
+  notifPrefs?: NotificationPreferences | null;
 }
 
 export function buildSettingsBackupSnapshot(params: {
@@ -212,6 +444,7 @@ export function buildSettingsBackupSnapshot(params: {
   appPrefs: PWAAppPreferences;
   lastScreen: ScreenId | null;
   consentDraft: Omit<UserConsent, 'updatedAt'> | null;
+  notifPrefs?: NotificationPreferences | null;
   nowIso?: string;
 }): SettingsBackupSnapshot {
   return {
@@ -223,6 +456,7 @@ export function buildSettingsBackupSnapshot(params: {
     appPrefs: sanitizeAppPrefs(params.appPrefs),
     lastScreen: sanitizeRestorableScreen(params.lastScreen),
     consentDraft: sanitizeConsentDraft(params.consentDraft),
+    ...(params.notifPrefs ? { notifPrefs: sanitizeNotificationPrefs(params.notifPrefs) } : {}),
   };
 }
 
@@ -242,6 +476,7 @@ export function parseSettingsBackupSnapshot(rawJson: string): SettingsBackupSnap
       appPrefs: sanitizeAppPrefs(parsed.appPrefs ?? DEFAULT_APP_PREFS),
       lastScreen: sanitizeRestorableScreen(parsed.lastScreen),
       consentDraft: sanitizeConsentDraft(parsed.consentDraft),
+      ...(parsed.notifPrefs ? { notifPrefs: sanitizeNotificationPrefs(parsed.notifPrefs) } : {}),
     };
   } catch {
     return null;
@@ -399,28 +634,133 @@ export function saveLastScreenLocal(screenId: ScreenId | null): void {
   }
 }
 
-export function loadConsentDraft(): Omit<UserConsent, 'updatedAt'> | null {
+export function loadConsentRecord(): StoredConsentRecord | null {
   if (typeof window === 'undefined' || !window.localStorage) return null;
   try {
     const raw = window.localStorage.getItem(GUEST_CONSENT_STORAGE_KEY);
     if (!raw) return null;
-    return sanitizeConsentDraft(JSON.parse(raw));
+    return sanitizeConsentRecord(JSON.parse(raw));
   } catch {
     return null;
   }
 }
 
-export function saveConsentDraft(draft: Omit<UserConsent, 'updatedAt'>): void {
-  if (typeof window === 'undefined') return;
+export function saveConsentRecord(
+  draft: Omit<UserConsent, 'updatedAt'>,
+  opts?: { scope?: string; updatedAt?: string; dirty?: boolean }
+): StoredConsentRecord | null {
   const clean = sanitizeConsentDraft(draft);
-  if (!clean) return;
-  const serialized = JSON.stringify(clean);
+  if (!clean) return null;
+  const record: StoredConsentRecord = {
+    ...clean,
+    scope: opts?.scope && opts.scope.trim().length > 0 ? opts.scope.trim() : 'guest',
+    updatedAt: opts?.updatedAt ?? new Date().toISOString(),
+    dirty: Boolean(opts?.dirty),
+  };
+  if (typeof window !== 'undefined') {
+    const serialized = JSON.stringify(record);
+    try {
+      window.localStorage.setItem(GUEST_CONSENT_STORAGE_KEY, serialized);
+    } catch {
+      // ignore storage errors
+    }
+    void idbMirrorSet(GUEST_CONSENT_STORAGE_KEY, serialized);
+  }
+  return record;
+}
+
+export function loadConsentDraft(): Omit<UserConsent, 'updatedAt'> | null {
+  const record = loadConsentRecord();
+  return record ? extractConsentFlags(record) : null;
+}
+
+export function loadConsentDraftForScope(scope: string): Omit<UserConsent, 'updatedAt'> | null {
+  const record = loadConsentRecord();
+  if (!record || record.scope !== scope) return null;
+  return extractConsentFlags(record);
+}
+
+export function saveConsentDraft(
+  draft: Omit<UserConsent, 'updatedAt'>,
+  opts?: { scope?: string; updatedAt?: string; dirty?: boolean }
+): void {
+  saveConsentRecord(draft, opts);
+}
+
+export function clearConsentDraftForScope(scope: string): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
   try {
-    window.localStorage.setItem(GUEST_CONSENT_STORAGE_KEY, serialized);
+    const current = loadConsentRecord();
+    if (!current || current.scope !== scope) return;
+    window.localStorage.removeItem(GUEST_CONSENT_STORAGE_KEY);
+    void idbMirrorSet(GUEST_CONSENT_STORAGE_KEY, '');
   } catch {
     // ignore storage errors
   }
-  void idbMirrorSet(GUEST_CONSENT_STORAGE_KEY, serialized);
+}
+
+export function loadNotifPrefsRecord(): StoredNotifPrefsRecord | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(NOTIFICATION_PREFS_STORAGE_KEY);
+    if (!raw) return null;
+    return sanitizeNotifPrefsRecord(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+export function loadNotifPrefsDraft(scope?: string): NotificationPreferences | null {
+  const record = loadNotifPrefsRecord();
+  if (!record) return null;
+  if (scope && record.scope !== scope) return null;
+  return record.prefs;
+}
+
+export function saveNotifPrefsDraft(
+  prefs: Partial<NotificationPreferences>,
+  opts?: { scope?: string; updatedAt?: string; dirty?: boolean }
+): NotificationPreferences {
+  const current = loadNotifPrefsDraft() ?? DEFAULT_NOTIFICATION_PREFERENCES;
+  const clean = sanitizeNotificationPrefs({
+    ...current,
+    ...prefs,
+    updatedAt: opts?.updatedAt ?? prefs.updatedAt ?? new Date().toISOString(),
+  });
+  const record: StoredNotifPrefsRecord = {
+    prefs: clean,
+    scope: opts?.scope && opts.scope.trim().length > 0 ? opts.scope.trim() : 'guest',
+    dirty: Boolean(opts?.dirty),
+  };
+  if (typeof window !== 'undefined') {
+    const serialized = JSON.stringify(record);
+    try {
+      window.localStorage.setItem(NOTIFICATION_PREFS_STORAGE_KEY, serialized);
+    } catch {
+      // ignore quota errors
+    }
+    void idbMirrorSet(NOTIFICATION_PREFS_STORAGE_KEY, serialized);
+    try {
+      window.dispatchEvent(
+        new CustomEvent<NotificationPreferences>(NOTIF_PREFS_EVENT, { detail: clean })
+      );
+    } catch {
+      // ignore restricted environments
+    }
+  }
+  return clean;
+}
+
+export function clearNotifPrefsForScope(scope: string): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const current = loadNotifPrefsRecord();
+    if (!current || current.scope !== scope) return;
+    window.localStorage.removeItem(NOTIFICATION_PREFS_STORAGE_KEY);
+    void idbMirrorSet(NOTIFICATION_PREFS_STORAGE_KEY, '');
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export interface StoragePersistenceInfo {
@@ -482,13 +822,24 @@ export async function hydrateMissingPrefsFromVault(): Promise<{
   langRestored: Language | null;
   displayRestored: boolean;
   appPrefsRestored: boolean;
+  consentRestored: boolean;
+  notifPrefsRestored: boolean;
 }> {
   const restoredKeys: string[] = [];
   let langRestored: Language | null = null;
   let displayRestored = false;
   let appPrefsRestored = false;
+  let consentRestored = false;
+  let notifPrefsRestored = false;
   if (typeof window === 'undefined' || !window.localStorage) {
-    return { restoredKeys, langRestored, displayRestored, appPrefsRestored };
+    return {
+      restoredKeys,
+      langRestored,
+      displayRestored,
+      appPrefsRestored,
+      consentRestored,
+      notifPrefsRestored,
+    };
   }
 
   const mirrorKeys = [
@@ -496,6 +847,7 @@ export async function hydrateMissingPrefsFromVault(): Promise<{
     DISPLAY_PREFS_STORAGE_KEY,
     APP_PREFS_STORAGE_KEY,
     GUEST_CONSENT_STORAGE_KEY,
+    NOTIFICATION_PREFS_STORAGE_KEY,
     LAST_SCREEN_LOCAL_KEY,
   ];
 
@@ -522,11 +874,22 @@ export async function hydrateMissingPrefsFromVault(): Promise<{
         displayRestored = true;
       } else if (key === APP_PREFS_STORAGE_KEY) {
         appPrefsRestored = true;
+      } else if (key === GUEST_CONSENT_STORAGE_KEY) {
+        consentRestored = true;
+      } else if (key === NOTIFICATION_PREFS_STORAGE_KEY) {
+        notifPrefsRestored = true;
       }
     } catch {
       // ignore quota errors
     }
   }
 
-  return { restoredKeys, langRestored, displayRestored, appPrefsRestored };
+  return {
+    restoredKeys,
+    langRestored,
+    displayRestored,
+    appPrefsRestored,
+    consentRestored,
+    notifPrefsRestored,
+  };
 }
