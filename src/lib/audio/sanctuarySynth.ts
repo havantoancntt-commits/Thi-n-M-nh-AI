@@ -1,24 +1,38 @@
 /**
- * Studio-Grade Real-Time Procedural WebAudio Five-Element Synthesizer.
+ * Studio-Grade Real-Time Procedural WebAudio Soundscape & Five-Element Synthesizer.
+ * 100% offline-ready (zero external audio files, zero loop seams, zero clipping):
  *
- * Engineered for deep, uninterrupted relaxation (zero clipping, zero harshness, zero seam pops):
- * - Dedicated Mastering Bus: Warm Low-Shelf -> Silk Low-Pass -> Soft Dynamics Compressor -> Analyser
- * - Procedural Stereo Temple Hall Convolver Reverb (3.2s warm decaying silk IR — zero external files)
- * - Separated Bowl Bus & Crossfading Layer Groups: preview/periodic bowls bloom uninterrupted
- *   even when switching elements or modes (1.4s equal-power smooth crossfade)
- * - Seamless 8-second equal-power crossfade-looped brown/pink nature beds (zero loop click)
- * - Authentic bronze Himalayan singing bowls with sub-octave body, liquid beating pair, and felt mallet attack
+ * - Mastering Bus: Warm Low-Shelf -> Silk Low-Pass -> Soft Dynamics Compressor -> Analyser
+ * - Procedural Stereo Temple Hall Convolver Reverb (3.2s warm cedar decaying IR)
+ * - Dedicated Singing Bowl Bus (preview/periodic bowls bloom uninterrupted across switches)
+ * - 8 Real-Time Mixable Procedural Nature Soundscapes:
+ *   1. rain      — soft porch rain wash + stochastic warm droplet plinks (stereo scatter)
+ *   2. ocean     — slow asymmetric stereo surf swells with gentle foam shimmer
+ *   3. forest    — dappled canopy breeze + sparse soft wooden distant bird phrases
+ *   4. stream    — resonant modulated flowing mountain brook
+ *   5. fireplace — velvet low draft rumble + delicate stochastic cedar ember crackles
+ *   6. wind      — dual sweeping highland pine wind gusts drifting left/right
+ *   7. temple    — serene temple night hush + soft distant dusk cricket shimmer
+ *   8. brown     — deep velvet brown noise masking distractions & overthinking
+ * - Solfeggio tuning anchor & configurable binaural pulse (2.5..10 Hz)
+ * - Smooth final fade-out ramp when ending a session for uninterrupted calm/sleep
  */
 
 import type { FiveElement } from '../calculations/calendar';
 import {
+  AMBIENT_SOUND_ORDER,
   ELEMENT_HARMONICS,
   SANCTUARY_MODES,
+  resolveSolfeggioFreqHz,
+  type AmbientLevels,
+  type AmbientSoundId,
   type SanctuaryMix,
   type SanctuaryMode,
+  type SolfeggioToneId,
 } from './resonanceSanctuary';
 import {
   WARM_BOWL_PARTIALS,
+  computeAmbientEventIntervalMs,
   computeReverbDecayEnvelope,
   makeSeamlessLoop,
   resolveWarmBowlFrequency,
@@ -29,15 +43,27 @@ export interface SynthConfig {
   mode: SanctuaryMode;
   masterVolume: number; // 0..1
   reverbLevel?: number; // 0..1
+  binauralHz?: number;
+  solfeggio?: SolfeggioToneId;
   mix: SanctuaryMix;
+  ambient?: AmbientLevels;
+  sessionFadeFactor?: number; // 0..1 smooth end fade-out multiplier
+}
+
+interface AmbientChannelNodes {
+  gain: GainNode;
+  nodes: Array<OscillatorNode | AudioBufferSourceNode>;
+  eventTimer: number | null;
 }
 
 interface ActiveLayerGroup {
   groupGain: GainNode;
   harmonyGain: GainNode;
-  natureGain: GainNode;
+  natureMasterGain: GainNode;
   binauralGain: GainNode;
+  ambientChannels: Map<AmbientSoundId, AmbientChannelNodes>;
   nodes: Array<OscillatorNode | AudioBufferSourceNode>;
+  timers: number[];
 }
 
 class SanctuarySynthEngine {
@@ -51,7 +77,7 @@ class SanctuarySynthEngine {
   private freqBins: Uint8Array<ArrayBuffer> | null = null;
 
   private activeGroup: ActiveLayerGroup | null = null;
-  private noiseCache = new Map<'brown' | 'pink', AudioBuffer>();
+  private noiseCache = new Map<'brown' | 'pink' | 'white', AudioBuffer>();
   private chimeTimer: number | null = null;
   private running = false;
   private current: SynthConfig | null = null;
@@ -70,23 +96,23 @@ class SanctuarySynthEngine {
     if (!this.ctx) {
       const ctx = new AudioCtx({ latencyHint: 'playback' });
 
-      // Mastering Warmth Chain (prevents buzz/clipping even with layered bowls + drone)
+      // Mastering Warmth Chain
       const warmthShelf = ctx.createBiquadFilter();
       warmthShelf.type = 'lowshelf';
       warmthShelf.frequency.value = 185;
-      warmthShelf.gain.value = 2.8;
+      warmthShelf.gain.value = 2.6;
 
       const silkLowpass = ctx.createBiquadFilter();
       silkLowpass.type = 'lowpass';
-      silkLowpass.frequency.value = 2650;
-      silkLowpass.Q.value = 0.55;
+      silkLowpass.frequency.value = 3400; // allows soft distant rain/bird shimmer without harsh hiss
+      silkLowpass.Q.value = 0.5;
 
       const compressor = ctx.createDynamicsCompressor();
       compressor.threshold.value = -14;
       compressor.knee.value = 24;
       compressor.ratio.value = 4;
-      compressor.attack.value = 0.018;
-      compressor.release.value = 0.28;
+      compressor.attack.value = 0.02;
+      compressor.release.value = 0.3;
 
       const master = ctx.createGain();
       master.gain.value = 0.88;
@@ -99,17 +125,17 @@ class SanctuarySynthEngine {
       const reverb = ctx.createConvolver();
       reverb.buffer = this.createHallImpulseResponse(ctx, 3.2);
       const reverbSend = ctx.createGain();
-      reverbSend.gain.value = 0.34;
+      reverbSend.gain.value = 0.36;
       const reverbFilter = ctx.createBiquadFilter();
       reverbFilter.type = 'lowpass';
-      reverbFilter.frequency.value = 1850;
+      reverbFilter.frequency.value = 1950;
       reverbFilter.Q.value = 0.4;
 
-      // Dedicated Bowl Bus (never cut off when switching element/mode)
+      // Dedicated Bowl & Harmonic Bus
       const bowlFilter = ctx.createBiquadFilter();
       bowlFilter.type = 'lowpass';
-      bowlFilter.frequency.value = 1280;
-      bowlFilter.Q.value = 0.55;
+      bowlFilter.frequency.value = 1480;
+      bowlFilter.Q.value = 0.52;
       const bowlBus = ctx.createGain();
       bowlBus.gain.value = 0.92;
 
@@ -143,7 +169,6 @@ class SanctuarySynthEngine {
     return this.ctx;
   }
 
-  /** Build a warm stereo silk hall impulse response (zero metallic ringing). */
   private createHallImpulseResponse(ctx: AudioContext, durationSec: number): AudioBuffer {
     const length = Math.floor(ctx.sampleRate * durationSec);
     const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
@@ -153,7 +178,6 @@ class SanctuarySynthEngine {
       for (let i = 0; i < length; i += 1) {
         const env = computeReverbDecayEnvelope(i, length, 2.75);
         const white = Math.random() * 2 - 1;
-        // One-pole low-pass inside IR keeps reflections lush & dark like cedar/stone
         lp = lp * 0.72 + white * 0.28;
         data[i] = lp * env * 0.62;
       }
@@ -161,8 +185,10 @@ class SanctuarySynthEngine {
     return buffer;
   }
 
-  /** Generate & cache a click-free seamless 8-second nature noise bed. */
-  private getSeamlessNoiseBuffer(ctx: AudioContext, kind: 'brown' | 'pink'): AudioBuffer {
+  private getSeamlessNoiseBuffer(
+    ctx: AudioContext,
+    kind: 'brown' | 'pink' | 'white'
+  ): AudioBuffer {
     const cached = this.noiseCache.get(kind);
     if (cached && cached.sampleRate === ctx.sampleRate) return cached;
 
@@ -176,12 +202,14 @@ class SanctuarySynthEngine {
       const white = Math.random() * 2 - 1;
       if (kind === 'brown') {
         lastOut = (lastOut + 0.018 * white) / 1.018;
-        raw[i] = lastOut * 2.8;
-      } else {
+        raw[i] = lastOut * 2.9;
+      } else if (kind === 'pink') {
         b0 = 0.997 * b0 + white * 0.029;
         b1 = 0.985 * b1 + white * 0.032;
         b2 = 0.95 * b2 + white * 0.048;
-        raw[i] = (b0 + b1 + b2 + white * 0.015) * 1.15;
+        raw[i] = (b0 + b1 + b2 + white * 0.015) * 1.18;
+      } else {
+        raw[i] = white * 0.45;
       }
     }
 
@@ -202,6 +230,366 @@ class SanctuarySynthEngine {
     return Math.min(1, sum / (len * 165));
   }
 
+  /** Play a single soft organic rain droplet plink inside the stereo field. */
+  private triggerRainDroplet(ctx: AudioContext, dest: AudioNode, level: number): void {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const startFreq = 720 + Math.random() * 880;
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(startFreq * 0.48, now + 0.085);
+
+    const peak = Math.max(0.002, 0.042 * level * (0.45 + Math.random() * 0.55));
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+
+    if (typeof ctx.createStereoPanner === 'function') {
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = Math.random() * 1.4 - 0.7;
+      osc.connect(gain);
+      gain.connect(pan);
+      pan.connect(dest);
+    } else {
+      osc.connect(gain);
+      gain.connect(dest);
+    }
+    osc.start(now);
+    osc.stop(now + 0.14);
+  }
+
+  /** Play a delicate cedar ember micro-crackle for the fireplace channel. */
+  private triggerEmberCrackle(ctx: AudioContext, dest: AudioNode, level: number): void {
+    const now = ctx.currentTime;
+    const dur = 0.018 + Math.random() * 0.032;
+    const len = Math.max(64, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i += 1) {
+      const env = Math.pow(1 - i / len, 2.6);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1100 + Math.random() * 1700;
+    bp.Q.value = 2.4;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0.18 * level * (0.4 + Math.random() * 0.6);
+
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(dest);
+    src.start(now);
+  }
+
+  /** Play a sparse distant soft wood-flute bird note for morning forest ambience. */
+  private triggerDistantBird(ctx: AudioContext, dest: AudioNode, level: number): void {
+    const now = ctx.currentTime;
+    const notes = 2 + Math.floor(Math.random() * 2);
+    const baseHz = 1320 + Math.random() * 580;
+
+    for (let i = 0; i < notes; i += 1) {
+      const t = now + i * (0.19 + Math.random() * 0.08);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const pitch = baseHz * (i % 2 === 0 ? 1 : 1.18 + Math.random() * 0.12);
+      osc.frequency.setValueAtTime(pitch * 0.96, t);
+      osc.frequency.exponentialRampToValueAtTime(pitch * 1.04, t + 0.14);
+
+      const peak = 0.022 * level;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(peak, t + 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.21);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    }
+  }
+
+  private createAmbientChannel(
+    ctx: AudioContext,
+    id: AmbientSoundId,
+    initialLevel: number,
+    natureMaster: AudioNode,
+    groupTimers: number[]
+  ): AmbientChannelNodes {
+    const chGain = ctx.createGain();
+    chGain.gain.value = Math.max(0, Math.min(1, initialLevel));
+    chGain.connect(natureMaster);
+
+    const nodes: Array<OscillatorNode | AudioBufferSourceNode> = [];
+    let eventTimer: number | null = null;
+    const now = ctx.currentTime;
+
+    const addLoop = (kind: 'brown' | 'pink' | 'white', offsetSec = 0) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.getSeamlessNoiseBuffer(ctx, kind);
+      src.loop = true;
+      src.start(now, offsetSec % 7.5);
+      nodes.push(src);
+      return src;
+    };
+
+    const scheduleStochastic = (
+      fn: () => void,
+      minMs: number,
+      maxMs: number,
+      jitterMs: number
+    ) => {
+      const tick = () => {
+        if (!this.running || !this.current) return;
+        const lv = this.current.ambient?.[id] ?? 0;
+        if (lv > 0.06 && this.current.mix.nature > 0.04) {
+          fn();
+        }
+        const interval = computeAmbientEventIntervalMs(Math.max(0.1, lv), minMs, maxMs);
+        const timer = window.setTimeout(tick, interval + Math.floor(Math.random() * jitterMs));
+        groupTimers.push(timer);
+        eventTimer = timer;
+      };
+      const first = window.setTimeout(tick, 900 + Math.floor(Math.random() * 1400));
+      groupTimers.push(first);
+      eventTimer = first;
+    };
+
+    if (id === 'rain') {
+      // Soft pink rain curtain + low warm porch wash + stochastic droplets
+      const wash = addLoop('pink', 0.4);
+      const washLp = ctx.createBiquadFilter();
+      washLp.type = 'lowpass';
+      washLp.frequency.value = 1150;
+      washLp.Q.value = 0.45;
+      const washG = ctx.createGain();
+      washG.gain.value = 0.34;
+      wash.connect(washLp);
+      washLp.connect(washG);
+      washG.connect(chGain);
+
+      const rumble = addLoop('brown', 2.7);
+      const rumbleLp = ctx.createBiquadFilter();
+      rumbleLp.type = 'lowpass';
+      rumbleLp.frequency.value = 340;
+      const rumbleG = ctx.createGain();
+      rumbleG.gain.value = 0.26;
+      rumble.connect(rumbleLp);
+      rumbleLp.connect(rumbleG);
+      rumbleG.connect(chGain);
+
+      scheduleStochastic(
+        () => this.triggerRainDroplet(ctx, chGain, 0.85),
+        220,
+        920,
+        240
+      );
+    } else if (id === 'ocean') {
+      // Slow tidal surf swell with asymmetric breathing rhythm
+      const surf = addLoop('pink', 1.2);
+      const surfLp = ctx.createBiquadFilter();
+      surfLp.type = 'lowpass';
+      surfLp.frequency.value = 460;
+      surfLp.Q.value = 0.5;
+      const surfGain = ctx.createGain();
+      surfGain.gain.value = 0.38;
+
+      const waveLfo = ctx.createOscillator();
+      waveLfo.type = 'sine';
+      waveLfo.frequency.value = 0.105; // ~9.5s surf cycle
+      const waveDepth = ctx.createGain();
+      waveDepth.gain.value = 0.24;
+      const filterDepth = ctx.createGain();
+      filterDepth.gain.value = 320;
+      waveLfo.connect(waveDepth);
+      waveLfo.connect(filterDepth);
+      waveDepth.connect(surfGain.gain);
+      filterDepth.connect(surfLp.frequency);
+      waveLfo.start(now);
+      nodes.push(waveLfo);
+
+      surf.connect(surfLp);
+      surfLp.connect(surfGain);
+      surfGain.connect(chGain);
+
+      const deep = addLoop('brown', 4.1);
+      const deepLp = ctx.createBiquadFilter();
+      deepLp.type = 'lowpass';
+      deepLp.frequency.value = 180;
+      const deepG = ctx.createGain();
+      deepG.gain.value = 0.28;
+      deep.connect(deepLp);
+      deepLp.connect(deepG);
+      deepG.connect(chGain);
+    } else if (id === 'forest') {
+      // Canopy breeze + sparse distant wood-flute bird phrases
+      const breeze = addLoop('pink', 3.1);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 620;
+      bp.Q.value = 0.8;
+      const bLfo = ctx.createOscillator();
+      bLfo.type = 'sine';
+      bLfo.frequency.value = 0.14;
+      const bDepth = ctx.createGain();
+      bDepth.gain.value = 260;
+      bLfo.connect(bDepth);
+      bDepth.connect(bp.frequency);
+      bLfo.start(now);
+      nodes.push(bLfo);
+      const bg = ctx.createGain();
+      bg.gain.value = 0.34;
+      breeze.connect(bp);
+      bp.connect(bg);
+      bg.connect(chGain);
+
+      scheduleStochastic(
+        () => this.triggerDistantBird(ctx, chGain, 0.9),
+        3600,
+        9200,
+        3200
+      );
+    } else if (id === 'stream') {
+      // Resonant modulated brook water
+      const flow1 = addLoop('pink', 0.8);
+      const bp1 = ctx.createBiquadFilter();
+      bp1.type = 'bandpass';
+      bp1.frequency.value = 780;
+      bp1.Q.value = 1.6;
+      const lfo1 = ctx.createOscillator();
+      lfo1.type = 'sine';
+      lfo1.frequency.value = 0.65;
+      const d1 = ctx.createGain();
+      d1.gain.value = 260;
+      lfo1.connect(d1);
+      d1.connect(bp1.frequency);
+      lfo1.start(now);
+      nodes.push(lfo1);
+      const g1 = ctx.createGain();
+      g1.gain.value = 0.36;
+      flow1.connect(bp1);
+      bp1.connect(g1);
+      g1.connect(chGain);
+
+      const flow2 = addLoop('brown', 5.2);
+      const bp2 = ctx.createBiquadFilter();
+      bp2.type = 'bandpass';
+      bp2.frequency.value = 420;
+      bp2.Q.value = 0.9;
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.28;
+      flow2.connect(bp2);
+      bp2.connect(g2);
+      g2.connect(chGain);
+    } else if (id === 'fireplace') {
+      // Warm velvet hearth rumble + delicate cedar ember crackles
+      const draft = addLoop('brown', 2.0);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 210;
+      const dg = ctx.createGain();
+      dg.gain.value = 0.44;
+      draft.connect(lp);
+      lp.connect(dg);
+      dg.connect(chGain);
+
+      scheduleStochastic(
+        () => this.triggerEmberCrackle(ctx, chGain, 0.95),
+        280,
+        1500,
+        420
+      );
+    } else if (id === 'wind') {
+      // Dual sweeping highland wind gusts
+      const w1 = addLoop('pink', 1.8);
+      const bp1 = ctx.createBiquadFilter();
+      bp1.type = 'bandpass';
+      bp1.frequency.value = 390;
+      bp1.Q.value = 2.1;
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.085;
+      const depth = ctx.createGain();
+      depth.gain.value = 210;
+      lfo.connect(depth);
+      depth.connect(bp1.frequency);
+      lfo.start(now);
+      nodes.push(lfo);
+
+      const wg = ctx.createGain();
+      wg.gain.value = 0.36;
+      const pan = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+      if (pan) {
+        const panLfo = ctx.createOscillator();
+        panLfo.type = 'sine';
+        panLfo.frequency.value = 0.06;
+        const pDepth = ctx.createGain();
+        pDepth.gain.value = 0.55;
+        panLfo.connect(pDepth);
+        pDepth.connect(pan.pan);
+        panLfo.start(now);
+        nodes.push(panLfo);
+        w1.connect(bp1);
+        bp1.connect(wg);
+        wg.connect(pan);
+        pan.connect(chGain);
+      } else {
+        w1.connect(bp1);
+        bp1.connect(wg);
+        wg.connect(chGain);
+      }
+    } else if (id === 'temple') {
+      // Quiet stone courtyard hush + soft dusk harmonic shimmer
+      const hush = addLoop('brown', 3.4);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 240;
+      const hg = ctx.createGain();
+      hg.gain.value = 0.32;
+      hush.connect(lp);
+      lp.connect(hg);
+      hg.connect(chGain);
+
+      // Gentle distant dusk shimmer (very quiet, silky band-passed pulse)
+      const cricket = ctx.createOscillator();
+      cricket.type = 'sine';
+      cricket.frequency.value = 2640;
+      const cGain = ctx.createGain();
+      cGain.gain.value = 0.011;
+      const cLfo = ctx.createOscillator();
+      cLfo.type = 'sine';
+      cLfo.frequency.value = 3.2;
+      const cDepth = ctx.createGain();
+      cDepth.gain.value = 0.009;
+      cLfo.connect(cDepth);
+      cDepth.connect(cGain.gain);
+      cricket.connect(cGain);
+      cGain.connect(chGain);
+      cricket.start(now);
+      cLfo.start(now);
+      nodes.push(cricket, cLfo);
+    } else {
+      // Deep velvet brown noise
+      const br = addLoop('brown', 0.2);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 310;
+      lp.Q.value = 0.4;
+      const bg = ctx.createGain();
+      bg.gain.value = 0.56;
+      br.connect(lp);
+      lp.connect(bg);
+      bg.connect(chGain);
+    }
+
+    return { gain: chGain, nodes, eventTimer };
+  }
+
   public start(config: SynthConfig): void {
     const isFreshStart = !this.running;
     this.current = config;
@@ -212,15 +600,21 @@ class SanctuarySynthEngine {
     const elSpec = ELEMENT_HARMONICS[config.element];
     const modeSpec = SANCTUARY_MODES[config.mode];
     const reverbAmt = config.reverbLevel ?? 0.36;
+    const fadeFactor = config.sessionFadeFactor ?? 1;
+    const activeBinauralHz = config.binauralHz ?? modeSpec.binauralHz;
+    const rootOctaveHz = resolveSolfeggioFreqHz(config.solfeggio, elSpec.octaveFreqHz);
+    const rootBaseHz = rootOctaveHz / 2;
 
     this.running = true;
 
-    // Smooth master target without abrupt jumps
     this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setTargetAtTime(Math.max(0.0001, config.masterVolume * 0.92), now, 0.25);
-    this.reverbSend.gain.setTargetAtTime(reverbAmt * 0.65, now, 0.25);
+    this.masterGain.gain.setTargetAtTime(
+      Math.max(0.0001, config.masterVolume * 0.92 * fadeFactor),
+      now,
+      0.22
+    );
+    this.reverbSend.gain.setTargetAtTime(reverbAmt * 0.65, now, 0.22);
 
-    // Crossfade previous layer group smoothly (zero dropout / zero pop!)
     if (this.activeGroup) {
       this.fadeAndStopGroup(this.activeGroup, 1.35);
       this.activeGroup = null;
@@ -229,11 +623,12 @@ class SanctuarySynthEngine {
     const groupGain = ctx.createGain();
     groupGain.gain.setValueAtTime(0.0001, now);
     groupGain.gain.linearRampToValueAtTime(1.0, now + 1.45);
-    groupGain.connect(this.bowlBus); // share warmth shelf + compressor + hall reverb send cleanly
+    groupGain.connect(this.bowlBus);
 
     const nodes: Array<OscillatorNode | AudioBufferSourceNode> = [];
+    const timers: number[] = [];
 
-    // 1. Pure Sine Warm Drone Pad (eliminates buzzy triangle odd harmonics)
+    // 1. Pure Sine Warm Drone Pad anchored on element or Solfeggio tone
     const hGain = ctx.createGain();
     hGain.gain.value = config.mix.harmony * 0.22;
     const hFilter = ctx.createBiquadFilter();
@@ -252,17 +647,17 @@ class SanctuarySynthEngine {
     nodes.push(lfo);
 
     const droneVoices: [number, number][] = [
-      [0.5, 0.22], // Velvet deep sub-octave bed
-      [1.0, 0.52], // Fundamental warmth
-      [1.0014, 0.22], // Gentle analog chorus shimmer
-      [1.5, 0.24], // Pure Pythagorean fifth
-      [2.0, 0.14], // Airy octave halo
+      [0.5, 0.22],
+      [1.0, 0.5],
+      [1.0014, 0.2],
+      [1.5, 0.22],
+      [2.0, 0.13],
     ];
 
     for (const [ratio, gainVal] of droneVoices) {
       const osc = ctx.createOscillator();
       osc.type = 'sine';
-      osc.frequency.value = elSpec.baseFreqHz * ratio;
+      osc.frequency.value = rootBaseHz * ratio;
       const vGain = ctx.createGain();
       vGain.gain.value = gainVal;
       osc.connect(vGain);
@@ -274,33 +669,33 @@ class SanctuarySynthEngine {
     hFilter.connect(hGain);
     hGain.connect(groupGain);
 
-    // 2. Click-Free Seamless 8s Nature Bed
-    const noiseBuffer = this.getSeamlessNoiseBuffer(ctx, elSpec.noiseKind);
-    const nSource = ctx.createBufferSource();
-    nSource.buffer = noiseBuffer;
-    nSource.loop = true;
+    // 2. Multi-Layer Procedural Nature Studio (all 8 channels live-controlled smoothly)
+    const natureMasterGain = ctx.createGain();
+    natureMasterGain.gain.value = config.mix.nature * 0.44;
+    natureMasterGain.connect(groupGain);
 
-    const nFilter = ctx.createBiquadFilter();
-    nFilter.type = 'lowpass';
-    nFilter.frequency.value = elSpec.noiseKind === 'brown' ? 280 : 540;
-    nFilter.Q.value = 0.4;
+    const ambientMap: AmbientLevels =
+      config.ambient && Object.keys(config.ambient).length > 0
+        ? config.ambient
+        : elSpec.noiseKind === 'brown'
+          ? { brown: 0.62 }
+          : { rain: 0.58 };
 
-    const nGain = ctx.createGain();
-    nGain.gain.value = config.mix.nature * 0.20;
-
-    nSource.connect(nFilter);
-    nFilter.connect(nGain);
-    nGain.connect(groupGain);
-    nSource.start(now);
-    nodes.push(nSource);
+    const ambientChannels = new Map<AmbientSoundId, AmbientChannelNodes>();
+    for (const ambId of AMBIENT_SOUND_ORDER) {
+      const level = Math.max(0, Math.min(1, ambientMap[ambId] ?? 0));
+      const ch = this.createAmbientChannel(ctx, ambId, level, natureMasterGain, timers);
+      ambientChannels.set(ambId, ch);
+      nodes.push(...ch.nodes);
+    }
 
     // 3. Soft Stereo Binaural Focus/Sleep Carrier
     const bGain = ctx.createGain();
     bGain.gain.value = config.mix.binaural * 0.08;
     bGain.connect(groupGain);
 
-    const carrier = resolveWarmBowlFrequency(elSpec.octaveFreqHz, 1);
-    const halfBeat = modeSpec.binauralHz / 2;
+    const carrier = resolveWarmBowlFrequency(rootOctaveHz, 1);
+    const halfBeat = Math.max(0.5, Math.min(14, activeBinauralHz)) / 2;
 
     if (typeof ctx.createStereoPanner === 'function') {
       const leftPan = ctx.createStereoPanner();
@@ -325,13 +720,20 @@ class SanctuarySynthEngine {
       nodes.push(leftOsc, rightOsc);
     }
 
-    this.activeGroup = { groupGain, harmonyGain: hGain, natureGain: nGain, binauralGain: bGain, nodes };
+    this.activeGroup = {
+      groupGain,
+      harmonyGain: hGain,
+      natureMasterGain,
+      binauralGain: bGain,
+      ambientChannels,
+      nodes,
+      timers,
+    };
 
-    // Strike a rich warm opening bowl when starting or changing element
     if (isFreshStart) {
-      this.playBowl(elSpec.octaveFreqHz, Math.max(0.75, config.mix.chimes + 0.15));
+      this.playBowl(rootOctaveHz, Math.max(0.72, config.mix.chimes + 0.14));
     } else {
-      this.playBowl(elSpec.octaveFreqHz, 0.72);
+      this.playBowl(rootOctaveHz, 0.68);
     }
     this.scheduleNextChime();
   }
@@ -341,23 +743,41 @@ class SanctuarySynthEngine {
     this.current = config;
     if (!this.running || !this.ctx || !this.masterGain) return;
 
-    if (prev && (prev.element !== config.element || prev.mode !== config.mode)) {
+    if (
+      prev &&
+      (prev.element !== config.element ||
+        prev.mode !== config.mode ||
+        (prev.solfeggio ?? 'none') !== (config.solfeggio ?? 'none') ||
+        (prev.binauralHz ?? SANCTUARY_MODES[prev.mode].binauralHz) !==
+          (config.binauralHz ?? SANCTUARY_MODES[config.mode].binauralHz))
+    ) {
       this.start(config);
       return;
     }
 
     const now = this.ctx.currentTime;
-    this.masterGain.gain.setTargetAtTime(Math.max(0.0001, config.masterVolume * 0.92), now, 0.12);
+    const fadeFactor = config.sessionFadeFactor ?? 1;
+    this.masterGain.gain.setTargetAtTime(
+      Math.max(0.0001, config.masterVolume * 0.92 * fadeFactor),
+      now,
+      0.14
+    );
     this.reverbSend?.gain.setTargetAtTime((config.reverbLevel ?? 0.36) * 0.65, now, 0.12);
     this.activeGroup?.harmonyGain.gain.setTargetAtTime(config.mix.harmony * 0.22, now, 0.12);
-    this.activeGroup?.natureGain.gain.setTargetAtTime(config.mix.nature * 0.20, now, 0.12);
+    this.activeGroup?.natureMasterGain.gain.setTargetAtTime(config.mix.nature * 0.44, now, 0.12);
     this.activeGroup?.binauralGain.gain.setTargetAtTime(config.mix.binaural * 0.08, now, 0.12);
+
+    if (this.activeGroup && config.ambient) {
+      for (const ambId of AMBIENT_SOUND_ORDER) {
+        const ch = this.activeGroup.ambientChannels.get(ambId);
+        if (ch) {
+          const lv = Math.max(0, Math.min(1, config.ambient[ambId] ?? 0));
+          ch.gain.gain.setTargetAtTime(lv, now, 0.18);
+        }
+      }
+    }
   }
 
-  /**
-   * Strike a rich, warm, long-sustaining bronze Himalayan singing bowl.
-   * Never clicks, never buzzes, never gets cut off when previewed while stopped.
-   */
   public playBowl(freqHz?: number, intensity = 0.92): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.bowlFilter || !this.masterGain) return;
@@ -369,7 +789,6 @@ class SanctuarySynthEngine {
     const clampedIntensity = Math.max(0.15, Math.min(1.0, intensity));
 
     if (!this.running) {
-      // Gently ensure master bus is open for preview bowls without jumping live tails
       const targetVol = (this.current?.masterVolume ?? 0.85) * 0.92;
       this.masterGain.gain.setTargetAtTime(Math.max(0.6, targetVol), now, 0.04);
       this.reverbSend?.gain.setTargetAtTime((this.current?.reverbLevel ?? 0.38) * 0.65, now, 0.04);
@@ -383,7 +802,6 @@ class SanctuarySynthEngine {
 
       const peak = Math.max(0.001, partial.gain * clampedIntensity);
       gain.gain.setValueAtTime(0.0001, now);
-      // Soft felt-mallet attack (85ms velvet rise = zero metallic click)
       gain.gain.exponentialRampToValueAtTime(peak, now + 0.085);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + partial.decaySec);
 
@@ -402,16 +820,17 @@ class SanctuarySynthEngine {
     if (!this.running || !this.current) return;
 
     const baseIntervalMs =
-      this.current.mode === 'sleep' ? 12500 : this.current.mode === 'reset' ? 7500 : 9500;
-    const jitter = Math.floor(Math.random() * 2000);
+      this.current.mode === 'sleep' ? 12800 : this.current.mode === 'reset' ? 7800 : 9800;
+    const jitter = Math.floor(Math.random() * 2200);
 
     this.chimeTimer = window.setTimeout(() => {
       if (!this.running || !this.current) return;
       const spec = ELEMENT_HARMONICS[this.current.element];
       const level = this.current.mix.chimes;
       if (level > 0.04) {
+        const rootHz = resolveSolfeggioFreqHz(this.current.solfeggio, spec.octaveFreqHz);
         const ratio = spec.ratios[Math.floor(Math.random() * spec.ratios.length)];
-        const warmFreq = resolveWarmBowlFrequency(spec.octaveFreqHz, ratio);
+        const warmFreq = resolveWarmBowlFrequency(rootHz, ratio);
         this.playBowl(warmFreq, Math.min(1, level * 1.05));
       }
       this.scheduleNextChime();
@@ -419,6 +838,11 @@ class SanctuarySynthEngine {
   }
 
   private fadeAndStopGroup(group: ActiveLayerGroup, fadeSec: number): void {
+    for (const tid of group.timers) {
+      window.clearTimeout(tid);
+    }
+    group.timers.length = 0;
+
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     try {

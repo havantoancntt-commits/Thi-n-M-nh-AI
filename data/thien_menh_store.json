@@ -679,6 +679,56 @@
   ],
   "visitEvents": [
     {
+      "id": "454bc729-cfd2-48ee-b5c8-c4f039ca6912",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "bio-pulse",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-01T08:31:22.414Z"
+    },
+    {
+      "id": "390cd195-77b4-4434-ae65-cdbc70e94a2a",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-01T08:29:54.490Z"
+    },
+    {
+      "id": "3cdb8147-1f6f-4c13-944b-dc2e23fcb87d",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "ledger",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-01T08:29:49.469Z"
+    },
+    {
+      "id": "b747cdfa-4a72-41fe-b8c9-92a3b19fc1fb",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-01T08:28:52.418Z"
+    },
+    {
+      "id": "da276475-fef0-4866-b5d8-b0b3e510adf6",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-01T08:28:45.069Z"
+    },
+    {
       "id": "9f52fbc4-81d0-4cdd-829b-273274610ac8",
       "sessionHash": "69b1aa2eb7495f4c",
       "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
@@ -9210,15 +9260,15 @@
   "activePresence": [
     {
       "sessionHash": "69b1aa2eb7495f4c",
-      "screen": "dashboard",
+      "screen": "bio-pulse",
       "device": "mobile",
       "lang": "vi",
       "authenticated": true,
-      "lastSeenMs": 1798791759157
+      "lastSeenMs": 1798792357381
     }
   ],
   "archivedVisitsBeforeWindow": 0,
-  "totalScreenViewsLifetime": 840,
+  "totalScreenViewsLifetime": 845,
   "lastVisitCountedBySession": {
     "69b1aa2eb7495f4c": 1798791084668
   },

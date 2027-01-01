@@ -92,3 +92,42 @@ export function softClipSample(x: number): number {
   if (!Number.isFinite(x)) return 0;
   return Math.tanh(x * 0.9);
 }
+
+/**
+ * Smooth asymmetric ocean surf swell (faster gentle roll-in, slower receding wash).
+ */
+export function computeWaveLfoLevel(
+  phaseRad: number,
+  minLevel = 0.22,
+  maxLevel = 1.0
+): number {
+  const s = 0.5 - 0.5 * Math.cos(phaseRad);
+  // Subtle crest shaping so waves linger calmly as they recede
+  const shaped = Math.pow(s, 1.35);
+  return Number((minLevel + (maxLevel - minLevel) * shaped).toFixed(4));
+}
+
+/**
+ * Map a normalized ambient intensity [0..1] into a natural droplet or ember event interval (ms).
+ */
+export function computeAmbientEventIntervalMs(
+  intensity: number,
+  minIntervalMs = 280,
+  maxIntervalMs = 2400
+): number {
+  const k = Math.max(0.05, Math.min(1, Number.isFinite(intensity) ? intensity : 0.3));
+  const curved = Math.pow(1 - k, 1.25);
+  return Math.round(minIntervalMs + (maxIntervalMs - minIntervalMs) * curved);
+}
+
+/**
+ * Smooth cosine fade-out factor during the final seconds of a relaxation/sleep session.
+ */
+export function computeGentleEndFade(remainingSec: number, fadeWindowSec = 5): number {
+  if (!Number.isFinite(remainingSec) || remainingSec <= 0) return 0;
+  const win = Math.max(0.5, fadeWindowSec);
+  if (remainingSec >= win) return 1;
+  const t = remainingSec / win;
+  return Number((0.5 - 0.5 * Math.cos(t * Math.PI)).toFixed(4));
+}
+

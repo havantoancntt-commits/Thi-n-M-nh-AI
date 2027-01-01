@@ -2,17 +2,29 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   BookmarkCheck,
+  BookmarkPlus,
+  Check,
   Clock,
+  CloudRain,
+  Flame,
+  Moon,
   Pause,
   Play,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
+  Sun,
+  Sunrise,
   Trash2,
+  Trees,
   Volume2,
   VolumeX,
   Waves,
   Wind,
+  Droplets,
+  Radio,
+  Compass,
+  Headphones,
 } from 'lucide-react';
 import { Panel, SectionHeader } from '../ui/Primitives';
 import {
@@ -24,21 +36,42 @@ import type { BatTuChart } from '../../lib/calculations/battu';
 import type { DailyPulseReport } from '../../lib/calculations/dailyPulse';
 import type { BirthProfile, Language, ScreenId, UserAccount } from '../../lib/types';
 import {
+  AMBIENT_SOUNDS,
+  AMBIENT_SOUND_ORDER,
   ELEMENT_HARMONICS,
   FIVE_ELEMENTS_ORDER,
   SANCTUARY_MODES,
+  SOLFEGGIO_TONES,
+  SOUNDSCAPE_RECIPES,
+  USER_INTENTS,
+  USER_INTENT_ORDER,
   computeBreathPhase,
   computeResonanceStats,
+  computeSanctuaryHabitStats,
   formatTimerClock,
+  getActiveAmbientIds,
   getElementLabel,
   loadSanctuaryLogs,
+  loadSanctuaryPrefs,
+  loadSanctuaryPresets,
+  recommendSoundscapesForContext,
   resolveResonanceProfile,
+  resolveSolfeggioFreqHz,
   saveSanctuaryLogs,
+  saveSanctuaryPrefs,
+  saveSanctuaryPresets,
+  type AmbientLevels,
+  type AmbientSoundId,
   type BreathPhaseSnapshot,
   type SanctuaryMix,
   type SanctuaryMode,
+  type SanctuarySavedPreset,
   type SanctuarySessionLog,
+  type SolfeggioToneId,
+  type SoundscapeRecipe,
+  type UserIntentId,
 } from '../../lib/audio/resonanceSanctuary';
+import { computeGentleEndFade } from '../../lib/audio/sanctuaryDsp';
 import { sanctuarySynth } from '../../lib/audio/sanctuarySynth';
 import { consumeSanctuaryHandoff } from '../../lib/sensors/rppgPulse';
 import type { FiveElement } from '../../lib/calculations/calendar';
@@ -55,6 +88,36 @@ function todayLocalIso(): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+const BINAURAL_OPTIONS: ReadonlyArray<{ hz: number; labelVi: string; labelEn: string }> = [
+  { hz: 2.5, labelVi: '2.5Hz · Delta ngủ sâu', labelEn: '2.5Hz · Deep Delta' },
+  { hz: 4, labelVi: '4Hz · Theta thả lỏng', labelEn: '4Hz · Restful Theta' },
+  { hz: 6, labelVi: '6Hz · Theta thiền định', labelEn: '6Hz · Calm Theta' },
+  { hz: 7.83, labelVi: '7.83Hz · Schumann cân bằng', labelEn: '7.83Hz · Schumann' },
+  { hz: 8, labelVi: '8Hz · Dòng sáng tạo', labelEn: '8Hz · Creative Flow' },
+  { hz: 10, labelVi: '10Hz · Alpha tập trung', labelEn: '10Hz · Alert Alpha' },
+];
+
+function renderAmbientIcon(id: AmbientSoundId, className = 'h-4 w-4') {
+  switch (id) {
+    case 'rain':
+      return <CloudRain className={className} aria-hidden="true" />;
+    case 'ocean':
+      return <Waves className={className} aria-hidden="true" />;
+    case 'forest':
+      return <Trees className={className} aria-hidden="true" />;
+    case 'stream':
+      return <Droplets className={className} aria-hidden="true" />;
+    case 'fireplace':
+      return <Flame className={className} aria-hidden="true" />;
+    case 'wind':
+      return <Wind className={className} aria-hidden="true" />;
+    case 'temple':
+      return <Moon className={className} aria-hidden="true" />;
+    case 'brown':
+      return <Radio className={className} aria-hidden="true" />;
+  }
 }
 
 export function SanctuaryScreen({
@@ -75,43 +138,81 @@ export function SanctuaryScreen({
   const isVi = lang === 'vi';
   const localHour = useMemo(() => new Date().getHours(), []);
 
+  // Load persisted user preferences & logs synchronously once per account
+  const initialPrefs = useMemo(() => loadSanctuaryPrefs(user?.id), [user?.id]);
+  const [logs, setLogs] = useState<SanctuarySessionLog[]>(() => loadSanctuaryLogs(user?.id));
+  const [presets, setPresets] = useState<SanctuarySavedPreset[]>(() =>
+    loadSanctuaryPresets(user?.id)
+  );
+
+  const [selectedIntent, setSelectedIntent] = useState<UserIntentId | null>(null);
+  const [lastBpm, setLastBpm] = useState<number | null>(null);
+  const [dailyGoalMin, setDailyGoalMin] = useState<number>(initialPrefs.dailyGoalMin ?? 10);
+
   const recommendation = useMemo(
     () => resolveResonanceProfile({ batTu, dailyPulse, localHour }),
     [batTu, dailyPulse, localHour]
   );
 
-  const [mode, setMode] = useState<SanctuaryMode>(recommendation.mode);
-  const [element, setElement] = useState<FiveElement>(recommendation.element);
-  const [durationMin, setDurationMin] = useState<number>(
-    SANCTUARY_MODES[recommendation.mode].defaultDurationMin
+  const smartRec = useMemo(
+    () =>
+      recommendSoundscapesForContext({
+        intent: selectedIntent,
+        batTu,
+        dailyPulse,
+        localHour,
+        lastBpm,
+        logs,
+      }),
+    [selectedIntent, batTu, dailyPulse, localHour, lastBpm, logs]
   );
-  const [mix, setMix] = useState<SanctuaryMix>(SANCTUARY_MODES[recommendation.mode].defaultMix);
 
-  useEffect(() => {
-    const handoff = consumeSanctuaryHandoff();
-    if (!handoff) return;
-    setMode(handoff.mode);
-    setElement(handoff.element);
-    setDurationMin(SANCTUARY_MODES[handoff.mode].defaultDurationMin);
-    setMix(SANCTUARY_MODES[handoff.mode].defaultMix);
-    showVisualToast({
-      message: isVi
-        ? `Đã đồng bộ từ Cảm Biến Nhịp Tim (${handoff.bpm} BPM) → chế độ ${SANCTUARY_MODES[handoff.mode].labelVi}`
-        : `Synced from Optical Pulse (${handoff.bpm} BPM) → ${SANCTUARY_MODES[handoff.mode].labelEn}`,
-      tone: 'gold',
-    });
-  }, [isVi]);
+  // Initialize controls from last persisted setup or smart time/context recipe
+  const [mode, setMode] = useState<SanctuaryMode>(
+    initialPrefs.lastMode ?? smartRec.primary.mode
+  );
+  const [element, setElement] = useState<FiveElement>(
+    initialPrefs.lastElement ?? recommendation.element
+  );
+  const [durationMin, setDurationMin] = useState<number>(
+    initialPrefs.lastDurationMin ?? SANCTUARY_MODES[initialPrefs.lastMode ?? smartRec.primary.mode].defaultDurationMin
+  );
+  const [mix, setMix] = useState<SanctuaryMix>(
+    initialPrefs.lastMix ?? smartRec.primary.mix
+  );
+  const [ambient, setAmbient] = useState<AmbientLevels>(
+    initialPrefs.lastAmbient ?? smartRec.primary.ambient
+  );
+  const [solfeggio, setSolfeggio] = useState<SolfeggioToneId>(
+    initialPrefs.lastSolfeggio ?? smartRec.primary.solfeggio
+  );
+  const [binauralHz, setBinauralHz] = useState<number>(
+    initialPrefs.lastBinauralHz ?? smartRec.primary.binauralHz
+  );
+  const [reverbLevel, setReverbLevel] = useState<number>(
+    initialPrefs.lastReverbLevel ?? smartRec.primary.reverbLevel
+  );
+  const [breathBell, setBreathBell] = useState<boolean>(Boolean(initialPrefs.breathBell));
+  const [fadeOutEnabled, setFadeOutEnabled] = useState<boolean>(
+    initialPrefs.fadeOutEnabled !== false
+  );
+  const [activeRecipeId, setActiveRecipeId] = useState<string | null>(
+    initialPrefs.lastAmbient ? null : smartRec.primary.id
+  );
+
   const [masterVolume, setMasterVolume] = useState<number>(0.85);
-  const [reverbLevel, setReverbLevel] = useState<number>(0.42);
-  const [breathBell, setBreathBell] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(false);
-
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [completedBanner, setCompletedBanner] = useState<boolean>(false);
 
-  // Real user calibration state (per-account localStorage)
-  const [logs, setLogs] = useState<SanctuarySessionLog[]>(() => loadSanctuaryLogs(user?.id));
+  // Recipe / Preset tab + save dialog state
+  const [libraryTab, setLibraryTab] = useState<'curated' | 'saved'>('curated');
+  const [presetName, setPresetName] = useState<string>('');
+  const [showPresetInput, setShowPresetInput] = useState<boolean>(false);
+  const [showFineMixer, setShowFineMixer] = useState<boolean>(false);
+
+  // Real user calibration state
   const [calmBefore, setCalmBefore] = useState<number | null>(null);
   const [showLogForm, setShowLogForm] = useState<boolean>(false);
   const [calmAfter, setCalmAfter] = useState<number>(4);
@@ -120,10 +221,17 @@ export function SanctuaryScreen({
 
   const modeSpec = SANCTUARY_MODES[mode];
   const elSpec = ELEMENT_HARMONICS[element];
+  const activeAmbientIds = useMemo(() => getActiveAmbientIds(ambient), [ambient]);
   const totalDurationSec = durationMin * 60;
   const remainingSec = Math.max(0, totalDurationSec - elapsedSec);
+  const sessionFadeFactor =
+    isPlaying && fadeOutEnabled ? computeGentleEndFade(remainingSec, 6) : 1;
 
   const stats = useMemo(() => computeResonanceStats(logs), [logs]);
+  const habit = useMemo(
+    () => computeSanctuaryHabitStats(logs, dailyGoalMin),
+    [logs, dailyGoalMin]
+  );
 
   const [breath, setBreath] = useState<BreathPhaseSnapshot>(() =>
     computeBreathPhase(0, modeSpec.cadence)
@@ -134,24 +242,87 @@ export function SanctuaryScreen({
   const elapsedRef = useRef(elapsedSec);
   const modeRef = useRef(mode);
   const elementRef = useRef(element);
+  const solfeggioRef = useRef(solfeggio);
   const breathBellRef = useRef(breathBell);
   const lastCycleRef = useRef<number>(0);
   const runStartWallRef = useRef<number>(0);
   const baseElapsedRef = useRef<number>(0);
-  const activeElementInitRef = useRef(false);
+  const activeElementInitRef = useRef(Boolean(initialPrefs.lastElement));
 
   isPlayingRef.current = isPlaying;
   elapsedRef.current = elapsedSec;
   modeRef.current = mode;
   elementRef.current = element;
+  solfeggioRef.current = solfeggio;
   breathBellRef.current = breathBell;
 
-  // Reload logs when switching signed-in user
+  // Check BioPulse handoff once on mount
+  useEffect(() => {
+    const handoff = consumeSanctuaryHandoff();
+    if (!handoff) return;
+    setLastBpm(handoff.bpm);
+    const nextIntent: UserIntentId =
+      handoff.bpm >= 86 ? 'stress' : handoff.mode === 'sleep' ? 'sleep' : handoff.mode === 'focus' ? 'focus' : 'stress';
+    setSelectedIntent(nextIntent);
+    setMode(handoff.mode);
+    setElement(handoff.element);
+    setDurationMin(SANCTUARY_MODES[handoff.mode].defaultDurationMin);
+    setMix(SANCTUARY_MODES[handoff.mode].defaultMix);
+    setBinauralHz(SANCTUARY_MODES[handoff.mode].binauralHz);
+    if (handoff.bpm >= 86) {
+      setAmbient({ ocean: 0.7, rain: 0.42 });
+      setSolfeggio('396');
+    }
+    showVisualToast({
+      message: isVi
+        ? `Đã đồng bộ từ Cảm Biến Nhịp Tim (${handoff.bpm} BPM) → gợi ý âm sóng chậm phù hợp`
+        : `Synced from Optical Pulse (${handoff.bpm} BPM) → tuned calming cadence`,
+      tone: 'gold',
+    });
+  }, [isVi]);
+
+  // Reload per-account logs, presets & preferences when signing in/out
   useEffect(() => {
     setLogs(loadSanctuaryLogs(user?.id));
+    setPresets(loadSanctuaryPresets(user?.id));
+    const p = loadSanctuaryPrefs(user?.id);
+    setDailyGoalMin(p.dailyGoalMin ?? 10);
   }, [user?.id]);
 
-  // Sync default recommended element once when Bat Tu loads asynchronously
+  // Persist user's sanctuary setup automatically across closes/PWA restarts
+  useEffect(() => {
+    saveSanctuaryPrefs(
+      {
+        dailyGoalMin,
+        lastMode: mode,
+        lastElement: element,
+        lastDurationMin: durationMin,
+        lastBinauralHz: binauralHz,
+        lastSolfeggio: solfeggio,
+        lastReverbLevel: reverbLevel,
+        lastMix: mix,
+        lastAmbient: ambient,
+        breathBell,
+        fadeOutEnabled,
+      },
+      user?.id
+    );
+  }, [
+    dailyGoalMin,
+    mode,
+    element,
+    durationMin,
+    binauralHz,
+    solfeggio,
+    reverbLevel,
+    mix,
+    ambient,
+    breathBell,
+    fadeOutEnabled,
+    user?.id,
+  ]);
+
+  // Sync default recommended element once when Bat Tu loads asynchronously (if user hasn't picked)
   useEffect(() => {
     if (!activeElementInitRef.current && batTu?.dayMaster?.favorableElements?.length) {
       activeElementInitRef.current = true;
@@ -166,7 +337,7 @@ export function SanctuaryScreen({
     };
   }, []);
 
-  // Push live mixer / volume / reverb / element / mode updates to synth
+  // Push live mixer / volume / reverb / ambient / fade updates to synth
   useEffect(() => {
     if (!isPlaying) return;
     sanctuarySynth.updateConfig({
@@ -174,9 +345,75 @@ export function SanctuaryScreen({
       mode,
       masterVolume: muted ? 0 : masterVolume,
       reverbLevel,
+      binauralHz,
+      solfeggio,
       mix,
+      ambient,
+      sessionFadeFactor,
     });
-  }, [isPlaying, element, mode, masterVolume, reverbLevel, muted, mix]);
+  }, [
+    isPlaying,
+    element,
+    mode,
+    masterVolume,
+    reverbLevel,
+    binauralHz,
+    solfeggio,
+    muted,
+    mix,
+    ambient,
+    sessionFadeFactor,
+  ]);
+
+  const startPlaybackWith = useCallback(
+    (override?: Partial<{
+      element: FiveElement;
+      mode: SanctuaryMode;
+      durationMin: number;
+      mix: SanctuaryMix;
+      ambient: AmbientLevels;
+      reverbLevel: number;
+      binauralHz: number;
+      solfeggio: SolfeggioToneId;
+    }>) => {
+      const targetMode = override?.mode ?? modeRef.current;
+      const targetElement = override?.element ?? elementRef.current;
+      const targetDuration = override?.durationMin ?? durationMin;
+      const targetMix = override?.mix ?? mix;
+      const targetAmbient = override?.ambient ?? ambient;
+      const targetReverb = override?.reverbLevel ?? reverbLevel;
+      const targetBinaural = override?.binauralHz ?? binauralHz;
+      const targetSolfeggio = override?.solfeggio ?? solfeggioRef.current;
+
+      if (override || elapsedRef.current >= targetDuration * 60) {
+        setElapsedSec(0);
+        baseElapsedRef.current = 0;
+      } else {
+        baseElapsedRef.current = elapsedRef.current;
+      }
+
+      lastCycleRef.current = computeBreathPhase(
+        baseElapsedRef.current,
+        SANCTUARY_MODES[targetMode].cadence
+      ).cycleIndex;
+      setCompletedBanner(false);
+      runStartWallRef.current = performance.now();
+
+      sanctuarySynth.start({
+        element: targetElement,
+        mode: targetMode,
+        masterVolume: muted ? 0 : masterVolume,
+        reverbLevel: targetReverb,
+        binauralHz: targetBinaural,
+        solfeggio: targetSolfeggio,
+        mix: targetMix,
+        ambient: targetAmbient,
+        sessionFadeFactor: 1,
+      });
+      setIsPlaying(true);
+    },
+    [durationMin, masterVolume, reverbLevel, binauralHz, muted, mix, ambient]
+  );
 
   const handleTogglePlay = useCallback(() => {
     if (isPlayingRef.current) {
@@ -184,27 +421,8 @@ export function SanctuaryScreen({
       setIsPlaying(false);
       return;
     }
-    if (elapsedRef.current >= durationMin * 60) {
-      setElapsedSec(0);
-      baseElapsedRef.current = 0;
-    } else {
-      baseElapsedRef.current = elapsedRef.current;
-    }
-    lastCycleRef.current = computeBreathPhase(
-      baseElapsedRef.current,
-      SANCTUARY_MODES[modeRef.current].cadence
-    ).cycleIndex;
-    setCompletedBanner(false);
-    runStartWallRef.current = performance.now();
-    sanctuarySynth.start({
-      element: elementRef.current,
-      mode: modeRef.current,
-      masterVolume: muted ? 0 : masterVolume,
-      reverbLevel,
-      mix,
-    });
-    setIsPlaying(true);
-  }, [durationMin, masterVolume, reverbLevel, muted, mix]);
+    startPlaybackWith();
+  }, [startPlaybackWith]);
 
   const handleReset = useCallback(() => {
     sanctuarySynth.stop();
@@ -222,6 +440,8 @@ export function SanctuaryScreen({
     setMode(nextMode);
     setDurationMin(spec.defaultDurationMin);
     setMix(spec.defaultMix);
+    setBinauralHz(spec.binauralHz);
+    setActiveRecipeId(null);
     setElapsedSec(0);
     baseElapsedRef.current = 0;
     lastCycleRef.current = 0;
@@ -232,9 +452,155 @@ export function SanctuaryScreen({
   const handleSelectElement = (nextEl: FiveElement) => {
     if (nextEl === element) return;
     setElement(nextEl);
+    activeElementInitRef.current = true;
     if (!isPlaying) {
-      sanctuarySynth.playBowl(ELEMENT_HARMONICS[nextEl].octaveFreqHz, 0.78);
+      const previewHz = resolveSolfeggioFreqHz(solfeggio, ELEMENT_HARMONICS[nextEl].octaveFreqHz);
+      sanctuarySynth.playBowl(previewHz, 0.78);
     }
+  };
+
+  const applyRecipe = (recipe: SoundscapeRecipe, autoPlay = false) => {
+    setMode(recipe.mode);
+    setElement(recipe.element);
+    activeElementInitRef.current = true;
+    setDurationMin(recipe.durationMin);
+    setMix({ ...recipe.mix });
+    setAmbient({ ...recipe.ambient });
+    setReverbLevel(recipe.reverbLevel);
+    setBinauralHz(recipe.binauralHz);
+    setSolfeggio(recipe.solfeggio);
+    setActiveRecipeId(recipe.id);
+    setElapsedSec(0);
+    baseElapsedRef.current = 0;
+    lastCycleRef.current = 0;
+    setCompletedBanner(false);
+    setBreath(computeBreathPhase(0, SANCTUARY_MODES[recipe.mode].cadence));
+
+    if (autoPlay) {
+      startPlaybackWith({
+        mode: recipe.mode,
+        element: recipe.element,
+        durationMin: recipe.durationMin,
+        mix: recipe.mix,
+        ambient: recipe.ambient,
+        reverbLevel: recipe.reverbLevel,
+        binauralHz: recipe.binauralHz,
+        solfeggio: recipe.solfeggio,
+      });
+    } else if (!isPlaying) {
+      const previewHz = resolveSolfeggioFreqHz(
+        recipe.solfeggio,
+        ELEMENT_HARMONICS[recipe.element].octaveFreqHz
+      );
+      sanctuarySynth.playBowl(previewHz, 0.65);
+    }
+
+    showVisualToast({
+      tone: 'gold',
+      message: isVi
+        ? `Đã áp dụng công thức “${recipe.titleVi}”`
+        : `Loaded recipe “${recipe.titleEn}”`,
+    });
+  };
+
+  const applySavedPreset = (preset: SanctuarySavedPreset) => {
+    setMode(preset.mode);
+    setElement(preset.element);
+    activeElementInitRef.current = true;
+    setDurationMin(preset.durationMin);
+    setMix({ ...preset.mix });
+    setAmbient({ ...preset.ambient });
+    setReverbLevel(preset.reverbLevel);
+    setBinauralHz(preset.binauralHz);
+    setSolfeggio(preset.solfeggio);
+    setActiveRecipeId(null);
+    setElapsedSec(0);
+    baseElapsedRef.current = 0;
+    setBreath(computeBreathPhase(0, SANCTUARY_MODES[preset.mode].cadence));
+    startPlaybackWith({
+      mode: preset.mode,
+      element: preset.element,
+      durationMin: preset.durationMin,
+      mix: preset.mix,
+      ambient: preset.ambient,
+      reverbLevel: preset.reverbLevel,
+      binauralHz: preset.binauralHz,
+      solfeggio: preset.solfeggio,
+    });
+  };
+
+  const handleToggleAmbient = (id: AmbientSoundId) => {
+    setActiveRecipeId(null);
+    setAmbient((prev) => {
+      const current = prev[id] ?? 0;
+      if (current > 0.02) {
+        return { ...prev, [id]: 0 };
+      }
+      const next = { ...prev, [id]: AMBIENT_SOUNDS[id].defaultLevel };
+      // Keep nature master audible when activating any layer
+      setMix((m) => (m.nature < 0.35 ? { ...m, nature: 0.62 } : m));
+      return next;
+    });
+  };
+
+  const handleAmbientLevel = (id: AmbientSoundId, level: number) => {
+    setActiveRecipeId(null);
+    setAmbient((prev) => ({ ...prev, [id]: level }));
+    if (level > 0.04 && mix.nature < 0.25) {
+      setMix((m) => ({ ...m, nature: 0.6 }));
+    }
+  };
+
+  const handleSavePreset = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = presetName.trim();
+    const fallbackName = isVi
+      ? `${getElementLabel(element, lang)} · ${activeAmbientIds
+          .slice(0, 2)
+          .map((id) => AMBIENT_SOUNDS[id].labelVi)
+          .join(' + ') || SANCTUARY_MODES[mode].labelVi}`
+      : `${getElementLabel(element, lang)} · ${SANCTUARY_MODES[mode].labelEn}`;
+    const entry: SanctuarySavedPreset = {
+      id: `pr_${Date.now()}`,
+      name: (trimmed || fallbackName).slice(0, 48),
+      createdAt: new Date().toISOString(),
+      mode,
+      element,
+      durationMin,
+      binauralHz,
+      solfeggio,
+      reverbLevel,
+      mix: { ...mix },
+      ambient: { ...ambient },
+    };
+    const next = [entry, ...presets].slice(0, 12);
+    setPresets(next);
+    saveSanctuaryPresets(next, user?.id);
+    setPresetName('');
+    setShowPresetInput(false);
+    setLibraryTab('saved');
+    showVisualToast({
+      tone: 'emerald',
+      message: isVi ? `Đã lưu công thức “${entry.name}”` : `Saved preset “${entry.name}”`,
+    });
+  };
+
+  const handleDeletePreset = (id: string) => {
+    const next = presets.filter((p) => p.id !== id);
+    setPresets(next);
+    saveSanctuaryPresets(next, user?.id);
+  };
+
+  const handleQuickRitual = (slot: 'morning' | 'midday' | 'evening') => {
+    const recipe =
+      slot === 'morning'
+        ? SOUNDSCAPE_RECIPES.find((r) => r.id === 'morning-forest-flow') ?? SOUNDSCAPE_RECIPES[0]
+        : slot === 'midday'
+          ? SOUNDSCAPE_RECIPES.find((r) => r.id === 'ocean-breath-reset') ?? SOUNDSCAPE_RECIPES[0]
+          : SOUNDSCAPE_RECIPES.find((r) => r.id === 'midnight-rain-temple') ?? SOUNDSCAPE_RECIPES[0];
+    const targetDuration = slot === 'morning' ? 5 : slot === 'midday' ? 3 : 15;
+    setSelectedIntent(slot === 'morning' ? 'morning' : slot === 'midday' ? 'stress' : 'sleep');
+    applyRecipe({ ...recipe, durationMin: targetDuration }, true);
   };
 
   // Spacebar shortcut for effortless Play / Pause when not typing
@@ -260,7 +626,11 @@ export function SanctuaryScreen({
       if (nextElapsed >= target) {
         setElapsedSec(target);
         setBreath(computeBreathPhase(target, SANCTUARY_MODES[modeRef.current].cadence));
-        sanctuarySynth.playBowl(ELEMENT_HARMONICS[elementRef.current].octaveFreqHz, 0.9);
+        const endHz = resolveSolfeggioFreqHz(
+          solfeggioRef.current,
+          ELEMENT_HARMONICS[elementRef.current].octaveFreqHz
+        );
+        sanctuarySynth.playBowl(endHz, 0.85);
         sanctuarySynth.stop();
         setIsPlaying(false);
         setCompletedBanner(true);
@@ -268,7 +638,7 @@ export function SanctuaryScreen({
         showVisualToast({
           tone: 'emerald',
           message: isVi
-            ? `Hoàn thành phiên ${durationMin} phút (${element}). Hãy ghi lại cảm nhận để hiệu chuẩn.`
+            ? `Hoàn thành phiên ${durationMin} phút (${element}). Hãy ghi lại cảm nhận để hệ thống gợi ý chuẩn hơn.`
             : `Completed ${durationMin}-minute ${getElementLabel(element, lang)} session. Log how you feel.`,
         });
         return;
@@ -277,7 +647,11 @@ export function SanctuaryScreen({
       const snap = computeBreathPhase(nextElapsed, SANCTUARY_MODES[modeRef.current].cadence);
       if (breathBellRef.current && snap.cycleIndex > lastCycleRef.current) {
         lastCycleRef.current = snap.cycleIndex;
-        sanctuarySynth.playBowl(ELEMENT_HARMONICS[elementRef.current].octaveFreqHz, 0.58);
+        const cueHz = resolveSolfeggioFreqHz(
+          solfeggioRef.current,
+          ELEMENT_HARMONICS[elementRef.current].octaveFreqHz
+        );
+        sanctuarySynth.playBowl(cueHz, 0.56);
       }
       setBreath(snap);
     }, 200);
@@ -362,7 +736,7 @@ export function SanctuaryScreen({
         ctx.stroke();
       }
 
-      // Harmonic petal mandala rotating gently with Five-Element petal count
+      // Harmonic petal mandala
       ctx.rotate(angle);
       const petals = spec.petalCount;
       for (let p = 0; p < petals; p += 1) {
@@ -379,15 +753,14 @@ export function SanctuaryScreen({
         ctx.restore();
       }
 
-      // Counter-rotating inner sacred triangle/polygon ring
+      // Counter-rotating inner sacred polygon ring
       ctx.rotate(-angle * 1.6);
       ctx.strokeStyle = spec.accentHex;
       ctx.globalAlpha = playing ? 0.52 + energy * 0.3 : 0.32;
       ctx.lineWidth = 1.1;
       ctx.beginPath();
-      const verts = petals;
-      for (let v = 0; v <= verts; v += 1) {
-        const a = (v / verts) * Math.PI * 2;
+      for (let v = 0; v <= petals; v += 1) {
+        const a = (v / petals) * Math.PI * 2;
         const r = coreR * 0.78;
         if (v === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
         else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
@@ -414,7 +787,7 @@ export function SanctuaryScreen({
       ctx.stroke();
       ctx.globalAlpha = 1;
 
-      // Subtle session progress arc on outer bezel
+      // Session progress arc on outer bezel
       const total = Math.max(1, durationMin * 60);
       const frac = Math.min(1, liveElapsed / total);
       if (frac > 0.002) {
@@ -451,6 +824,10 @@ export function SanctuaryScreen({
       calmAfter,
       focusAfter,
       note: note.trim().slice(0, 180) || undefined,
+      ambientIds: activeAmbientIds.length > 0 ? activeAmbientIds : undefined,
+      intent: selectedIntent,
+      recipeId: activeRecipeId,
+      solfeggio,
     };
     const next = [entry, ...logs].slice(0, 120);
     setLogs(next);
@@ -466,8 +843,8 @@ export function SanctuaryScreen({
     showVisualToast({
       tone: 'emerald',
       message: isVi
-        ? `Đã lưu phiên ${getElementLabel(element, lang)} (${Math.max(1, Math.round(recordedSec / 60))} phút) vào thống kê hiệu chuẩn cá nhân.`
-        : `Saved ${getElementLabel(element, lang)} session (${Math.max(1, Math.round(recordedSec / 60))} min) to your personal calibration log.`,
+        ? `Đã lưu phiên ${Math.max(1, Math.round(recordedSec / 60))} phút. Chuỗi ngày & gợi ý thông minh đã cập nhật!`
+        : `Saved ${Math.max(1, Math.round(recordedSec / 60))}-min session. Streak & recommendations updated!`,
     });
   };
 
@@ -481,10 +858,16 @@ export function SanctuaryScreen({
     setMix((prev) => ({ ...prev, [key]: value }));
   };
 
+  const displayFreqHz = resolveSolfeggioFreqHz(solfeggio, elSpec.octaveFreqHz);
+  const goalPct = Math.min(100, Math.round((habit.todayMinutes / habit.dailyGoalMin) * 100));
+  const currentRecipeObj = activeRecipeId
+    ? SOUNDSCAPE_RECIPES.find((r) => r.id === activeRecipeId) ?? null
+    : null;
+
   return (
     <div className="space-y-6 pb-10">
       <SectionHeader
-        eyebrow={isVi ? 'BUỒNG CỘNG HƯỞNG · NGŨ ÂM 432HZ' : 'LIVING SOUND & GEOMETRY SANCTUARY'}
+        eyebrow={isVi ? 'BUỒNG CỘNG HƯỞNG · 8 ÂM THIÊN NHIÊN & NGŨ ÂM' : 'STUDIO SOUNDSCAPE & BREATH SANCTUARY'}
         epistemic="SYMBOLIC"
         lang={lang}
         title={
@@ -494,8 +877,8 @@ export function SanctuaryScreen({
         }
         subtitle={
           isVi
-            ? 'Không gian âm thanh – hình học thiêng sinh tạo thời gian thực, tinh chỉnh từ Dụng Thần Bát Tự, Tiết Khí và Nhịp Ngày của bạn.'
-            : 'Real-time procedural soundscape and sacred breathing geometry tuned from your balancing element, Solar Term, and daily rhythm.'
+            ? 'Thư viện 8 lớp âm thanh thiên nhiên thư giãn sinh tạo thời gian thực, tự động gợi ý theo tâm trạng, nhịp sinh học, Dụng Thần Bát Tự và lịch sử hiệu quả của riêng bạn.'
+            : '8 real-time procedural nature layers intelligently tuned to your current intent, time of day, heart rhythm, balancing element, and logged effectiveness.'
         }
         action={
           !birth ? (
@@ -511,11 +894,170 @@ export function SanctuaryScreen({
         }
       />
 
+      {/* Daily Ritual & Streak Bar (Retention Loop) */}
+      <Panel className="p-4 sm:p-5">
+        <div className="grid gap-4 lg:grid-cols-[1.15fr_1fr]">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/12 text-[#F8E8B0]">
+                  <Flame className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400">
+                    {isVi ? 'Nhịp luyện tập mỗi ngày' : 'Daily Resonance Rhythm'}
+                  </p>
+                  <div className="flex items-baseline gap-2">
+                    <span
+                      data-testid="sanctuary-streak"
+                      className="font-display text-2xl font-semibold text-[#F5F2EA]"
+                    >
+                      {habit.currentStreakDays}{' '}
+                      <span className="text-sm font-normal text-slate-300">
+                        {isVi ? 'ngày liên tiếp' : habit.currentStreakDays === 1 ? 'day streak' : 'days streak'}
+                      </span>
+                    </span>
+                    {habit.longestStreakDays > 0 && (
+                      <span className="font-mono text-[11px] text-slate-400">
+                        ({isVi ? 'kỷ lục' : 'best'} {habit.longestStreakDays})
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <span className="text-slate-400">{isVi ? 'Mục tiêu:' : 'Goal:'}</span>
+                {[5, 10, 15, 20].map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setDailyGoalMin(g)}
+                    className={`rounded-md border px-2 py-0.5 font-mono transition cursor-pointer ${
+                      dailyGoalMin === g
+                        ? 'border-[#D4AF37]/80 bg-[#D4AF37]/20 text-[#F8E8B0]'
+                        : 'border-[#F5F2EA]/10 bg-[#060913]/60 text-slate-400 hover:border-[#D4AF37]/40'
+                    }`}
+                  >
+                    {g}m
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Today's progress bar + 7-day dots */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-300">
+                  {isVi ? 'Hôm nay' : 'Today'}:{' '}
+                  <strong className="font-mono text-[#F8E8B0]">
+                    {habit.todayMinutes}/{habit.dailyGoalMin} {isVi ? 'phút' : 'min'}
+                  </strong>
+                </span>
+                <span className={habit.todayGoalMet ? 'text-emerald-300 font-medium' : 'text-slate-400'}>
+                  {habit.todayGoalMet
+                    ? isVi
+                      ? 'Đã đạt mục tiêu hôm nay'
+                      : 'Daily goal met'
+                    : `${goalPct}%`}
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1C263B]">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#D4AF37] to-emerald-400 transition-all duration-500"
+                  style={{ width: `${goalPct}%` }}
+                />
+              </div>
+              <div className="grid grid-cols-7 gap-1.5 pt-1">
+                {habit.last7Days.map((day) => {
+                  const done = day.sessions > 0;
+                  return (
+                    <div
+                      key={day.dateIso}
+                      className={`flex flex-col items-center rounded-lg border py-1.5 text-[10px] ${
+                        done
+                          ? 'border-emerald-400/45 bg-emerald-500/12 text-emerald-200'
+                          : day.isToday
+                            ? 'border-[#D4AF37]/50 bg-[#D4AF37]/8 text-[#F8E8B0]'
+                            : 'border-[#F5F2EA]/8 bg-[#060913]/45 text-slate-500'
+                      }`}
+                      title={`${day.dateIso}: ${day.minutes} ${isVi ? 'phút' : 'min'}`}
+                    >
+                      <span className="font-medium">{isVi ? day.labelVi : day.labelEn}</span>
+                      <span className="mt-0.5 font-mono tabular-nums">
+                        {done ? `${day.minutes}m` : '·'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* 3 Daily Anchor Rituals */}
+          <div className="flex flex-col justify-center gap-2 border-t border-[#F5F2EA]/8 pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
+            <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#E5C76B]">
+              {isVi ? '3 nghi thức chạm nhanh hôm nay' : '3 quick daily anchors'}
+            </p>
+            {[
+              {
+                id: 'morning' as const,
+                icon: <Sunrise className="h-4 w-4 text-emerald-300" aria-hidden="true" />,
+                title: isVi ? 'Khởi tâm sáng · 5 phút' : 'Morning Start · 5 min',
+                sub: isVi ? 'Rừng sớm & Suối · Tỉnh táo' : 'Forest & Stream · Clear',
+                done: habit.ritualsDoneToday.morning,
+              },
+              {
+                id: 'midday' as const,
+                icon: <Sun className="h-4 w-4 text-[#F8E8B0]" aria-hidden="true" />,
+                title: isVi ? 'Xả nhịp trưa · 3 phút' : 'Midday Reset · 3 min',
+                sub: isVi ? 'Sóng biển & Gió · Hạ áp lực' : 'Ocean & Breeze · Reset',
+                done: habit.ritualsDoneToday.midday,
+              },
+              {
+                id: 'evening' as const,
+                icon: <Moon className="h-4 w-4 text-sky-300" aria-hidden="true" />,
+                title: isVi ? 'Thả lỏng tối · 15 phút' : 'Night Wind-Down · 15 min',
+                sub: isVi ? 'Mưa đêm & Thiền viện · Ngủ sâu' : 'Rain & Temple · Sleep',
+                done: habit.ritualsDoneToday.evening,
+              },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`sanctuary-ritual-${item.id}`}
+                onClick={() => handleQuickRitual(item.id)}
+                className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                  item.done
+                    ? 'border-emerald-400/35 bg-emerald-950/20 hover:bg-emerald-950/30'
+                    : 'border-[#F5F2EA]/10 bg-[#060913]/55 hover:border-[#D4AF37]/45'
+                }`}
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {item.icon}
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-[#F5F2EA]">{item.title}</p>
+                    <p className="truncate text-[11px] text-slate-400">{item.sub}</p>
+                  </div>
+                </div>
+                {item.done ? (
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300">
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                ) : (
+                  <Play className="h-3.5 w-3.5 shrink-0 text-[#E5C76B]" aria-hidden="true" />
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      </Panel>
+
       {/* Hero Chamber */}
       <Panel beam className="p-5 sm:p-7">
-        <div className="grid items-center gap-7 lg:grid-cols-[minmax(0,400px)_1fr]">
+        <div className="grid items-center gap-7 lg:grid-cols-[minmax(0,390px)_1fr]">
           {/* Sacred Geometry Breathing Canvas */}
-          <div className="relative mx-auto flex w-full max-w-[360px] flex-col items-center">
+          <div className="relative mx-auto flex w-full max-w-[350px] flex-col items-center">
             <div className="relative aspect-square w-full">
               <canvas
                 ref={canvasRef}
@@ -529,7 +1071,6 @@ export function SanctuaryScreen({
                     : `${getElementLabel(element, lang)} breathing sacred geometry canvas`
                 }
               />
-              {/* Center Breathing Cue Overlay */}
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#E5C76B]">
                   {isPlaying
@@ -537,8 +1078,8 @@ export function SanctuaryScreen({
                       ? breath.labelVi
                       : breath.labelEn
                     : isVi
-                    ? elSpec.noteVi.split('·')[0].trim()
-                    : elSpec.noteEn.split('·')[0].trim()}
+                      ? elSpec.noteVi.split('·')[0].trim()
+                      : elSpec.noteEn.split('·')[0].trim()}
                 </span>
                 <div
                   data-testid="sanctuary-timer"
@@ -548,14 +1089,14 @@ export function SanctuaryScreen({
                 </div>
                 <span className="mt-1 font-mono text-[11px] tabular-nums text-slate-300">
                   {isPlaying
-                    ? `${breath.phaseRemainingSec}s · ${modeSpec.binauralHz}Hz`
-                    : `${elSpec.octaveFreqHz}Hz · ${modeSpec.cadence.inhale}-${modeSpec.cadence.holdIn}-${modeSpec.cadence.exhale}${modeSpec.cadence.holdOut ? `-${modeSpec.cadence.holdOut}` : ''}`}
+                    ? `${breath.phaseRemainingSec}s · ${binauralHz}Hz`
+                    : `${displayFreqHz}Hz · ${modeSpec.cadence.inhale}-${modeSpec.cadence.holdIn}-${modeSpec.cadence.exhale}${modeSpec.cadence.holdOut ? `-${modeSpec.cadence.holdOut}` : ''}`}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Smart Context & Transport Controls */}
+          {/* Active Context & Transport Controls */}
           <div className="space-y-5">
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -569,9 +1110,18 @@ export function SanctuaryScreen({
                 >
                   <Waves className="h-3.5 w-3.5" aria-hidden="true" />
                   <span data-testid="sanctuary-active-element">
-                    {getElementLabel(element, lang)} · {elSpec.octaveFreqHz}Hz
+                    {getElementLabel(element, lang)} · {displayFreqHz}Hz
                   </span>
                 </span>
+                {activeAmbientIds.slice(0, 3).map((id) => (
+                  <span
+                    key={id}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#F5F2EA]/12 bg-[#060913]/65 px-2.5 py-1 text-slate-200"
+                  >
+                    {renderAmbientIcon(id, 'h-3 w-3 text-[#E5C76B]')}
+                    {isVi ? AMBIENT_SOUNDS[id].labelVi : AMBIENT_SOUNDS[id].labelEn}
+                  </span>
+                ))}
                 {dailyPulse && (
                   <span className="rounded-lg border border-[#F5F2EA]/12 bg-[#060913]/65 px-2.5 py-1 text-slate-300">
                     {isVi
@@ -582,10 +1132,22 @@ export function SanctuaryScreen({
               </div>
 
               <h2 className="font-display text-2xl font-semibold text-[#F5F2EA] sm:text-3xl">
-                {isVi ? elSpec.qualityVi : elSpec.qualityEn}
+                {currentRecipeObj
+                  ? isVi
+                    ? currentRecipeObj.titleVi
+                    : currentRecipeObj.titleEn
+                  : isVi
+                    ? elSpec.qualityVi
+                    : elSpec.qualityEn}
               </h2>
               <p className="text-sm leading-relaxed text-slate-300">
-                {isVi ? recommendation.reasonVi : recommendation.reasonEn}
+                {currentRecipeObj
+                  ? isVi
+                    ? currentRecipeObj.bestForVi
+                    : currentRecipeObj.bestForEn
+                  : isVi
+                    ? recommendation.reasonVi
+                    : recommendation.reasonEn}
               </p>
             </div>
 
@@ -594,8 +1156,8 @@ export function SanctuaryScreen({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-slate-300">
                   {isVi
-                    ? 'Độ bình tĩnh trước phiên (tùy chọn để đo mức cải thiện thật)'
-                    : 'Calm before session (optional to track your real delta)'}
+                    ? 'Độ bình tĩnh trước phiên (để đo mức cải thiện thật)'
+                    : 'Calm before session (to measure your real delta)'}
                 </span>
                 <div className="flex items-center gap-1.5">
                   {[1, 2, 3, 4, 5].map((n) => (
@@ -618,7 +1180,7 @@ export function SanctuaryScreen({
             </div>
 
             {/* Primary Transport Row */}
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 data-testid="sanctuary-play-btn"
@@ -639,8 +1201,8 @@ export function SanctuaryScreen({
                           ? 'Tiếp tục'
                           : 'Resume'
                         : isVi
-                        ? 'Bắt đầu cộng hưởng'
-                        : 'Start Resonance'}
+                          ? 'Bắt đầu cộng hưởng'
+                          : 'Start Resonance'}
                     </span>
                   </>
                 )}
@@ -658,13 +1220,11 @@ export function SanctuaryScreen({
 
               <button
                 type="button"
-                onClick={() => {
-                  sanctuarySynth.playBowl(elSpec.octaveFreqHz, 0.88);
-                }}
+                onClick={() => sanctuarySynth.playBowl(displayFreqHz, 0.88)}
                 className="btn-ripple inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-4 text-xs font-medium text-[#F8E8B0] transition hover:bg-[#D4AF37]/18 cursor-pointer"
               >
                 <Bell className="h-4 w-4" aria-hidden="true" />
-                <span>{isVi ? 'Thử chuông trầm' : 'Deep Bowl'}</span>
+                <span>{isVi ? 'Thử chuông' : 'Bowl'}</span>
               </button>
 
               <button
@@ -674,48 +1234,84 @@ export function SanctuaryScreen({
                 className="btn-ripple inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20 cursor-pointer"
               >
                 <BookmarkCheck className="h-4 w-4" aria-hidden="true" />
-                <span>{isVi ? 'Ghi cảm nhận' : 'Log Session'}</span>
+                <span>{isVi ? 'Ghi cảm nhận' : 'Log'}</span>
               </button>
             </div>
 
-            {/* Master Volume */}
-            <div className="flex items-center gap-3 pt-1">
+            {/* Master Volume + Save Preset */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setMuted((m) => !m)}
+                  aria-label={muted ? (isVi ? 'Bật âm lượng' : 'Unmute') : isVi ? 'Tắt tiếng' : 'Mute'}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#F5F2EA]/12 bg-[#060913]/65 text-slate-300 transition hover:border-[#D4AF37]/40 hover:text-[#F8E8B0] cursor-pointer"
+                >
+                  {muted || masterVolume === 0 ? (
+                    <VolumeX className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Volume2 className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={muted ? 0 : masterVolume}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    setMasterVolume(v);
+                    if (v > 0 && muted) setMuted(false);
+                  }}
+                  aria-label={isVi ? 'Âm lượng tổng' : 'Master volume'}
+                  className="h-1.5 w-full max-w-[220px] cursor-pointer appearance-none rounded-full bg-[#1C263B] accent-[#D4AF37]"
+                />
+                <span className="font-mono text-xs tabular-nums text-slate-400">
+                  {Math.round((muted ? 0 : masterVolume) * 100)}%
+                </span>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setMuted((m) => !m)}
-                aria-label={muted ? (isVi ? 'Bật âm lượng' : 'Unmute') : isVi ? 'Tắt tiếng' : 'Mute'}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#F5F2EA]/12 bg-[#060913]/65 text-slate-300 transition hover:border-[#D4AF37]/40 hover:text-[#F8E8B0] cursor-pointer"
+                data-testid="sanctuary-save-preset-toggle"
+                onClick={() => setShowPresetInput((v) => !v)}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#D4AF37]/28 bg-[#D4AF37]/8 px-3 text-[11.5px] font-medium text-[#F8E8B0] transition hover:bg-[#D4AF37]/16 cursor-pointer"
               >
-                {muted || masterVolume === 0 ? (
-                  <VolumeX className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <Volume2 className="h-4 w-4" aria-hidden="true" />
-                )}
+                <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isVi ? 'Lưu bản phối này' : 'Save Mix'}</span>
               </button>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.01}
-                value={muted ? 0 : masterVolume}
-                onChange={(e) => {
-                  const v = parseFloat(e.target.value);
-                  setMasterVolume(v);
-                  if (v > 0 && muted) setMuted(false);
-                }}
-                aria-label={isVi ? 'Âm lượng tổng' : 'Master volume'}
-                className="h-1.5 w-full max-w-[260px] cursor-pointer appearance-none rounded-full bg-[#1C263B] accent-[#D4AF37]"
-              />
-              <span className="font-mono text-xs tabular-nums text-slate-400">
-                {Math.round((muted ? 0 : masterVolume) * 100)}%
-              </span>
             </div>
+
+            {showPresetInput && (
+              <form onSubmit={handleSavePreset} className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  value={presetName}
+                  onChange={(e) => setPresetName(e.target.value)}
+                  maxLength={48}
+                  placeholder={
+                    isVi
+                      ? 'Đặt tên bản phối (vd: Mưa đêm đọc sách)...'
+                      : 'Name this mix (e.g. Late rain reading)...'
+                  }
+                  className="flex-1 rounded-xl border border-[#D4AF37]/30 bg-[#060913]/80 px-3 py-2 text-xs text-[#F5F2EA] placeholder:text-slate-500 focus:border-[#D4AF37]/70 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  data-testid="sanctuary-save-preset-btn"
+                  className="rounded-xl bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#060913] transition hover:bg-[#E5C76B] cursor-pointer whitespace-nowrap"
+                >
+                  {isVi ? 'Lưu yêu thích' : 'Save Preset'}
+                </button>
+              </form>
+            )}
 
             {completedBanner && (
               <div className="rounded-xl border border-emerald-400/35 bg-emerald-950/35 px-4 py-2.5 text-xs text-emerald-100">
                 {isVi
-                  ? 'Phiên đã hoàn tất. Bạn có thể lưu cảm nhận bên dưới để hệ thống tìm ra tần số hiệu quả nhất với cơ thể.'
-                  : 'Session complete. Log your state below so the app learns which element serves you best.'}
+                  ? 'Phiên đã hoàn tất êm ái. Hãy ghi lại cảm nhận bên dưới để hệ thống nhớ tổ hợp hiệu quả nhất với bạn.'
+                  : 'Session finished gently. Log your state below so future recommendations get even smarter.'}
               </div>
             )}
           </div>
@@ -792,8 +1388,8 @@ export function SanctuaryScreen({
                 maxLength={180}
                 placeholder={
                   isVi
-                    ? 'Ghi chú ngắn (tùy chọn): vd. đầu óc nhẹ hơn, làm việc sâu tốt...'
-                    : 'Optional short note: e.g. calmer shoulders, deep focus...'
+                    ? 'Ghi chú ngắn (tùy chọn): vd. mưa hiên nhà rất dễ ngủ...'
+                    : 'Optional short note: e.g. porch rain helped unwind...'
                 }
                 className="flex-1 rounded-xl border border-[#F5F2EA]/12 bg-[#060913]/75 px-3.5 py-2.5 text-sm text-[#F5F2EA] placeholder:text-slate-500 focus:border-[#D4AF37]/60 focus:outline-none"
               />
@@ -810,7 +1406,325 @@ export function SanctuaryScreen({
         </Panel>
       )}
 
-      {/* Mode Selection */}
+      {/* Smart Mood/Context Prescription Engine */}
+      <Panel className="space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Compass className="h-4 w-4 text-[#E5C76B]" aria-hidden="true" />
+            <h3 className="font-display text-lg font-semibold text-[#F5F2EA]">
+              {isVi ? 'Gợi ý thông minh theo trạng thái của bạn' : 'Smart Prescription for How You Feel'}
+            </h3>
+          </div>
+          {selectedIntent && (
+            <button
+              type="button"
+              onClick={() => setSelectedIntent(null)}
+              className="text-[11px] text-slate-400 hover:text-[#F8E8B0] cursor-pointer"
+            >
+              {isVi ? 'Tự động theo giờ' : 'Auto by time'}
+            </button>
+          )}
+        </div>
+
+        {/* 8 Intent Selector Buttons */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {USER_INTENT_ORDER.map((id) => {
+            const spec = USER_INTENTS[id];
+            const active = selectedIntent === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                data-testid={`sanctuary-intent-${id}`}
+                aria-pressed={active}
+                onClick={() => setSelectedIntent((prev) => (prev === id ? null : id))}
+                className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                  active
+                    ? 'border-[#D4AF37]/80 bg-[#D4AF37]/16 text-[#F8E8B0]'
+                    : 'border-[#F5F2EA]/10 bg-[#060913]/55 text-slate-200 hover:border-[#D4AF37]/40'
+                }`}
+              >
+                <p className="text-xs font-semibold">{isVi ? spec.labelVi : spec.labelEn}</p>
+                <p className="mt-0.5 text-[10.5px] text-slate-400">
+                  {isVi ? spec.hintVi : spec.hintEn}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Highlighted Primary Recommendation */}
+        <div className="rounded-2xl border border-[#D4AF37]/38 bg-gradient-to-br from-[#101A30]/95 to-[#070B17]/95 p-4 sm:p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-[10.5px]">
+                <span className="font-semibold uppercase tracking-[0.14em] text-emerald-300">
+                  {isVi ? 'Đề xuất tốt nhất lúc này' : 'Best match right now'}
+                </span>
+                {(isVi ? smartRec.tagsVi : smartRec.tagsEn).map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-md border border-[#F5F2EA]/12 bg-[#060913]/65 px-2 py-0.5 text-slate-300"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+              <h4 className="font-display text-xl font-semibold text-[#F5F2EA]">
+                {isVi ? smartRec.primary.titleVi : smartRec.primary.titleEn}
+              </h4>
+              <p className="text-xs leading-relaxed text-slate-300">
+                {isVi ? smartRec.reasonVi : smartRec.reasonEn}
+              </p>
+              <p className="font-mono text-[11px] text-[#E5C76B]">
+                {isVi ? smartRec.primary.taglineVi : smartRec.primary.taglineEn} ·{' '}
+                {smartRec.primary.durationMin}m
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="sanctuary-apply-rec"
+              onClick={() => applyRecipe(smartRec.primary, true)}
+              className="btn-ripple inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E5C76B] to-[#D4AF37] px-5 text-xs font-semibold text-[#060913] shadow-[0_8px_24px_rgba(212,175,55,0.22)] transition hover:brightness-105 cursor-pointer whitespace-nowrap"
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isVi ? 'Áp dụng & Nghe ngay' : 'Apply & Play'}</span>
+            </button>
+          </div>
+
+          {/* 3 Alternative tailored suggestions */}
+          <div className="mt-4 grid gap-2 border-t border-[#F5F2EA]/8 pt-3.5 sm:grid-cols-3">
+            {smartRec.alternatives.map((alt) => (
+              <button
+                key={alt.id}
+                type="button"
+                onClick={() => applyRecipe(alt, true)}
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/55 px-3 py-2 text-left transition hover:border-[#D4AF37]/45 cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-medium text-[#F5F2EA]">
+                    {isVi ? alt.titleVi : alt.titleEn}
+                  </p>
+                  <p className="truncate text-[10.5px] text-slate-400">
+                    {getElementLabel(alt.element, lang)} · {alt.binauralHz}Hz · {alt.durationMin}m
+                  </p>
+                </div>
+                <Play className="h-3.5 w-3.5 shrink-0 text-[#E5C76B]" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </div>
+      </Panel>
+
+      {/* 8-Layer Procedural Nature Soundscape Mixer */}
+      <Panel className="space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-lg font-semibold text-[#F5F2EA]">
+              {isVi
+                ? 'Thư viện 8 âm thanh thiên nhiên (Phối trộn tự do)'
+                : '8 Real-Time Nature Soundscapes'}
+            </h3>
+            <p className="text-xs text-slate-400">
+              {isVi
+                ? 'Chạm để bật/tắt và pha trộn nhiều lớp cùng lúc (vd: Mưa hiên nhà + Lò sưởi ấm). Hoạt động 100% offline.'
+                : 'Tap to layer multiple procedural sounds together (e.g. Gentle Rain + Warm Hearth). 100% offline-ready.'}
+            </p>
+          </div>
+          {activeAmbientIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setAmbient({});
+                setActiveRecipeId(null);
+              }}
+              className="rounded-lg border border-[#F5F2EA]/12 bg-[#060913]/60 px-2.5 py-1 text-[11px] text-slate-300 transition hover:border-[#D4AF37]/40 hover:text-[#F8E8B0] cursor-pointer"
+            >
+              {isVi ? `Tắt hết (${activeAmbientIds.length})` : `Mute all (${activeAmbientIds.length})`}
+            </button>
+          )}
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {AMBIENT_SOUND_ORDER.map((id) => {
+            const spec = AMBIENT_SOUNDS[id];
+            const level = ambient[id] ?? 0;
+            const active = level > 0.02;
+            return (
+              <div
+                key={id}
+                data-testid={`sanctuary-ambient-${id}`}
+                data-active={active ? 'true' : 'false'}
+                className={`flex flex-col justify-between gap-3 rounded-2xl border p-3.5 transition ${
+                  active
+                    ? 'bg-[#101A30]/92 shadow-[0_8px_24px_rgba(0,0,0,0.28)]'
+                    : 'border-[#F5F2EA]/10 bg-[#060913]/55 hover:border-[#D4AF37]/38'
+                }`}
+                style={active ? { borderColor: `${spec.accentHex}88` } : undefined}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleToggleAmbient(id)}
+                  aria-pressed={active}
+                  className="flex items-start justify-between gap-2 text-left cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <span
+                      className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border"
+                      style={{
+                        borderColor: active ? `${spec.accentHex}70` : 'rgba(245,242,234,0.12)',
+                        backgroundColor: active ? `${spec.accentHex}1F` : 'rgba(10,16,32,0.75)',
+                        color: active ? spec.accentHex : '#94A3B8',
+                      }}
+                    >
+                      {renderAmbientIcon(id, 'h-4 w-4')}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-[#F5F2EA]">
+                        {isVi ? spec.labelVi : spec.labelEn}
+                      </p>
+                      <p className="truncate text-[10.5px] text-slate-400">
+                        {isVi ? spec.shortVi : spec.shortEn}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className="font-mono text-[10.5px] tabular-nums"
+                    style={{ color: active ? spec.accentHex : '#64748B' }}
+                  >
+                    {active ? `${Math.round(level * 100)}%` : 'OFF'}
+                  </span>
+                </button>
+
+                <div className="space-y-1.5">
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={level}
+                    onChange={(e) => handleAmbientLevel(id, parseFloat(e.target.value))}
+                    aria-label={isVi ? spec.labelVi : spec.labelEn}
+                    className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[#1C263B] accent-[#D4AF37]"
+                  />
+                  <p className="line-clamp-1 text-[10px] text-slate-400">
+                    {isVi ? spec.bestForVi : spec.bestForEn}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Panel>
+
+      {/* Curated Recipes & Saved User Presets */}
+      <Panel className="space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-xl border border-[#F5F2EA]/12 bg-[#060913]/70 p-1">
+            <button
+              type="button"
+              onClick={() => setLibraryTab('curated')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                libraryTab === 'curated'
+                  ? 'bg-[#D4AF37]/20 text-[#F8E8B0]'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {isVi
+                ? `Công thức phối sẵn (${SOUNDSCAPE_RECIPES.length})`
+                : `Curated Mixes (${SOUNDSCAPE_RECIPES.length})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLibraryTab('saved')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                libraryTab === 'saved'
+                  ? 'bg-[#D4AF37]/20 text-[#F8E8B0]'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {isVi
+                ? `Đã lưu của bạn (${presets.length})`
+                : `Your Saved (${presets.length})`}
+            </button>
+          </div>
+        </div>
+
+        {libraryTab === 'curated' ? (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {SOUNDSCAPE_RECIPES.map((recipe) => {
+              const active = activeRecipeId === recipe.id;
+              return (
+                <button
+                  key={recipe.id}
+                  type="button"
+                  onClick={() => applyRecipe(recipe, true)}
+                  className={`flex flex-col justify-between gap-2 rounded-xl border p-3.5 text-left transition cursor-pointer ${
+                    active
+                      ? 'border-[#D4AF37]/75 bg-[#101A30]/92'
+                      : 'border-[#F5F2EA]/10 bg-[#060913]/55 hover:border-[#D4AF37]/42'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                      <span
+                        className="font-semibold"
+                        style={{ color: ELEMENT_HARMONICS[recipe.element].accentHex }}
+                      >
+                        {getElementLabel(recipe.element, lang)} · {recipe.durationMin}m
+                      </span>
+                      <span className="font-mono text-slate-400">{recipe.binauralHz}Hz</span>
+                    </div>
+                    <p className="text-xs font-semibold text-[#F5F2EA]">
+                      {isVi ? recipe.titleVi : recipe.titleEn}
+                    </p>
+                    <p className="line-clamp-2 text-[10.5px] leading-relaxed text-slate-400">
+                      {isVi ? recipe.bestForVi : recipe.bestForEn}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        ) : presets.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[#D4AF37]/25 bg-[#060913]/45 px-4 py-6 text-center text-xs text-slate-400">
+            {isVi
+              ? 'Bạn chưa lưu bản phối riêng nào. Hãy phối âm thanh ưa thích rồi bấm “Lưu bản phối này” để mở lại chỉ với 1 chạm mỗi ngày.'
+              : 'No saved mixes yet. Dial in your favorite blend and click “Save Mix” for 1-tap daily recall.'}
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {presets.map((preset) => (
+              <div
+                key={preset.id}
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/60 px-3.5 py-3"
+              >
+                <button
+                  type="button"
+                  onClick={() => applySavedPreset(preset)}
+                  className="min-w-0 flex-1 text-left cursor-pointer"
+                >
+                  <p className="truncate text-xs font-semibold text-[#F5F2EA]">{preset.name}</p>
+                  <p className="truncate font-mono text-[10.5px] text-slate-400">
+                    {getElementLabel(preset.element, lang)} · {preset.durationMin}m ·{' '}
+                    {preset.binauralHz}Hz
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeletePreset(preset.id)}
+                  aria-label={isVi ? 'Xóa công thức' : 'Delete preset'}
+                  className="rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-300 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Panel>
+
+      {/* Breathing Mode Selection */}
       <div className="grid gap-4 md:grid-cols-3">
         {(['focus', 'reset', 'sleep'] as SanctuaryMode[]).map((m) => {
           const spec = SANCTUARY_MODES[m];
@@ -822,7 +1736,7 @@ export function SanctuaryScreen({
               type="button"
               data-testid={`sanctuary-mode-${m}`}
               onClick={() => handleSelectMode(m)}
-              className={`panel-luxury tilt-luxury flex flex-col justify-between gap-3 rounded-2xl border p-5 text-left transition cursor-pointer ${
+              className={`panel-luxury flex flex-col justify-between gap-3 rounded-2xl border p-5 text-left transition cursor-pointer ${
                 active
                   ? 'border-[#D4AF37]/70 bg-[#10192D]/95 shadow-[0_14px_34px_rgba(212,175,55,0.14)]'
                   : 'border-[#D4AF37]/16 bg-[#0A1020]/82 hover:border-[#D4AF37]/42'
@@ -874,14 +1788,14 @@ export function SanctuaryScreen({
         })}
       </div>
 
-      {/* Element Tuning + Layer Mixer */}
+      {/* Element Tuning + Solfeggio + Fine Audio Mixer (Collapsible on Mobile) */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel className="space-y-4 p-5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-display text-lg font-semibold text-[#F5F2EA]">
-              {isVi ? 'Ngũ Âm · Điều chỉnh theo Hành' : 'Five-Element Harmonic Tuning'}
+              {isVi ? 'Ngũ Âm & Tần số cộng hưởng' : 'Five-Element & Solfeggio Tuning'}
             </h3>
-            <span className="font-mono text-[11px] text-slate-400">A = 432Hz</span>
+            <span className="font-mono text-[11px] text-slate-400">{displayFreqHz}Hz</span>
           </div>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
             {FIVE_ELEMENTS_ORDER.map((el) => {
@@ -902,10 +1816,7 @@ export function SanctuaryScreen({
                   style={active ? { borderColor: spec.accentHex } : undefined}
                 >
                   <div className="flex w-full items-center justify-between">
-                    <span
-                      className="text-sm font-semibold"
-                      style={{ color: spec.accentHex }}
-                    >
+                    <span className="text-sm font-semibold" style={{ color: spec.accentHex }}>
                       {getElementLabel(el, lang)}
                     </span>
                     {isRec && (
@@ -922,41 +1833,91 @@ export function SanctuaryScreen({
               );
             })}
           </div>
-          <p className="text-xs leading-relaxed text-slate-300">
-            {isVi
-              ? `Âm sắc hiện tại: ${elSpec.noteVi} · Nền thiên nhiên: ${elSpec.natureVi}. Bấm trực tiếp để nghe chuông thử hoặc chuyển tần số mượt mà.`
-              : `Active scale: ${elSpec.noteEn} · Bed texture: ${elSpec.natureEn}. Click any element to audition its harmonic bowl.`}
-          </p>
+
+          <div className="space-y-2 border-t border-[#F5F2EA]/8 pt-3">
+            <p className="text-[11px] font-medium text-slate-300">
+              {isVi ? 'Neo tần số Solfeggio (tùy chọn)' : 'Optional Solfeggio Anchor'}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {SOLFEGGIO_TONES.map((t) => {
+                const active = solfeggio === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setSolfeggio(t.id);
+                      if (!isPlaying) {
+                        const hz = resolveSolfeggioFreqHz(t.id, elSpec.octaveFreqHz);
+                        sanctuarySynth.playBowl(hz, 0.7);
+                      }
+                    }}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-mono transition cursor-pointer ${
+                      active
+                        ? 'border-[#D4AF37]/80 bg-[#D4AF37]/20 text-[#F8E8B0]'
+                        : 'border-[#F5F2EA]/10 bg-[#060913]/55 text-slate-400 hover:border-[#D4AF37]/40'
+                    }`}
+                    title={isVi ? t.benefitVi : t.benefitEn}
+                  >
+                    {isVi ? t.labelVi : t.labelEn}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-slate-400">
+              {(() => {
+                const cur = SOLFEGGIO_TONES.find((t) => t.id === solfeggio) ?? SOLFEGGIO_TONES[0];
+                return isVi ? cur.benefitVi : cur.benefitEn;
+              })()}
+            </p>
+          </div>
         </Panel>
 
         <Panel className="space-y-4 p-5">
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-[#E5C76B]" aria-hidden="true" />
-            <h3 className="font-display text-lg font-semibold text-[#F5F2EA]">
-              {isVi ? 'Bàn trộn lớp âm thanh' : 'Soundscape Layer Mixer'}
-            </h3>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4 text-[#E5C76B]" aria-hidden="true" />
+              <h3 className="font-display text-lg font-semibold text-[#F5F2EA]">
+                {isVi ? 'Tinh chỉnh tầng âm & sóng não' : 'Fine Harmonic & Wave Mixer'}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowFineMixer((v) => !v)}
+              className="text-[11px] text-[#E5C76B] hover:underline sm:hidden cursor-pointer"
+            >
+              {showFineMixer ? (isVi ? 'Thu gọn' : 'Hide') : isVi ? 'Mở rộng' : 'Expand'}
+            </button>
           </div>
-          <div className="space-y-3">
+
+          <div className={`${showFineMixer ? 'block' : 'hidden sm:block'} space-y-3`}>
             {[
               {
                 key: 'harmony' as const,
-                label: isVi ? 'Hòa âm Ngũ Cung' : 'Harmonic Drone',
+                label: isVi ? 'Hòa âm Ngũ Cung / Pad nền' : 'Harmonic Pad',
                 hint: isVi ? elSpec.noteVi : elSpec.noteEn,
               },
               {
                 key: 'nature' as const,
-                label: isVi ? 'Nền thiên nhiên' : 'Ambient Texture',
-                hint: isVi ? elSpec.natureVi : elSpec.natureEn,
+                label: isVi ? 'Âm lượng tổng 8 nền thiên nhiên' : 'Nature Layers Master',
+                hint:
+                  activeAmbientIds.length > 0
+                    ? activeAmbientIds
+                        .map((id) => (isVi ? AMBIENT_SOUNDS[id].labelVi : AMBIENT_SOUNDS[id].labelEn))
+                        .join(' · ')
+                    : isVi
+                      ? 'Chưa bật lớp thiên nhiên nào'
+                      : 'No active nature layer',
               },
               {
                 key: 'chimes' as const,
                 label: isVi ? 'Chuông xoay điểm nhịp' : 'Singing Bowl Chimes',
-                hint: isVi ? 'Gõ ngẫu nhiên theo thang Ngũ Âm' : 'Gentle pentatonic intervals',
+                hint: isVi ? 'Ngân tự nhiên theo thang Ngũ Âm' : 'Gentle pentatonic intervals',
               },
               {
                 key: 'binaural' as const,
-                label: isVi ? 'Sóng não nhẹ (tai nghe)' : 'Binaural Pulse (headphones)',
-                hint: isVi ? modeSpec.binauralLabelVi : modeSpec.binauralLabelEn,
+                label: isVi ? 'Sóng não nhẹ (nên dùng tai nghe)' : 'Binaural Pulse (headphones)',
+                hint: `${binauralHz}Hz`,
               },
             ].map((row) => (
               <div key={row.key} className="space-y-1">
@@ -976,9 +1937,33 @@ export function SanctuaryScreen({
                   aria-label={row.label}
                   className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[#1C263B] accent-[#D4AF37]"
                 />
-                <p className="text-[11px] text-slate-400">{row.hint}</p>
+                <p className="truncate text-[11px] text-slate-400">{row.hint}</p>
               </div>
             ))}
+
+            {/* Binaural Frequency Preset Chips */}
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-300">
+                <Headphones className="h-3.5 w-3.5 text-[#E5C76B]" aria-hidden="true" />
+                <span>{isVi ? 'Chọn tần số sóng não' : 'Select binaural band'}</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {BINAURAL_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.hz}
+                    type="button"
+                    onClick={() => setBinauralHz(opt.hz)}
+                    className={`rounded-md border px-2 py-0.5 text-[10.5px] font-mono transition cursor-pointer ${
+                      Math.abs(binauralHz - opt.hz) < 0.05
+                        ? 'border-[#D4AF37]/80 bg-[#D4AF37]/20 text-[#F8E8B0]'
+                        : 'border-[#F5F2EA]/10 bg-[#060913]/60 text-slate-400 hover:border-[#D4AF37]/40'
+                    }`}
+                  >
+                    {isVi ? opt.labelVi : opt.labelEn}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             {/* Hall Reverb Slider */}
             <div className="space-y-1 border-t border-[#F5F2EA]/8 pt-3">
@@ -1001,45 +1986,70 @@ export function SanctuaryScreen({
                 aria-label={isVi ? 'Độ vang thiền đường' : 'Hall reverb'}
                 className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[#1C263B] accent-[#D4AF37]"
               />
-              <p className="text-[11px] text-slate-400">
-                {isVi
-                  ? 'Không gian vang ấm 3,2 giây giúp tiếng chuông ngân dài, không gắt'
-                  : 'Warm 3.2s cedar hall tail so bowls bloom without harshness'}
-              </p>
             </div>
 
-            {/* Optional Breath-Cycle Inhale Bell Toggle */}
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-[#F5F2EA]">
-                  {isVi ? 'Chuông nhắc nhịp hít' : 'Breath-cycle bowl cue'}
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  {isVi
-                    ? 'Điểm một tiếng chuông trầm êm mỗi đầu chu kỳ thở'
-                    : 'Soft deep bowl chime at the start of every inhale cycle'}
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={breathBell}
-                data-testid="sanctuary-breath-bell"
-                onClick={() => setBreathBell((v) => !v)}
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition cursor-pointer ${
-                  breathBell
-                    ? 'border-[#D4AF37]/80 bg-[#D4AF37]/30'
-                    : 'border-[#F5F2EA]/15 bg-[#060913]/80'
-                }`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 transform rounded-full transition ${
+            {/* Breath-Cycle Bell & Gentle End Fade Toggles */}
+            <div className="space-y-2.5 pt-1">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#F5F2EA]">
+                    {isVi ? 'Chuông nhắc nhịp hít' : 'Breath-cycle bowl cue'}
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    {isVi
+                      ? 'Điểm một tiếng chuông trầm êm mỗi đầu chu kỳ thở'
+                      : 'Soft deep bowl chime at each inhale'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={breathBell}
+                  data-testid="sanctuary-breath-bell"
+                  onClick={() => setBreathBell((v) => !v)}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition cursor-pointer ${
                     breathBell
-                      ? 'translate-x-6 bg-[#F8E8B0]'
-                      : 'translate-x-1 bg-slate-400'
+                      ? 'border-[#D4AF37]/80 bg-[#D4AF37]/30'
+                      : 'border-[#F5F2EA]/15 bg-[#060913]/80'
                   }`}
-                />
-              </button>
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full transition ${
+                      breathBell ? 'translate-x-6 bg-[#F8E8B0]' : 'translate-x-1 bg-slate-400'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#F5F2EA]">
+                    {isVi ? 'Hạ âm êm cuối phiên (6 giây)' : 'Gentle 6s ending fade-out'}
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    {isVi
+                      ? 'Âm thanh nhỏ dần trước khi kết thúc, không gây giật mình'
+                      : 'Smoothly fades audio out so sleep/calm stays uninterrupted'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={fadeOutEnabled}
+                  onClick={() => setFadeOutEnabled((v) => !v)}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition cursor-pointer ${
+                    fadeOutEnabled
+                      ? 'border-[#D4AF37]/80 bg-[#D4AF37]/30'
+                      : 'border-[#F5F2EA]/15 bg-[#060913]/80'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full transition ${
+                      fadeOutEnabled ? 'translate-x-6 bg-[#F8E8B0]' : 'translate-x-1 bg-slate-400'
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
           </div>
         </Panel>
@@ -1054,8 +2064,8 @@ export function SanctuaryScreen({
             </h3>
             <p className="text-xs text-slate-400">
               {isVi
-                ? 'Chỉ thống kê từ các phiên bạn thực sự ghi nhận — không hiển thị số liệu giả lập.'
-                : 'Computed strictly from sessions you log yourself — zero fabricated metrics.'}
+                ? 'Chỉ thống kê từ các phiên bạn ghi nhận — kết quả tự động nuôi ngược lại bộ gợi ý thông minh.'
+                : 'Computed strictly from your real logs — feeds directly back into your smart recommendations.'}
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-slate-400">
@@ -1067,7 +2077,7 @@ export function SanctuaryScreen({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           <div className="rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/60 p-3.5">
             <p className="text-[11px] text-slate-400">{isVi ? 'Tổng phút tĩnh tâm' : 'Total Minutes'}</p>
             <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#F5F2EA]">
@@ -1075,7 +2085,7 @@ export function SanctuaryScreen({
             </p>
           </div>
           <div className="rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/60 p-3.5">
-            <p className="text-[11px] text-slate-400">{isVi ? 'Bình tĩnh trung bình' : 'Avg Calmness'}</p>
+            <p className="text-[11px] text-slate-400">{isVi ? 'Bình tĩnh TB' : 'Avg Calmness'}</p>
             <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#F8E8B0]">
               {stats.avgCalmAfter !== null ? `${stats.avgCalmAfter}/5` : '—'}
             </p>
@@ -1089,9 +2099,19 @@ export function SanctuaryScreen({
             </p>
           </div>
           <div className="rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/60 p-3.5">
-            <p className="text-[11px] text-slate-400">{isVi ? 'Hành hợp nhất' : 'Best Observed Element'}</p>
-            <p className="mt-1 font-display text-xl font-semibold text-[#F5F2EA]">
+            <p className="text-[11px] text-slate-400">{isVi ? 'Hành hợp nhất' : 'Best Element'}</p>
+            <p className="mt-1 font-display text-lg font-semibold text-[#F5F2EA]">
               {stats.bestElement ? getElementLabel(stats.bestElement.element, lang) : '—'}
+            </p>
+          </div>
+          <div className="col-span-2 rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/60 p-3.5 sm:col-span-1">
+            <p className="text-[11px] text-slate-400">{isVi ? 'Âm hợp nhất' : 'Best Sound'}</p>
+            <p className="mt-1 truncate font-display text-base font-semibold text-sky-200">
+              {stats.bestAmbient
+                ? isVi
+                  ? AMBIENT_SOUNDS[stats.bestAmbient.ambientId].labelVi
+                  : AMBIENT_SOUNDS[stats.bestAmbient.ambientId].labelEn
+                : '—'}
             </p>
           </div>
         </div>
@@ -1099,8 +2119,8 @@ export function SanctuaryScreen({
         {logs.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[#D4AF37]/25 bg-[#060913]/45 px-4 py-6 text-center text-xs text-slate-400">
             {isVi
-              ? 'Chưa có phiên nào được lưu. Hoàn thành 1 phiên 3 phút hoặc bấm “Ghi cảm nhận” để bắt đầu đo hiệu quả riêng của bạn.'
-              : 'No logged sessions yet. Complete a 3-minute reset or click “Log Session” to start measuring what genuinely works for you.'}
+              ? 'Chưa có phiên nào được lưu. Hoàn thành 1 nghi thức 3 phút hoặc bấm “Ghi cảm nhận” để bắt đầu chuỗi ngày và hiệu chuẩn riêng.'
+              : 'No logged sessions yet. Complete a 3-minute anchor or click “Log” to start your daily streak and personal calibration.'}
           </div>
         ) : (
           <div className="divide-y divide-[#F5F2EA]/8 rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/45">
@@ -1121,6 +2141,17 @@ export function SanctuaryScreen({
                     <span className="text-slate-200">
                       {isVi ? SANCTUARY_MODES[entry.mode].labelVi : SANCTUARY_MODES[entry.mode].labelEn}
                     </span>
+                    {entry.ambientIds && entry.ambientIds.length > 0 && (
+                      <>
+                        <span className="text-slate-500">·</span>
+                        <span className="text-sky-200">
+                          {entry.ambientIds
+                            .slice(0, 2)
+                            .map((id) => (isVi ? AMBIENT_SOUNDS[id].labelVi : AMBIENT_SOUNDS[id].labelEn))
+                            .join(', ')}
+                        </span>
+                      </>
+                    )}
                     <span className="font-mono tabular-nums text-slate-400">
                       {Math.max(1, Math.round(entry.durationSec / 60))}m
                     </span>

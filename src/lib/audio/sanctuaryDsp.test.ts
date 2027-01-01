@@ -48,3 +48,27 @@ test('softClipSample prevents digital clipping above ±1', () => {
   assert.ok(Math.abs(softClipSample(-5)) < 1);
   assert.equal(softClipSample(0), 0);
 });
+
+import {
+  computeAmbientEventIntervalMs,
+  computeGentleEndFade,
+  computeWaveLfoLevel,
+} from './sanctuaryDsp.ts';
+
+test('computeWaveLfoLevel and computeAmbientEventIntervalMs stay bounded and smooth', () => {
+  assert.equal(computeWaveLfoLevel(0, 0.2, 1.0), 0.2);
+  assert.equal(computeWaveLfoLevel(Math.PI, 0.2, 1.0), 1.0);
+  const dense = computeAmbientEventIntervalMs(0.95, 250, 2000);
+  const sparse = computeAmbientEventIntervalMs(0.15, 250, 2000);
+  assert.ok(dense < sparse);
+  assert.ok(dense >= 250 && sparse <= 2000);
+});
+
+test('computeGentleEndFade smoothly tapers audio during the final seconds', () => {
+  assert.equal(computeGentleEndFade(12, 6), 1);
+  const mid = computeGentleEndFade(3, 6);
+  assert.ok(mid > 0.4 && mid < 0.6);
+  assert.equal(computeGentleEndFade(0, 6), 0);
+  assert.equal(computeGentleEndFade(-2, 6), 0);
+});
+
