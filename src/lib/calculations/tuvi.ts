@@ -176,8 +176,8 @@ export function calculateTuVi(profile: BirthProfile, referenceYear = new Date().
 
   // Build 12 empty palaces indexed by Earthly Branch 0..11
   const palaces: TuViPalace[] = Array.from({ length: 12 }, (_, b) => {
-    // Palace names arranged counter-clockwise starting from Mệnh
-    const palaceIdx = (menhBranch - b + 12) % 12;
+    // Palace names arranged clockwise starting from Mệnh (Nam Phái: Mệnh → Phụ Mẫu → ... → Quan Lộc → ... → Tài Bạch → ... → Huynh Đệ)
+    const palaceIdx = (b - menhBranch + 12) % 12;
     const stepsFromMenh = ((b - menhBranch) * dir + 24) % 12;
     const tsOffset = ((b - tsStart) * dir + 24) % 12;
     return {

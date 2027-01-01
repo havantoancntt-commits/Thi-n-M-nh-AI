@@ -208,6 +208,18 @@ test('Regression: Tử Vi Ngũ Hành Cục matches classical Nạp Âm of Cung M
   assert.equal(tv.menhBranchName, 'Dần');
   assert.equal(tv.cucName, 'Hỏa Lục Cục');
   assert.equal(tv.cucNumber, 6);
+  // Canonical clockwise Nam Phái sequence from Mệnh (Dần):
+  const byName = new Map(tv.palaces.map((p) => [p.palaceName, p.branchName]));
+  assert.equal(byName.get('Phụ Mẫu'), 'Mão');
+  assert.equal(byName.get('Quan Lộc'), 'Ngọ');
+  assert.equal(byName.get('Thiên Di'), 'Thân');
+  assert.equal(byName.get('Tài Bạch'), 'Tuất');
+  assert.equal(byName.get('Huynh Đệ'), 'Sửu');
+  // Tam Phương Tứ Chính roles must match actual palace names at those branches:
+  assert.equal(tv.tamPhuongTuChinh[0].palaceName, 'Mệnh');
+  assert.equal(tv.tamPhuongTuChinh[1].palaceName, 'Quan Lộc');
+  assert.equal(tv.tamPhuongTuChinh[2].palaceName, 'Tài Bạch');
+  assert.equal(tv.tamPhuongTuChinh[3].palaceName, 'Thiên Di');
 });
 
 test('Regression: Western Astrology Schlyter epoch keeps J2000.0 inner planets within 0.3°', () => {

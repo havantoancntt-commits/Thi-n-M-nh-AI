@@ -91,7 +91,7 @@ export function LandingScreen({
               {isVi ? 'Phương pháp ODF' : 'ODF Method'}
             </a>
             <a href="#modules" className="header-nav-link whitespace-nowrap shrink-0">
-              {isVi ? '28 Module' : '28 Modules'}
+              {isVi ? '35 Module' : '35 Modules'}
             </a>
             <a href="#verification" className="header-nav-link whitespace-nowrap shrink-0">
               {isVi ? 'Kiểm chứng' : 'Verification'}
@@ -216,7 +216,7 @@ export function LandingScreen({
             <div className="mt-14 grid grid-cols-2 gap-6 border-t border-[#D4AF37]/20 pt-8 sm:grid-cols-4 lg:max-w-4xl">
               <div className="space-y-1">
                 <p className="font-mono text-2xl font-semibold tracking-tight text-[#E5C76B] sm:text-[26px]">
-                  <AnimatedNumber value={28} padStart={2} />
+                  <AnimatedNumber value={35} padStart={2} />
                 </p>
                 <p className="text-xs text-slate-400">{isVi ? 'Module Trí tuệ' : 'Intelligence Modules'}</p>
               </div>

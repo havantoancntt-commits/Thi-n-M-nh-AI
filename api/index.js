@@ -4669,7 +4669,7 @@ function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).get
   };
   const tsStart = TRANG_SINH_START[cucInfo.num] ?? 8;
   const palaces = Array.from({ length: 12 }, (_, b) => {
-    const palaceIdx = (menhBranch - b + 12) % 12;
+    const palaceIdx = (b - menhBranch + 12) % 12;
     const stepsFromMenh = ((b - menhBranch) * dir + 24) % 12;
     const tsOffset = ((b - tsStart) * dir + 24) % 12;
     return {
