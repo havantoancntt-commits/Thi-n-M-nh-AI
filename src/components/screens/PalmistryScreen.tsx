@@ -1798,10 +1798,10 @@ export function PalmistryScreen({
               lang={lang}
               onOpenFullModal={onOpenSupport}
               memo="UNG HO CHI TAY AI"
-              headingVi="Gieo duyên đồng hành duy trì công cụ chỉ tay mở"
+              headingVi="Đồng hành duy trì công cụ phân tích chỉ tay mở"
               headingEn="Help keep AI Palmistry open & ad-free"
-              bodyVi="Thiên Mệnh AI giữ tính năng Phân tích Chỉ tay hoàn toàn miễn phí, không quảng cáo, không khóa kết quả và không lưu ảnh sinh trắc học của bạn. Nếu bài phân tích mang lại góc nhìn tự chiêm nghiệm hữu ích, bạn có thể gửi chút tri ân tùy tâm để duy trì nền tảng."
-              bodyEn="We keep AI Palmistry completely free, ad-free, and strictly zero-retention. If this reflection was helpful, any voluntary support helps sustain open research and server maintenance."
+              bodyVi="Thiên Mệnh AI giữ tính năng Phân tích Chỉ tay hoàn toàn miễn phí, không quảng cáo, không khóa kết quả và không lưu ảnh sinh trắc học của bạn. Nếu thấy hữu ích, bạn có thể đóng góp tự nguyện để duy trì hạ tầng máy chủ mở."
+              bodyEn="We keep AI Palmistry completely free, ad-free, and strictly zero-retention. Any voluntary support helps sustain open research and server maintenance."
               ariaLabelVi="Đồng hành duy trì Chỉ tay học AI"
               ariaLabelEn="Voluntary support for AI Palmistry"
             />

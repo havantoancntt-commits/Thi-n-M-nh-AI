@@ -732,7 +732,12 @@ export default function App() {
     <>
       {supportOpen && (
         <Suspense fallback={null}>
-          <SupportModal open={supportOpen} lang={lang} onClose={() => setSupportOpen(false)} />
+          <SupportModal
+            open={supportOpen}
+            lang={lang}
+            onClose={() => setSupportOpen(false)}
+            onOpenLegal={(tab) => setLegalModal({ open: true, tab })}
+          />
         </Suspense>
       )}
       {legalModal.open && (

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FileText, Heart, Scale, ShieldCheck, X } from 'lucide-react';
 import type { Language } from '../../lib/types';
+import { DONATE_INFO } from '../../lib/support/donateConfig';
 
 export type LegalTab = 'terms' | 'privacy' | 'donation';
 
@@ -69,8 +70,8 @@ export function LegalModal({
         >
           {[
             { id: 'terms' as LegalTab, icon: <FileText className="h-3.5 w-3.5 shrink-0" />, label: isVi ? 'Điều khoản' : 'Terms' },
-            { id: 'privacy' as LegalTab, icon: <ShieldCheck className="h-3.5 w-3.5 shrink-0" />, label: isVi ? 'Dữ liệu (NĐ 13)' : 'Privacy' },
-            { id: 'donation' as LegalTab, icon: <Heart className="h-3.5 w-3.5 shrink-0" />, label: isVi ? 'Ủng hộ tự nguyện' : 'Donations' },
+            { id: 'privacy' as LegalTab, icon: <ShieldCheck className="h-3.5 w-3.5 shrink-0" />, label: isVi ? 'Dữ liệu cá nhân' : 'Privacy' },
+            { id: 'donation' as LegalTab, icon: <Heart className="h-3.5 w-3.5 shrink-0" />, label: isVi ? 'Ủng hộ minh bạch' : 'Donations' },
           ].map((t) => (
             <button
               key={t.id}
@@ -91,46 +92,53 @@ export function LegalModal({
             <>
               <p className="font-semibold text-[#F5F2EA]">
                 {isVi
-                  ? '1. Bản chất dịch vụ & Định hướng văn hóa – khoa học'
-                  : '1. Service Nature & Cultural-Scientific Scope'}
+                  ? '1. Bản chất dịch vụ & Khung pháp lý áp dụng'
+                  : '1. Service Nature & Applicable Legal Framework'}
               </p>
               <p>
                 {isVi
-                  ? 'Thiên Mệnh AI – Omni Destiny Intelligence là nền tảng nghiên cứu văn hóa truyền thống phương Đông – phương Tây, tự chiêm nghiệm tâm lý học (Big Five) và mô hình hóa dự báo xác suất có thể kiểm chứng. Ứng dụng tuân thủ nguyên tắc thông tin lành mạnh theo Luật An ninh mạng 2018, Nghị định 147/2024/NĐ-CP và Điều 320 Bộ luật Hình sự (nghiêm cấm hoạt động mê tín dị đoan trục lợi).'
-                  : 'Thiên Mệnh AI is an educational, cultural-reflection, and verifiable probabilistic forecasting platform. It strictly avoids superstition, fear-based claims, and paid fortune-fixing.'}
+                  ? 'Thiên Mệnh AI – Omni Destiny Intelligence là nền tảng tham khảo văn hóa truyền thống phương Đông – phương Tây, tự nhận thức tâm lý học (Big Five), thư giãn âm thanh và mô hình hóa dự báo xác suất có kiểm chứng. Nền tảng vận hành tuân thủ Luật An ninh mạng 2018, Nghị định 147/2024/NĐ-CP, Luật Giao dịch điện tử 2023, Luật Bảo vệ quyền lợi người tiêu dùng 2023, Điều 14 Nghị định 38/2021/NĐ-CP và Điều 320 Bộ luật Hình sự 2015 (sửa đổi, bổ sung 2017).'
+                  : 'Thiên Mệnh AI is an educational, cultural-reflection, relaxation, and verifiable probabilistic forecasting platform. It strictly avoids superstition, fear-based claims, and paid fortune-fixing.'}
               </p>
+
               <p className="font-semibold text-[#F5F2EA]">
-                {isVi ? '2. Các giới hạn nghiêm ngặt (Không mê tín dị đoan)' : '2. Strict Prohibitions'}
+                {isVi ? '2. Nghiêm cấm hành vi mê tín dị đoan & Miễn trừ chuyên môn' : '2. Strict Prohibitions & Disclaimers'}
               </p>
               <ul className="list-disc space-y-1.5 pl-5">
                 <li>
                   {isVi
-                    ? 'Không tuyên bố biết chắc chắn tương lai, số phận, tuổi thọ, bệnh tật hay tai họa.'
-                    : 'No claims of certainty over fate, lifespan, illness, or disaster.'}
+                    ? 'Không tuyên bố tiên tri chắc chắn tương lai, số phận, tuổi thọ, bệnh tật, tai họa hay lợi nhuận.'
+                    : 'No claims of certainty over fate, lifespan, illness, disaster, or guaranteed returns.'}
                 </li>
                 <li>
                   {isVi
-                    ? 'Không cung cấp, môi giới hay hướng dẫn các dịch vụ cúng sao, giải hạn, bùa ngải, trừ tà hoặc thu phí xem bói.'
-                    : 'No rituals, talismans, or paid fortune-telling services.'}
+                    ? 'Không cung cấp, môi giới, quảng cáo hay hướng dẫn bất kỳ hình thức mê tín dị đoan nào (cúng sao, giải hạn, bùa ngải, trừ tà, xem bói thu phí).'
+                    : 'No rituals, talismans, exorcism, or paid fortune-telling services.'}
                 </li>
                 <li>
                   {isVi
-                    ? 'Không thay thế chẩn đoán y khoa, tư vấn tâm lý lâm sàng, tư vấn đầu tư tài chính hay tư vấn pháp lý.'
-                    : 'Does not replace medical, clinical psychological, financial, or legal advice.'}
+                    ? 'Không thay thế khám/chẩn đoán/điều trị y khoa, tư vấn tâm lý lâm sàng, tư vấn đầu tư tài chính – chứng khoán hay tư vấn pháp lý chuyên nghiệp. Các tính năng đo nhịp tim (rPPG) và âm thanh cộng hưởng chỉ phục vụ theo dõi thư giãn.'
+                    : 'Does not replace medical, clinical psychological, financial, or legal advice. Heart-rate (rPPG) and soundscapes are strictly for relaxation.'}
                 </li>
                 <li>
                   {isVi
-                    ? 'Không gán nhãn tiêu cực hoặc suy diễn đạo đức người khác dựa trên ngày sinh, cung hoàng đạo hay nhân tướng.'
-                    : 'Never labels individuals negatively based on birth dates or zodiac signs.'}
+                    ? 'Không gán nhãn tiêu cực, kỳ thị hay suy diễn đạo đức người khác dựa trên ngày sinh, cung hoàng đạo, khuôn mặt hoặc đường chỉ tay.'
+                    : 'Never labels individuals negatively based on birth dates, zodiac signs, face, or palm.'}
+                </li>
+                <li>
+                  {isVi
+                    ? 'Âm thanh chuông, khánh, sóng biển hoặc hình tượng quẻ Dịch chỉ nhằm tạo trải nghiệm văn hóa và tập trung yên tĩnh — không mang ý nghĩa linh ứng hay tôn giáo.'
+                    : 'Chimes, nature soundscapes, and I Ching visual cues are strictly cultural and mindfulness aids.'}
                 </li>
               </ul>
+
               <p className="font-semibold text-[#F5F2EA]">
-                {isVi ? '3. Minh bạch thuật toán & Dữ liệu thật' : '3. Algorithmic Transparency'}
+                {isVi ? '3. Độ tuổi sử dụng & Minh bạch thuật toán' : '3. Age Guidance & Algorithmic Transparency'}
               </p>
               <p>
                 {isVi
-                  ? 'Hệ thống không sử dụng dữ liệu giả hoặc bịa tỷ lệ chính xác. Mọi phép tính thiên văn/lịch pháp đều chạy xác định theo công thức chuẩn, và chỉ số Brier Score/Log Loss chỉ hiển thị khi người dùng có dự báo thực tế đã đến hạn xác minh.'
-                  : 'No fabricated data or accuracy percentages are used. Astronomical formulas run deterministically and scoring metrics compute solely from verified user records.'}
+                  ? 'Nền tảng hướng tới người dùng từ đủ 18 tuổi trở lên (người dưới 18 tuổi cần có sự đồng ý và hướng dẫn của phụ huynh/người giám hộ). Hệ thống không bịa số liệu hay tỷ lệ chính xác; mọi phép tính lịch pháp/thiên văn chạy xác định theo công thức chuẩn, còn chỉ số Brier Score/Log Loss chỉ tính trên các dự báo thực tế đã đến hạn xác minh.'
+                  : 'Designed for users aged 18+ (minors require parental guidance). No fabricated data or accuracy percentages are used; astronomical formulas run deterministically and scoring metrics compute solely from verified records.'}
               </p>
             </>
           )}
@@ -139,29 +147,39 @@ export function LegalModal({
             <>
               <p className="font-semibold text-[#F5F2EA]">
                 {isVi
-                  ? 'Chính sách Bảo vệ Dữ liệu Cá nhân (theo Nghị định 13/2023/NĐ-CP)'
+                  ? 'Bảo vệ Dữ liệu Cá nhân (Luật 91/2025/QH15 & Nghị định 13/2023/NĐ-CP)'
                   : 'Personal Data Protection Policy'}
+              </p>
+              <p>
+                {isVi
+                  ? 'Chính sách này tuân thủ Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 (có hiệu lực từ 01/01/2026) và Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân tại Việt Nam.'
+                  : 'Aligned with Vietnam Personal Data Protection Law No. 91/2025/QH15 (effective Jan 1, 2026) and Decree 13/2023/NĐ-CP.'}
               </p>
               <ul className="list-disc space-y-1.5 pl-5">
                 <li>
                   {isVi
-                    ? 'Nguyên tắc đồng ý rõ ràng (Opt-in): Ứng dụng KHÔNG mặc định bật lưu dữ liệu nhạy cảm hay gửi dữ liệu cho AI khi chưa có sự xác nhận chủ động của bạn trong phần Đăng ký hoặc Cài đặt & Riêng tư.'
+                    ? 'Đồng ý chủ động (Opt-in): Ứng dụng không mặc định bật lưu dữ liệu nhạy cảm hay gửi dữ liệu cho AI khi chưa có sự xác nhận chủ động của bạn trong phần Đăng ký hoặc Cài đặt & Riêng tư.'
                     : 'Explicit opt-in: sensitive data storage and AI processing remain off until explicitly enabled by you.'}
                 </li>
                 <li>
                   {isVi
-                    ? 'Dữ liệu tối thiểu: Khi đăng nhập Google (Gmail), hệ thống chỉ xác thực email, tên hiển thị và ảnh đại diện cơ bản — tuyệt đối không đọc hộp thư hay danh bạ.'
-                    : 'Data minimization: Google Sign-In only verifies email, display name, and avatar — zero inbox access.'}
+                    ? 'Xử lý hình ảnh & sinh trắc học cục bộ: Ảnh khuôn mặt, bàn tay, dữ liệu camera đo nhịp tim (rPPG) và quét màu ngũ hành được xử lý trực tiếp trên RAM thiết bị để phân tích tức thời. Nền tảng không lưu trữ cơ sở dữ liệu sinh trắc học nhận diện danh tính và không bán dữ liệu cho bên thứ ba.'
+                    : 'On-device RAM processing: camera frames for physiognomy, palmistry, rPPG heart rate, and colorimetry are processed ephemerally with zero biometric identity database and zero data sales.'}
                 </li>
                 <li>
                   {isVi
-                    ? 'Chế độ Khách cục bộ: Nếu bạn không đăng nhập, thông tin bạn tự nhập chỉ nằm tạm trong bộ nhớ trình duyệt của phiên hiện tại và sẽ xóa khi tải lại trang.'
-                    : 'Local guest sessions keep entered values strictly in temporary memory.'}
+                    ? 'Tối thiểu hóa dữ liệu khi đăng nhập Google: Hệ thống chỉ xác thực email, tên hiển thị và ảnh đại diện cơ bản — tuyệt đối không đọc hộp thư Gmail, Google Drive hay danh bạ.'
+                    : 'Data minimization: Google Sign-In only verifies email, display name, and avatar — zero inbox, Drive, or contact access.'}
                 </li>
                 <li>
                   {isVi
-                    ? 'Quyền của chủ thể dữ liệu: Bạn có toàn quyền xem, rút lại sự đồng ý, xuất toàn bộ dữ liệu dạng JSON, hoặc xóa vĩnh viễn tài khoản và dữ liệu bất kỳ lúc nào tại mục Cài đặt & Riêng tư.'
-                    : 'Data subject rights: withdraw consent, export JSON, or permanently delete your account at any time in Settings.'}
+                    ? 'Chế độ Khách cục bộ: Nếu không đăng nhập, bạn vẫn sử dụng được phần lớn tính năng công cộng; dữ liệu cục bộ chỉ lưu trên trình duyệt của chính bạn (có thể xóa bất kỳ lúc nào).'
+                    : 'Local guest sessions keep preferences strictly on your browser storage, clearable at any time.'}
+                </li>
+                <li>
+                  {isVi
+                    ? 'Quyền của chủ thể dữ liệu: Bạn có quyền được biết, truy cập, chỉnh sửa, rút lại sự đồng ý, yêu cầu xuất toàn bộ dữ liệu (JSON), xóa vĩnh viễn tài khoản/dữ liệu tại Cài đặt & Riêng tư, hoặc phản ánh khiếu nại qua các kênh chính thức của dự án.'
+                    : 'Data subject rights: access, rectify, withdraw consent, export JSON, permanently delete your account in Settings, or submit complaints via official channels.'}
                 </li>
               </ul>
             </>
@@ -170,18 +188,33 @@ export function LegalModal({
           {tab === 'donation' && (
             <>
               <p className="font-semibold text-[#F5F2EA]">
-                {isVi ? 'Nguyên tắc ủng hộ tự nguyện & phi thương mại' : 'Voluntary Support Principles'}
+                {isVi ? '1. Ủng hộ tự nguyện hạ tầng công nghệ (Phi thương mại)' : '1. Voluntary Infrastructure Support'}
               </p>
               <p>
                 {isVi
-                  ? 'Tất cả tính năng cốt lõi của Thiên Mệnh AI đều mở minh bạch không yêu cầu trả phí xem bói. Khoản ủng hộ qua Vietcombank (STK: 0501000160764 – HA VAN TOAN) hoặc ZaloPay (0974313633 – HA VAN TOAN) hoàn toàn mang tính tự nguyện để chi trả chi phí máy chủ, API tính toán và nghiên cứu thuật toán mở.'
-                  : 'All core features remain open without fortune-telling fees. Voluntary support helps cover hosting, compute APIs, and ongoing open research.'}
+                  ? `Toàn bộ 35 tính năng cốt lõi của Thiên Mệnh AI đều mở miễn phí, không quảng cáo và không yêu cầu trả phí để xem kết quả. Khoản ủng hộ qua Vietcombank (STK: ${DONATE_INFO.accountNumber} – ${DONATE_INFO.accountName}) hoặc ZaloPay (${DONATE_INFO.zalopayPhone} – ${DONATE_INFO.zalopayName}) hoàn toàn mang tính tự nguyện để chi trả chi phí máy chủ, tên miền, API tính toán AI và nghiên cứu thuật toán mở.`
+                  : 'All 35 core features remain free, ad-free, and unlocked. Voluntary contributions strictly help cover hosting, domains, compute APIs, and ongoing open research.'}
               </p>
-              <p>
-                {isVi
-                  ? 'Việc ủng hộ không tạo thành giao dịch mua bán dịch vụ tâm linh, không cam kết kết quả vận mệnh, và không làm thay đổi nội dung phân tích của hệ thống.'
-                  : 'Contributions do not constitute spiritual service transactions, guarantee outcomes, or alter system outputs.'}
+              <p className="font-semibold text-[#F5F2EA]">
+                {isVi ? '2. Phân biệt rõ với quyên góp từ thiện & dịch vụ tâm linh' : '2. Distinction from Charity & Spiritual Fees'}
               </p>
+              <ul className="list-disc space-y-1.5 pl-5">
+                <li>
+                  {isVi
+                    ? 'Không phải vận động từ thiện nhân đạo: Dự án do cá nhân vận hành và không kêu gọi quyên góp cứu trợ theo Nghị định 93/2021/NĐ-CP.'
+                    : 'Not humanitarian charity fundraising; operated independently to sustain software infrastructure.'}
+                </li>
+                <li>
+                  {isVi
+                    ? 'Không phải phí dịch vụ tâm linh: Khoản ủng hộ không mua bán kết quả vận mệnh, không thay đổi nội dung phân tích, không mở khóa tính năng đặc quyền và không kèm bất kỳ cam kết may rủi nào.'
+                    : 'Not a spiritual service fee; does not buy outcomes, alter analyses, or unlock gated predictions.'}
+                </li>
+                <li>
+                  {isVi
+                    ? 'Hỗ trợ chuyển nhầm & nghĩa vụ thuế: Người nhận là cá nhân HA VAN TOAN (tự thực hiện nghĩa vụ thuế theo quy định pháp luật hiện hành nếu phát sinh). Nếu bạn chuyển nhầm số tiền, vui lòng liên hệ kênh Facebook/TikTok chính thức của Thiên Mệnh AI kèm biên lai giao dịch trong vòng 07 ngày để được đối soát và hoàn trả.'
+                    : 'If you transfer an incorrect amount by mistake, please contact the official Thiên Mệnh AI channel with your receipt within 7 days for verification and refund.'}
+                </li>
+              </ul>
             </>
           )}
         </div>

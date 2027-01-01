@@ -27,6 +27,7 @@ import {
   Headphones,
 } from 'lucide-react';
 import { Panel, SectionHeader } from '../ui/Primitives';
+import { PhysiognomyGratitudeCard } from '../ui/PhysiognomyGratitudeCard';
 import {
   OdometerNumber,
   showVisualToast,
@@ -127,6 +128,7 @@ export function SanctuaryScreen({
   batTu,
   dailyPulse,
   onNavigate,
+  onOpenSupport,
 }: {
   lang: Language;
   user: UserAccount | null;
@@ -134,6 +136,7 @@ export function SanctuaryScreen({
   batTu: BatTuChart | null;
   dailyPulse: DailyPulseReport | null;
   onNavigate: (s: ScreenId) => void;
+  onOpenSupport?: () => void;
 }) {
   const isVi = lang === 'vi';
   const localHour = useMemo(() => new Date().getHours(), []);
@@ -2181,6 +2184,25 @@ export function SanctuaryScreen({
           </div>
         )}
       </Panel>
+
+      <p className="text-[11px] leading-relaxed text-slate-400">
+        {isVi
+          ? 'Lưu ý an toàn sức khỏe: Buồng Cộng Hưởng và các tần số âm thanh chỉ hỗ trợ thư giãn, hít thở điều độ và tập trung cá nhân — không phải thiết bị y tế, không thay thế chẩn đoán hay điều trị bệnh.'
+          : 'Wellness notice: The Resonance Sanctuary and soundscapes are strictly for relaxation and focus — not medical devices or clinical treatments.'}
+      </p>
+
+      <PhysiognomyGratitudeCard
+        id="sanctuary-gratitude-card"
+        lang={lang}
+        onOpenFullModal={onOpenSupport}
+        memo="UNG HO CONG HUONG AI"
+        headingVi="Đồng hành duy trì Buồng Cộng Hưởng miễn phí & không quảng cáo"
+        headingEn="Help keep Resonance Sanctuary free & ad-free"
+        bodyVi="Hệ thống tổng hợp 8 âm thanh thiên nhiên, tần số hài hòa và nhật ký thói quen luôn mở miễn phí để bạn thư giãn mỗi ngày. Mọi đóng góp tự nguyện giúp duy trì hạ tầng máy chủ và nâng cấp chất lượng âm thanh."
+        bodyEn="Our 8-layer nature soundscape studio and daily habit tracker remain free with zero ads. Voluntary contributions help sustain hosting and audio engineering."
+        ariaLabelVi="Ủng hộ tự nguyện duy trì Buồng Cộng Hưởng"
+        ariaLabelEn="Voluntary support for Resonance Sanctuary"
+      />
     </div>
   );
 }

@@ -16,6 +16,7 @@ import { Panel, SectionHeader } from '../ui/Primitives';
 import { ichingAudio, useIChingAudio } from '../../lib/audio/ichingAudio';
 import { triggerGoldenBurstFromEvent } from '../ui/LuxuryEffects';
 import { DailyHexagramWidget } from '../ui/DailyHexagramWidget';
+import { PhysiognomyGratitudeCard } from '../ui/PhysiognomyGratitudeCard';
 
 // Traditional 4x4 grid positions mapping branchIdx (0=Tý..11=Hợi) on desktop only
 const TUVI_GRID_POS: Record<number, string> = {
@@ -335,10 +336,12 @@ export function KinhDichScreen({
   lang,
   user = null,
   birth = null,
+  onOpenSupport,
 }: {
   lang: Language;
   user?: UserAccount | null;
   birth?: BirthProfile | null;
+  onOpenSupport?: () => void;
 }) {
   const isVi = lang === 'vi';
   const [question, setQuestion] = useState('');
@@ -528,6 +531,25 @@ export function KinhDichScreen({
           ))}
         </div>
       </Panel>
+
+      <p className="text-[11px] leading-relaxed text-slate-400">
+        {isVi
+          ? 'Lưu ý tuân thủ pháp luật Việt Nam: Kinh Dịch và âm thanh chuông xoay chỉ phục vụ tham khảo văn hóa truyền thống, tự chiêm nghiệm và thư giãn cá nhân — không mang ý nghĩa linh ứng, không dự báo chắc chắn tương lai và không thay thế tư vấn chuyên môn.'
+          : 'Notice: I Ching reflections and chime audio are strictly for cultural reference, self-reflection, and calm focus — not fortune-telling or professional advice.'}
+      </p>
+
+      <PhysiognomyGratitudeCard
+        id="iching-gratitude-card"
+        lang={lang}
+        onOpenFullModal={onOpenSupport}
+        memo="UNG HO KINH DICH AI"
+        headingVi="Đồng hành duy trì kho tri thức 64 quẻ Kinh Dịch mở"
+        headingEn="Help keep the 64-Hexagram Library open & ad-free"
+        bodyVi="Thư viện đủ 64 quẻ và hệ thống âm thanh chuông xoay luôn miễn phí, không quảng cáo và không khóa tính năng. Đóng góp tự nguyện của bạn giúp duy trì máy chủ và cải tiến thuật toán."
+        bodyEn="The 64-hexagram library and synthesized gong audio remain free and ad-free. Voluntary contributions help cover hosting and ongoing improvements."
+        ariaLabelVi="Ủng hộ tự nguyện duy trì mục Kinh Dịch"
+        ariaLabelEn="Voluntary support for I Ching module"
+      />
     </div>
   );
 }

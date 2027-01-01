@@ -1,35 +1,37 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, Heart, Landmark, QrCode, Smartphone, X } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Download, Heart, Landmark, QrCode, Smartphone, X } from 'lucide-react';
 import type { Language } from '../../lib/types';
-import { DONATE_INFO } from './SupportDonate';
+import {
+  DEFAULT_DISMISS_SNOOZE_DAYS,
+  DEFAULT_DONATED_SNOOZE_DAYS,
+  DONATE_INFO,
+  buildVietQrUrl,
+  formatVnd,
+  isSupportSnoozed,
+  loadSupportSnoozeUntil,
+  sanitizeTransferMemo,
+  saveSupportSnoozeDays,
+} from '../../lib/support/donateConfig';
 
 const GRATITUDE_AMOUNTS = [
-  { value: 20000, labelVi: '20.000₫', subVi: 'Mời ly trà', labelEn: '20k₫', subEn: 'Cup of tea' },
-  { value: 50000, labelVi: '50.000₫', subVi: 'Duy trì API ảnh', labelEn: '50k₫', subEn: 'Cover vision API' },
-  { value: 100000, labelVi: '100.000₫', subVi: 'Đồng hành nghiên cứu', labelEn: '100k₫', subEn: 'Research patron' },
+  { value: 20000, labelVi: '20.000₫', subVi: 'Băng thông', labelEn: '20k₫', subEn: 'Bandwidth' },
+  { value: 50000, labelVi: '50.000₫', subVi: 'API & máy chủ', labelEn: '50k₫', subEn: 'API & hosting' },
+  { value: 100000, labelVi: '100.000₫', subVi: 'Duy trì mở', labelEn: '100k₫', subEn: 'Keep it open' },
 ] as const;
 
 const PHYSIO_MEMO = 'UNG HO NHAN TUONG AI';
 
-function buildGratitudeVietQrUrl(amount: number, memo: string): string {
-  const params = new URLSearchParams();
-  params.set('amount', String(Math.round(amount)));
-  params.set('addInfo', memo);
-  params.set('accountName', DONATE_INFO.accountName);
-  return `https://img.vietqr.io/image/${DONATE_INFO.bankShort}-${DONATE_INFO.accountNumber}-compact2.png?${params.toString()}`;
-}
-
 export function PhysiognomyGratitudeCard({
   lang,
   onOpenFullModal,
-  id,
+  id = 'physio-gratitude-card',
   memo = PHYSIO_MEMO,
-  headingVi = 'Gieo duyên đồng hành duy trì máy chủ thị giác AI',
+  headingVi = 'Đồng hành duy trì máy chủ thị giác AI mở',
   headingEn = 'Help keep AI Physiognomy open & ad-free',
-  bodyVi = 'Mỗi lượt phân tích ảnh đa góc đều sử dụng tài nguyên máy chủ AI thực tế. Thiên Mệnh AI giữ mục này hoàn toàn miễn phí, không quảng cáo và không lưu ảnh chân dung của bạn. Nếu bài phân tích mang lại góc nhìn hữu ích, bạn có thể gửi chút tri ân tùy tâm.',
-  bodyEn = 'Each multi-angle portrait analysis uses real vision compute on our server. We keep this tool open, ad-free, and strictly zero-retention. If this reflection was helpful, any voluntary support helps sustain our infrastructure.',
-  ariaLabelVi = 'Đồng hành duy trì Nhân tướng học AI',
-  ariaLabelEn = 'Voluntary support for AI Physiognomy',
+  bodyVi = 'Mỗi lượt phân tích ảnh đa góc đều sử dụng tài nguyên máy chủ thực tế. Thiên Mệnh AI giữ mục này hoàn toàn miễn phí, không quảng cáo và không lưu ảnh sinh trắc học. Nếu thấy hữu ích, bạn có thể đóng góp tự nguyện để duy trì hạ tầng mở.',
+  bodyEn = 'Each multi-angle portrait analysis uses real compute on our server. We keep this tool open, ad-free, and strictly zero-retention. Any voluntary support helps sustain our infrastructure.',
+  ariaLabelVi = 'Ủng hộ tự nguyện duy trì hạ tầng Thiên Mệnh AI',
+  ariaLabelEn = 'Voluntary infrastructure support for Thiên Mệnh AI',
 }: {
   lang: Language;
   onOpenFullModal?: () => void;
@@ -46,11 +48,14 @@ export function PhysiognomyGratitudeCard({
   const [selectedAmount, setSelectedAmount] = useState<number>(50000);
   const [channel, setChannel] = useState<'vcb' | 'zalopay'>('vcb');
   const [expanded, setExpanded] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissed, setDismissed] = useState<boolean>(() => isSupportSnoozed(loadSupportSnoozeUntil(id)));
+  const [thanked, setThanked] = useState(false);
   const [qrFailed, setQrFailed] = useState(false);
+  const [savingQr, setSavingQr] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
-  const qrUrl = buildGratitudeVietQrUrl(selectedAmount, memo);
+  const safeMemo = sanitizeTransferMemo(memo);
+  const qrUrl = buildVietQrUrl({ amount: selectedAmount, memo: safeMemo });
 
   useEffect(() => {
     setQrFailed(false);
@@ -78,12 +83,46 @@ export function PhysiognomyGratitudeCard({
     }
   };
 
+  const handleDismiss = () => {
+    saveSupportSnoozeDays(id, DEFAULT_DISMISS_SNOOZE_DAYS);
+    setDismissed(true);
+  };
+
+  const handleSent = () => {
+    saveSupportSnoozeDays(id, DEFAULT_DONATED_SNOOZE_DAYS);
+    setThanked(true);
+  };
+
+  const handleDownloadQr = async () => {
+    setSavingQr(true);
+    try {
+      const res = await fetch(qrUrl, { mode: 'cors' });
+      if (!res.ok) throw new Error('QR fetch failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `vietqr-${safeMemo.toLowerCase().replace(/\s+/g, '-')}-${selectedAmount}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      // Fallback silent; user still has QR on screen and copy buttons
+    } finally {
+      setSavingQr(false);
+    }
+  };
+
   if (dismissed) {
     return (
       <div id={id} className="no-print flex items-center justify-end border-t border-slate-800/70 pt-4 text-xs">
         <button
           type="button"
-          onClick={() => setDismissed(false)}
+          onClick={() => {
+            saveSupportSnoozeDays(id, 0);
+            setDismissed(false);
+          }}
           className="inline-flex items-center gap-1.5 text-slate-400 transition hover:text-[#E5C76B] cursor-pointer"
         >
           <Heart className="h-3.5 w-3.5" aria-hidden="true" />
@@ -93,18 +132,42 @@ export function PhysiognomyGratitudeCard({
     );
   }
 
+  if (thanked) {
+    return (
+      <aside
+        id={id}
+        className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/30 bg-emerald-950/20 px-5 py-4 text-xs text-emerald-100"
+      >
+        <div className="flex items-center gap-2.5">
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-300" aria-hidden="true" />
+          <span>
+            {isVi
+              ? 'Cảm ơn bạn đã đồng hành! Thẻ này sẽ tự động tạm ẩn trên thiết bị của bạn trong 30 ngày.'
+              : 'Thank you for your support! This card is paused on this device for 30 days.'}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setThanked(false)}
+          className="text-[#E5C76B] underline underline-offset-4 cursor-pointer"
+        >
+          {isVi ? 'Xem lại QR' : 'View QR'}
+        </button>
+      </aside>
+    );
+  }
+
   return (
     <aside
       id={id}
       aria-label={isVi ? ariaLabelVi : ariaLabelEn}
-      className="no-print rounded-2xl border border-[#D4AF37]/25 bg-[#0A1020] p-6 transition-colors"
+      className="no-print rounded-2xl border border-[#D4AF37]/25 bg-[#0A1020] p-5 transition-colors sm:p-6"
     >
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-        {/* Left: Calm, honest gratitude note */}
         <div className="max-w-xl space-y-2.5">
           <div className="flex items-center gap-2 text-[11px] text-[#E5C76B]">
             <Heart className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>{isVi ? 'Tự nguyện · Không khóa tính năng' : 'Voluntary · Always Free'}</span>
+            <span>{isVi ? 'Tự nguyện · Không quảng cáo · Không khóa tính năng' : 'Voluntary · Ad-Free · Always Free'}</span>
           </div>
           <h3 className="font-display text-2xl font-semibold leading-[1.2] text-[#F5F2EA] [text-wrap:balance]">
             {isVi ? headingVi : headingEn}
@@ -113,7 +176,6 @@ export function PhysiognomyGratitudeCard({
             {isVi ? bodyVi : bodyEn}
           </p>
 
-          {/* 3 tasteful amount anchors */}
           <div className="grid grid-cols-3 gap-2 pt-2">
             {GRATITUDE_AMOUNTS.map((preset) => {
               const active = selectedAmount === preset.value;
@@ -143,12 +205,11 @@ export function PhysiognomyGratitudeCard({
           </div>
         </div>
 
-        {/* Right: Primary trigger & subtle dismiss */}
         <div className="flex flex-col items-stretch gap-2.5 lg:min-w-[230px] lg:items-end">
           <div className="flex items-center justify-end">
             <button
               type="button"
-              onClick={() => setDismissed(true)}
+              onClick={handleDismiss}
               className="inline-flex min-h-[32px] items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
             >
               <span>{isVi ? 'Để lần sau' : 'Maybe later'}</span>
@@ -163,12 +224,8 @@ export function PhysiognomyGratitudeCard({
             <QrCode className="h-4 w-4" aria-hidden="true" />
             <span>
               {expanded
-                ? isVi
-                  ? 'Ẩn mã QR'
-                  : 'Hide QR'
-                : isVi
-                ? 'Hiện mã VietQR nhanh'
-                : 'Show Quick VietQR'}
+                ? isVi ? 'Ẩn mã QR' : 'Hide QR'
+                : isVi ? 'Hiện mã VietQR nhanh' : 'Show Quick VietQR'}
             </span>
           </button>
           {onOpenFullModal && (
@@ -183,10 +240,9 @@ export function PhysiognomyGratitudeCard({
         </div>
       </div>
 
-      {/* Expandable Inline VietQR & Copy Details */}
       {expanded && (
-        <div className="mt-5 grid grid-cols-1 gap-5 border-t border-[#D4AF37]/20 pt-5 sm:grid-cols-12 items-center">
-          <div className="sm:col-span-4 flex flex-col items-center gap-2">
+        <div className="mt-5 grid grid-cols-1 items-center gap-5 border-t border-[#D4AF37]/20 pt-5 sm:grid-cols-12">
+          <div className="flex flex-col items-center gap-2 sm:col-span-4">
             <div className="flex h-44 w-44 items-center justify-center overflow-hidden rounded-xl border border-[#D4AF37]/30 bg-white p-2">
               {channel === 'vcb' && !qrFailed ? (
                 <img
@@ -208,12 +264,23 @@ export function PhysiognomyGratitudeCard({
             </div>
             <p className="text-[11px] text-slate-400 tabular-nums">
               {channel === 'vcb'
-                ? `${DONATE_INFO.bankName} · ${new Intl.NumberFormat('vi-VN').format(selectedAmount)}₫`
+                ? `${DONATE_INFO.bankName} · ${formatVnd(selectedAmount)}`
                 : `ZaloPay · ${DONATE_INFO.zalopayPhone}`}
             </p>
+            {channel === 'vcb' && !qrFailed && (
+              <button
+                type="button"
+                onClick={() => void handleDownloadQr()}
+                disabled={savingQr}
+                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-3 text-[11px] text-[#F8E8B0] transition hover:bg-[#D4AF37]/20 disabled:opacity-50 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{savingQr ? (isVi ? 'Đang lưu...' : 'Saving...') : isVi ? 'Tải ảnh QR' : 'Save QR'}</span>
+              </button>
+            )}
           </div>
 
-          <div className="sm:col-span-8 space-y-3">
+          <div className="space-y-3 sm:col-span-8">
             <div className="inline-flex items-center gap-1 rounded-lg border border-slate-700/75 bg-[#060913] p-1 text-xs">
               <button
                 type="button"
@@ -242,12 +309,8 @@ export function PhysiognomyGratitudeCard({
                 <div>
                   <p className="text-[11px] text-slate-400">
                     {channel === 'vcb'
-                      ? isVi
-                        ? 'Số tài khoản Vietcombank'
-                        : 'Vietcombank Account'
-                      : isVi
-                      ? 'Số điện thoại ZaloPay'
-                      : 'ZaloPay Phone'}
+                      ? isVi ? 'Số tài khoản Vietcombank' : 'Vietcombank Account'
+                      : isVi ? 'Số điện thoại ZaloPay' : 'ZaloPay Phone'}
                   </p>
                   <p className="font-mono text-sm font-semibold text-[#F5F2EA] tabular-nums">
                     {channel === 'vcb' ? DONATE_INFO.accountNumber : DONATE_INFO.zalopayPhone}
@@ -276,11 +339,11 @@ export function PhysiognomyGratitudeCard({
                   <p className="text-[11px] text-slate-400">
                     {isVi ? 'Nội dung chuyển khoản' : 'Transfer note'}
                   </p>
-                  <p className="font-mono text-xs text-[#E5C76B]">{memo}</p>
+                  <p className="font-mono text-xs text-[#E5C76B]">{safeMemo}</p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => void handleCopy('memo', memo)}
+                  onClick={() => void handleCopy('memo', safeMemo)}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-3 text-[11px] font-medium text-[#E5C76B] hover:border-[#D4AF37]/60 cursor-pointer"
                 >
                   {copiedField === 'memo' ? (
@@ -291,9 +354,19 @@ export function PhysiognomyGratitudeCard({
                   <span>{copiedField === 'memo' ? (isVi ? 'Đã chép' : 'Copied') : isVi ? 'Sao chép' : 'Copy'}</span>
                 </button>
               </div>
-              <div className="py-2 text-[11px] text-slate-400">
-                {isVi ? 'Chủ tài khoản: ' : 'Account holder: '}
-                <strong className="text-slate-200">{DONATE_INFO.accountName}</strong>
+              <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[11px] text-slate-400">
+                <span>
+                  {isVi ? 'Chủ tài khoản: ' : 'Account holder: '}
+                  <strong className="text-slate-200">{DONATE_INFO.accountName}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSent}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#D4AF37]/15 px-3 font-medium text-[#F8E8B0] transition hover:bg-[#D4AF37]/25 cursor-pointer"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isVi ? 'Tôi đã gửi ủng hộ' : "I've sent support"}</span>
+                </button>
               </div>
             </div>
           </div>

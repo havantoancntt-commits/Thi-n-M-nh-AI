@@ -653,7 +653,7 @@ export default function WorkspaceShell({
           <BirthRequiredCard lang={lang} titleVi="Nhập ngày giờ sinh để lập lá số Bát Tự" titleEn="Enter birth data for Four Pillars chart" onNavigate={navigate} />
         );
       case 'kinh-dich':
-        return <KinhDichScreen lang={lang} user={user} birth={birth} />;
+        return <KinhDichScreen lang={lang} user={user} birth={birth} onOpenSupport={onOpenSupport} />;
       case 'physiognomy':
         return (
           <PhysiognomyScreen
@@ -879,6 +879,7 @@ export default function WorkspaceShell({
             batTu={batTu}
             dailyPulse={dailyPulse}
             onNavigate={navigate}
+            onOpenSupport={onOpenSupport}
           />
         );
       case 'pattern-radar':

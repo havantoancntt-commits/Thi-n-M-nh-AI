@@ -1003,7 +1003,7 @@ export function SettingsScreen({
     saveConsentDraft(consent);
     await onConsentUpdate(consent);
     setConsentDirty(false);
-    setNotice(isVi ? 'Đã cập nhật & khóa lưu tùy chọn quyền riêng tư (Nghị định 13/2023/NĐ-CP).' : 'Privacy preferences saved & persisted.');
+    setNotice(isVi ? 'Đã cập nhật & khóa lưu tùy chọn quyền riêng tư (Luật BVDLCN 91/2025 & NĐ 13/2023).' : 'Privacy preferences saved & persisted.');
   };
 
   const handleExport = async () => {
@@ -1214,7 +1214,7 @@ export function SettingsScreen({
               onClick={() => onOpenLegal('privacy')}
               className="text-[#E5C76B] hover:underline cursor-pointer"
             >
-              {isVi ? 'Chính sách dữ liệu (NĐ 13/2023)' : 'Privacy Policy'}
+              {isVi ? 'Chính sách dữ liệu (Luật 91/2025 & NĐ 13)' : 'Privacy Policy'}
             </button>
           </div>
         </Panel>
@@ -1228,7 +1228,7 @@ export function SettingsScreen({
           <Heart className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Vietcombank · ZaloPay</span>
         </div>
-        <SupportPanel lang={lang} />
+        <SupportPanel lang={lang} onOpenLegal={onOpenLegal} />
       </Panel>
     </div>
   );

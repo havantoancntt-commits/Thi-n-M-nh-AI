@@ -547,7 +547,7 @@ export function LandingScreen({
             onClick={() => onOpenLegal('privacy')}
             className="hover:text-[#E5C76B] underline decoration-[#D4AF37]/30 underline-offset-4 cursor-pointer"
           >
-            {isVi ? 'Bảo vệ dữ liệu (NĐ 13/2023)' : 'Privacy Policy'}
+            {isVi ? 'Bảo vệ dữ liệu (Luật 91/2025 & NĐ 13)' : 'Privacy Policy'}
           </button>
           <button
             type="button"
