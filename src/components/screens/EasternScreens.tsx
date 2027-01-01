@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Bell, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import type { TuViChart, TuViPalace } from '../../lib/calculations/tuvi';
 import type { BatTuChart } from '../../lib/calculations/battu';
 import {
@@ -13,7 +13,7 @@ import type { BatTrachReport, NumerologyReport } from '../../lib/calculations/nu
 import type { BirthProfile, Language, UserAccount } from '../../lib/types';
 import { ElementBalanceChart } from '../charts/CosmicCharts';
 import { Panel, SectionHeader } from '../ui/Primitives';
-import { sacredAudio } from '../../lib/audio/sacredAudio';
+import { ichingAudio, useIChingAudio } from '../../lib/audio/ichingAudio';
 import { triggerGoldenBurstFromEvent } from '../ui/LuxuryEffects';
 import { DailyHexagramWidget } from '../ui/DailyHexagramWidget';
 
@@ -347,12 +347,31 @@ export function KinhDichScreen({
     interpretIChingLines([7, 8, 7, 9, 8, 7], 'Làm thế nào để giữ nhịp độ phát triển bền vững năm nay?')
   );
   const [browseQuery, setBrowseQuery] = useState('');
+  const { enabled: ritualAudioOn, toggle: toggleRitualAudio } = useIChingAudio();
 
   const handleCast = (e?: React.MouseEvent<HTMLButtonElement>) => {
-    setResult(castIChingRandom(question || 'Chiêm nghiệm tình huống hiện tại'));
+    const next = castIChingRandom(question || 'Chiêm nghiệm tình huống hiện tại');
+    setResult(next);
     setCastKey((k) => k + 1);
-    sacredAudio.playRitualChime();
+    ichingAudio.playQuickCastSequence({
+      lines: next.lines,
+      primaryElement: next.primaryHexagram.lowerTrigram.element,
+      transformedElement: next.transformedHexagram.upperTrigram.element,
+      hexagramNumber: next.primaryHexagram.number,
+    });
     triggerGoldenBurstFromEvent(e, 'gold', 24);
+  };
+
+  const handleReplayGong = () => {
+    if (!ritualAudioOn) {
+      ichingAudio.setEnabled(true);
+    }
+    ichingAudio.playHexagramReveal({
+      primaryElement: result.primaryHexagram.lowerTrigram.element,
+      transformedElement: result.transformedHexagram.upperTrigram.element,
+      hasMovingLines: result.movingLineIndices.length > 0,
+      hexagramNumber: result.primaryHexagram.number,
+    });
   };
 
   const filteredHex = HEXAGRAMS_64.filter((h) => {
@@ -394,14 +413,45 @@ export function KinhDichScreen({
               className="min-h-[46px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-4 text-sm text-[#F5F2EA] focus:border-[#D4AF37] focus:outline-none"
             />
           </div>
-          <button
-            type="button"
-            onClick={handleCast}
-            className="btn-sheen btn-tactile inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] px-6 text-sm font-semibold text-[#060913] shadow-[0_8px_24px_-8px_rgba(212,175,55,0.5)] whitespace-nowrap cursor-pointer"
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            <span>{isVi ? 'Gieo quẻ mới' : 'Cast Hexagram'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCast}
+              data-testid="iching-cast-btn"
+              className="btn-sheen btn-tactile inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] px-6 text-sm font-semibold text-[#060913] shadow-[0_8px_24px_-8px_rgba(212,175,55,0.5)] whitespace-nowrap cursor-pointer sm:flex-initial"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <span>{isVi ? 'Gieo quẻ mới' : 'Cast Hexagram'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleReplayGong}
+              data-testid="iching-replay-sound"
+              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-3.5 text-xs font-medium text-[#F8E8B0] transition hover:bg-[#D4AF37]/18 whitespace-nowrap cursor-pointer"
+              title={isVi ? 'Nghe đại hồng chung & chuông xoay của quẻ này' : 'Hear the temple gong for this hexagram'}
+            >
+              <Bell className="h-4 w-4" aria-hidden="true" />
+              <span>{isVi ? 'Chuông quẻ' : 'Gong'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleRitualAudio}
+              data-testid="iching-sound-toggle"
+              aria-pressed={ritualAudioOn}
+              aria-label={ritualAudioOn ? (isVi ? 'Tắt âm thanh nghi thức' : 'Mute ritual sound') : isVi ? 'Bật âm thanh nghi thức' : 'Enable ritual sound'}
+              className={`inline-flex min-h-[46px] w-[46px] items-center justify-center rounded-xl border transition cursor-pointer ${
+                ritualAudioOn
+                  ? 'border-[#D4AF37]/45 bg-[#D4AF37]/14 text-[#F8E8B0]'
+                  : 'border-[#F5F2EA]/12 bg-[#060913]/75 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {ritualAudioOn ? (
+                <Volume2 className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <VolumeX className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
 
         <div key={castKey} className="grid gap-5 pt-2 md:grid-cols-3">
@@ -462,7 +512,9 @@ export function KinhDichScreen({
               type="button"
               onClick={() => {
                 const lines = `${h.lower}${h.upper}`.split('').map((b) => (b === '1' ? 7 : 8) as LineValue);
-                setResult(interpretIChingLines(lines, question || `Tìm hiểu quẻ ${h.nameVi}`, 'Tra cứu thư viện 64 quẻ'));
+                const next = interpretIChingLines(lines, question || `Tìm hiểu quẻ ${h.nameVi}`, 'Tra cứu thư viện 64 quẻ');
+                setResult(next);
+                ichingAudio.playLibrarySelect(next.primaryHexagram.lowerTrigram.element, next.primaryHexagram.number);
               }}
               className="rounded-xl border border-[#F5F2EA]/8 bg-[#060913]/60 p-3 text-left transition hover:border-[#D4AF37]/40 cursor-pointer"
             >

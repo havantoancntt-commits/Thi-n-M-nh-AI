@@ -9260,11 +9260,11 @@
   "activePresence": [
     {
       "sessionHash": "69b1aa2eb7495f4c",
-      "screen": "bio-pulse",
+      "screen": "sanctuary",
       "device": "mobile",
       "lang": "vi",
       "authenticated": true,
-      "lastSeenMs": 1798792357381
+      "lastSeenMs": 1798792825764
     }
   ],
   "archivedVisitsBeforeWindow": 0,

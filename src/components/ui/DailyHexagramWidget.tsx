@@ -11,6 +11,8 @@ import {
   History,
   Lock,
   Share2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { BirthProfile, Language, ScreenId, UserAccount } from '../../lib/types';
@@ -33,7 +35,7 @@ import {
 import { renderDailyHexagramCardToCanvas } from '../../lib/share/dailyHexagramCard';
 import { EpistemicText } from './Primitives';
 import { ReadAloudButton } from './ReadAloudButton';
-import { sacredAudio } from '../../lib/audio/sacredAudio';
+import { ichingAudio, useIChingAudio } from '../../lib/audio/ichingAudio';
 import { triggerGoldenBurst } from './LuxuryEffects';
 
 function isReducedMotion(): boolean {
@@ -374,6 +376,7 @@ export function DailyHexagramWidget({
   const [shareOpen, setShareOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const timersRef = useRef<number[]>([]);
+  const { enabled: ritualAudioOn, toggle: toggleRitualAudio } = useIChingAudio();
 
   // Sync records if user switches account
   useEffect(() => {
@@ -437,13 +440,19 @@ export function DailyHexagramWidget({
       setActiveCoins(record.coinThrows[5]);
       setRevealedLines(6);
       setQuestion('');
-      sacredAudio.playRitualChime();
+      ichingAudio.playHexagramReveal({
+        primaryElement: record.result.primaryHexagram.lowerTrigram.element,
+        transformedElement: record.result.transformedHexagram.upperTrigram.element,
+        hasMovingLines: record.result.movingLineIndices.length > 0,
+        hexagramNumber: record.result.primaryHexagram.number,
+      });
       return;
     }
 
     // Clear old timers and run authentic 3D coin flip + bottom-to-top line illumination
     for (const id of timersRef.current) window.clearTimeout(id);
     timersRef.current = [];
+    ichingAudio.cancelSequence();
 
     const btnRect = e.currentTarget.getBoundingClientRect();
     const burstX = btnRect.left + btnRect.width / 2;
@@ -451,7 +460,9 @@ export function DailyHexagramWidget({
     setIsCasting(true);
     setRevealedLines(0);
     setCastingPreviewBits(record.result.primaryHexagram.bits);
-    sacredAudio.playRitualChime();
+
+    const primaryEl = record.result.primaryHexagram.lowerTrigram.element;
+    const transformedEl = record.result.transformedHexagram.upperTrigram.element;
 
     // Animate 6 sequential throws building the hexagram from bottom (Hào 1) to top (Hào 6)
     const phases: { at: number; throwIdx: number; linesShown: number }[] = [
@@ -465,9 +476,16 @@ export function DailyHexagramWidget({
 
     phases.forEach((p, idx) => {
       const tId = window.setTimeout(() => {
+        const lineVal = record.result.lines[p.throwIdx];
         setActiveCoins(record.coinThrows[p.throwIdx]);
         setCastRound((r) => r + 1);
         setRevealedLines(p.linesShown);
+        ichingAudio.playCoinToss(p.throwIdx);
+        const chimeId = window.setTimeout(() => {
+          ichingAudio.playLineReveal(lineVal, p.throwIdx, primaryEl);
+        }, 125);
+        timersRef.current.push(chimeId);
+
         if (idx === phases.length - 1) {
           const finishId = window.setTimeout(() => {
             setRecords(updated);
@@ -475,6 +493,12 @@ export function DailyHexagramWidget({
             setIsCasting(false);
             setNow(new Date());
             setQuestion('');
+            ichingAudio.playHexagramReveal({
+              primaryElement: primaryEl,
+              transformedElement: transformedEl,
+              hasMovingLines: record.result.movingLineIndices.length > 0,
+              hexagramNumber: record.result.primaryHexagram.number,
+            });
             triggerGoldenBurst({ x: burstX, y: burstY, tint: 'gold', count: 26 });
           }, 480);
           timersRef.current.push(finishId);
@@ -535,15 +559,40 @@ export function DailyHexagramWidget({
           </h2>
         </div>
 
-        {/* Streak Counter + 7-Day Ritual Dots */}
+        {/* Sacred Audio Toggle + Streak Counter + 7-Day Ritual Dots */}
         <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <span
-            data-testid="daily-hexagram-streak"
-            className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold tabular-nums text-[#E5C76B]"
-          >
-            <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-            {stats.currentStreak} {isVi ? 'ngày liên tiếp' : 'd streak'}
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleRitualAudio}
+              data-testid="daily-hexagram-audio-toggle"
+              aria-pressed={ritualAudioOn}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
+                ritualAudioOn
+                  ? 'border-[#D4AF37]/45 bg-[#D4AF37]/12 text-[#F8E8B0]'
+                  : 'border-[#F5F2EA]/12 bg-[#060913]/65 text-slate-400 hover:text-slate-200'
+              }`}
+              title={
+                isVi
+                  ? 'Bật/tắt âm thanh nghi thức đồng xu & đại hồng chung'
+                  : 'Toggle sacred bronze coin & temple gong ritual sound'
+              }
+            >
+              {ritualAudioOn ? (
+                <Volume2 className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <VolumeX className="h-3 w-3" aria-hidden="true" />
+              )}
+              <span>{ritualAudioOn ? (isVi ? 'Âm thiêng' : 'Sound On') : isVi ? 'Tắt âm' : 'Muted'}</span>
+            </button>
+            <span
+              data-testid="daily-hexagram-streak"
+              className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold tabular-nums text-[#E5C76B]"
+            >
+              <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+              {stats.currentStreak} {isVi ? 'ngày liên tiếp' : 'd streak'}
+            </span>
+          </div>
           <div className="flex items-center gap-1" aria-label={isVi ? 'Lịch 7 ngày gieo quẻ' : 'Last 7 days'}>
             {stats.last7Days.map((d) => (
               <span
@@ -805,6 +854,23 @@ export function DailyHexagramWidget({
                     labelVi="Nghe đọc quẻ"
                     labelEn="Listen"
                   />
+                  <button
+                    type="button"
+                    data-testid="daily-hexagram-replay-gong"
+                    onClick={() => {
+                      if (!ritualAudioOn) toggleRitualAudio();
+                      ichingAudio.playHexagramReveal({
+                        primaryElement: todayRecord.result.primaryHexagram.lowerTrigram.element,
+                        transformedElement: todayRecord.result.transformedHexagram.upperTrigram.element,
+                        hasMovingLines: todayRecord.result.movingLineIndices.length > 0,
+                        hexagramNumber: todayRecord.result.primaryHexagram.number,
+                      });
+                    }}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#F5F2EA]/14 px-3.5 text-xs font-medium text-slate-200 transition hover:border-[#D4AF37]/45 hover:text-[#F8E8B0] whitespace-nowrap cursor-pointer"
+                  >
+                    <Volume2 className="h-3.5 w-3.5 text-[#E5C76B]" aria-hidden="true" />
+                    <span>{isVi ? 'Nghe chuông quẻ' : 'Hear Gong'}</span>
+                  </button>
                   {onNavigate && (
                     <button
                       type="button"
