@@ -1,20 +1,25 @@
 /**
- * Pure, deterministic Precision Compass Sensor Engine.
+ * Pure, deterministic Precision Compass Sensor Engine (v2).
  * Zero DOM dependencies — safe for Node unit testing and SSR.
  *
  * Implements:
- * - W3C Euler rotation-matrix tilt-compensated heading for both flat (table) & upright (AR) poses
+ * - True dual-pose W3C tilt-compensated heading:
+ *   • Flat / tabletop mode: projects device top-edge (+Y) — zero 180° flip across beta=0°
+ *   • Upright / Camera AR mode: projects rear camera (-Z) with smooth circular cross-fade
  * - Screen orientation angle compensation (0 / 90 / 180 / 270 deg)
- * - Global Magnetic Declination estimator (converts Magnetic North -> True North)
- * - Adaptive circular low-pass smoothing (eliminates jitter when still & lag when turning fast)
+ * - Global Magnetic Declination estimator (Magnetic North -> True North)
+ * - Circular median spike-rejection filter (5-sample ring) eliminating magnetometer glitches
+ * - Adaptive circular low-pass filter with stationary deadband (weighted mechanical feel)
  * - Honest rolling stability / interference detector from live heading jitter
- * - Magnetic-field-safe shortest-arc difference helper across the 0°/360° boundary
+ * - World-fixed AR azimuth tape tick generator (zero label flickering)
  */
 
 import { normalizeDeg360, signedAngleDiff } from './solarCompass';
 
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
+
+export type CompassPoseMode = 'auto' | 'flat' | 'ar';
 
 export interface TiltOrientationInput {
   alpha: number | null;
@@ -23,12 +28,14 @@ export interface TiltOrientationInput {
   screenAngleDeg?: number;
   webkitCompassHeading?: number | null;
   webkitCompassAccuracy?: number | null;
+  mode?: CompassPoseMode;
 }
 
 export interface CompassFilterState {
   headingDeg: number; // smoothed 0..360
   angularVelocityDegPerSec: number;
   recentDeltas: number[]; // rolling absolute jitter samples for honest stability detection
+  rawRing: number[]; // short circular median buffer to reject single-frame magnetic spikes
   initialized: boolean;
 }
 
@@ -40,13 +47,39 @@ export interface CompassQualityReport {
   needsCalibration: boolean;
 }
 
+export interface AzimuthTapeTick {
+  markDeg: number;
+  leftPct: number;
+  isCardinal: boolean;
+  isMajor: boolean;
+  label: string | null;
+}
+
 export function createCompassFilterState(initialHeading = 0): CompassFilterState {
   return {
     headingDeg: normalizeDeg360(initialHeading),
     angularVelocityDegPerSec: 0,
     recentDeltas: [],
+    rawRing: [],
     initialized: false,
   };
+}
+
+/**
+ * Circular median around the latest reference angle.
+ * Rejects abrupt single-frame magnetometer glitches across the 0°/360° boundary.
+ */
+export function circularMedianDeg(angles: ReadonlyArray<number>): number {
+  if (angles.length === 0) return 0;
+  if (angles.length === 1) return normalizeDeg360(angles[0]);
+  const ref = angles[angles.length - 1];
+  const offsets = angles
+    .map((a) => signedAngleDiff(a, ref))
+    .sort((a, b) => a - b);
+  const mid = Math.floor(offsets.length / 2);
+  const medOffset =
+    offsets.length % 2 === 1 ? offsets[mid] : (offsets[mid - 1] + offsets[mid]) / 2;
+  return normalizeDeg360(ref + medOffset);
 }
 
 /**
@@ -64,17 +97,12 @@ export function estimateMagneticDeclinationDeg(
   const lam = lon * DEG;
   const dtYears = Math.max(-10, Math.min(10, year - 2026));
 
-  // Dipole + regional geomagnetic secular terms tuned against WMM2025 reference cities:
-  // Hanoi(21,106):-1.5° | HCMC(11,107):-0.5° | Tokyo(36,140):-8.0° | Seoul(38,127):-8.9°
-  // Singapore(1,104):+0.1° | London(51,0):+0.4° | Paris(49,2):+1.5°
-  // NewYork(41,-74):-12.7° | SanFrancisco(38,-122):+13.1° | Sydney(-34,151):+12.7°
   const dipole =
     -7.4 * Math.sin(lam + 0.55) * Math.cos(phi * 0.85) +
     6.2 * Math.sin(2 * lam - 0.8) * Math.sin(phi * 0.9) -
     4.9 * Math.sin(lam - 2.15) * Math.cos(phi * 1.1) +
     2.6 * Math.cos(lam + 1.1) * Math.sin(phi);
 
-  // Subtle regional corrections for high-accuracy WMM2025 alignment
   const eastAsiaWeight =
     Math.exp(-((clampedLat - 36) ** 2) / 190) *
     Math.exp(-(((lon - 134) % 360) ** 2) / 260);
@@ -103,7 +131,6 @@ export function estimateMagneticDeclinationDeg(
     sydneyWeight * (12.7 - dipole) +
     europeWeight * (1.0 - dipole);
 
-  // Very mild secular drift (~0.06°/yr) bounded to keep stability
   est += dtYears * 0.04;
   return Number(Math.max(-35, Math.min(35, est)).toFixed(1));
 }
@@ -121,11 +148,10 @@ export function applyMagneticDeclination(
 
 /**
  * Compute tilt-compensated compass heading (0..360° clockwise from North)
- * using W3C DeviceOrientation Euler angles (Z-X'-Y'' convention), supporting:
- * - iOS `webkitCompassHeading` when present
- * - Flat phone (tabletop / map mode)
- * - Upright phone (Camera AR viewfinder mode)
- * - Landscape / inverted screen rotations
+ * using W3C DeviceOrientation Euler angles (Z-X'-Y'' convention):
+ * - Eliminates the classic 180° flip across flat tabletop level (beta = 0°)
+ *   by projecting the device top edge (+Y) when flat/handheld and smoothly
+ *   cross-fading to the rear camera axis (-Z) when upright or in AR mode.
  */
 export function computeTiltCompensatedHeading(input: TiltOrientationInput): number | null {
   if (
@@ -136,6 +162,8 @@ export function computeTiltCompensatedHeading(input: TiltOrientationInput): numb
   }
 
   const { alpha, beta, gamma } = input;
+  const screenAngle = Number.isFinite(input.screenAngleDeg) ? (input.screenAngleDeg as number) : 0;
+
   if (
     typeof alpha !== 'number' ||
     !Number.isFinite(alpha) ||
@@ -145,7 +173,7 @@ export function computeTiltCompensatedHeading(input: TiltOrientationInput): numb
     !Number.isFinite(gamma)
   ) {
     if (typeof alpha === 'number' && Number.isFinite(alpha)) {
-      return Number(normalizeDeg360(360 - alpha + (input.screenAngleDeg ?? 0)).toFixed(1));
+      return Number(normalizeDeg360(360 - alpha + screenAngle).toFixed(1));
     }
     return null;
   }
@@ -161,32 +189,49 @@ export function computeTiltCompensatedHeading(input: TiltOrientationInput): numb
   const sY = Math.sin(_y);
   const sZ = Math.sin(_z);
 
-  // Device top-edge vector projected onto the horizontal Earth plane (W3C standard)
-  const Vx = -cZ * sY - sZ * sX * cY;
-  const Vy = -sZ * sY + cZ * sX * cY;
+  // Device +Y (top edge) in Earth ENU frame: East = -sZ*cX, North = cZ*cX
+  // Clockwise compass heading = atan2(East, North). Zero 180° flip across beta = -45°..+45°!
+  const cXSign = Math.sign(cX || 1);
+  const flatHeading = normalizeDeg360(
+    Math.atan2(-sZ * cXSign, cZ * cXSign) * RAD + screenAngle
+  );
+  const flatDeg = Math.abs(cX) > 0.08
+    ? flatHeading
+    : normalizeDeg360(360 - alpha + screenAngle);
 
-  let compassHeadingRad = Math.atan2(Vx, Vy);
-  // Convert radians from North
-  let headingDeg = compassHeadingRad * RAD;
+  // Rear camera (-Z) optical axis projected onto Earth horizontal ENU plane (for upright AR aiming)
+  const camE = -cZ * sY - sZ * sX * cY;
+  const camN = -sZ * sY + cZ * sX * cY;
+  const camHorizMag = Math.hypot(camE, camN);
+  const camDeg =
+    camHorizMag > 0.12
+      ? normalizeDeg360(Math.atan2(camE, camN) * RAD + screenAngle)
+      : flatDeg;
 
-  // Apply screen orientation compensation when device rotates between portrait/landscape
-  const screenAngle = Number.isFinite(input.screenAngleDeg) ? (input.screenAngleDeg as number) : 0;
-  headingDeg = normalizeDeg360(headingDeg + screenAngle);
-
-  // When device is nearly flat (|beta| < 30 && |gamma| < 30), cross-check with classic 360 - alpha
-  // to avoid gimbal singularity when Vx and Vy approach 0.
-  const horizMag = Math.hypot(Vx, Vy);
-  if (horizMag < 0.08) {
-    headingDeg = normalizeDeg360(360 - alpha + screenAngle);
+  const mode = input.mode ?? 'auto';
+  if (mode === 'flat') return Number(flatDeg.toFixed(1));
+  if (mode === 'ar') {
+    // In AR mode use camera axis whenever phone is not lying nearly flat
+    const blend = Math.max(0, Math.min(1, (Math.abs(beta) - 20) / 25));
+    const diff = signedAngleDiff(camDeg, flatDeg);
+    return Number(normalizeDeg360(flatDeg + diff * blend).toFixed(1));
   }
 
-  return Number(headingDeg.toFixed(1));
+  // Auto mode: flat top-edge below 48°, smooth circular cross-fade 48°..64°, camera axis above 64°
+  const absBeta = Math.abs(beta);
+  if (absBeta <= 48) return Number(flatDeg.toFixed(1));
+  if (absBeta >= 64) return Number(camDeg.toFixed(1));
+  const t = (absBeta - 48) / 16;
+  const smoothT = t * t * (3 - 2 * t); // smoothstep eliminates transition jerk
+  const diff = signedAngleDiff(camDeg, flatDeg);
+  return Number(normalizeDeg360(flatDeg + diff * smoothT).toFixed(1));
 }
 
 /**
- * Adaptive circular low-pass filter across the 0°/360° wrap boundary.
- * - Heavy smoothing when stationary (|delta| < 2°) to eliminate micro-jitter.
- * - Responsive gain when rotating quickly (|delta| > 18°) to feel instant & locked.
+ * Spike-resistant adaptive circular low-pass filter across the 0°/360° wrap boundary.
+ * - Rejects isolated magnetometer glitch spikes via a 5-sample circular median buffer.
+ * - Holds rock-solid when stationary (0.45° deadband).
+ * - Responds swiftly & smoothly when rotating the phone.
  */
 export function stepCircularHeadingFilter(
   state: CompassFilterState,
@@ -194,43 +239,52 @@ export function stepCircularHeadingFilter(
   dtSec = 0.016
 ): CompassFilterState {
   const safeDt = Math.max(0.004, Math.min(0.25, dtSec));
-  const target = normalizeDeg360(rawTargetDeg);
+  const rawNorm = normalizeDeg360(rawTargetDeg);
 
   if (!state.initialized) {
     return {
-      headingDeg: target,
+      headingDeg: rawNorm,
       angularVelocityDegPerSec: 0,
       recentDeltas: [],
+      rawRing: [rawNorm],
       initialized: true,
     };
   }
+
+  const nextRing = [...state.rawRing.slice(-4), rawNorm];
+  const target = nextRing.length >= 3 ? circularMedianDeg(nextRing) : rawNorm;
 
   const diff = signedAngleDiff(target, state.headingDeg);
   const absDiff = Math.abs(diff);
 
-  // Tiny deadband (<0.25°) prevents idle trembling of numeric readout
-  if (absDiff < 0.25) {
-    const nextDeltas = [...state.recentDeltas.slice(-23), absDiff];
+  // Measure true raw jitter for honest calibration diagnostics
+  const rawDelta = Math.abs(signedAngleDiff(rawNorm, state.headingDeg));
+  const nextDeltas = [...state.recentDeltas.slice(-23), rawDelta];
+
+  // Calm deadband (<0.45°) eliminates idle trembling completely
+  if (absDiff < 0.45) {
     return {
       headingDeg: state.headingDeg,
-      angularVelocityDegPerSec: state.angularVelocityDegPerSec * 0.7,
+      angularVelocityDegPerSec: state.angularVelocityDegPerSec * 0.65,
       recentDeltas: nextDeltas,
+      rawRing: nextRing,
       initialized: true,
     };
   }
 
-  // Adaptive time constant: calm when still, snappy when turning
-  const baseCutoff = absDiff < 2.2 ? 0.09 : absDiff < 10 ? 0.2 : absDiff < 25 ? 0.34 : 0.52;
-  const gain = Math.min(1, 1 - Math.pow(1 - baseCutoff, safeDt / 0.016));
+  // Adaptive damping: weighted & serene when stationary/drifting, responsive when turning
+  const baseCutoff =
+    absDiff < 2.5 ? 0.075 : absDiff < 10 ? 0.17 : absDiff < 28 ? 0.3 : 0.46;
+  const gain = Math.min(0.88, 1 - Math.pow(1 - baseCutoff, safeDt / 0.016));
   const step = diff * gain;
   const nextHeading = Number(normalizeDeg360(state.headingDeg + step).toFixed(2));
   const nextVel = step / safeDt;
 
-  const nextDeltas = [...state.recentDeltas.slice(-23), absDiff];
   return {
     headingDeg: nextHeading,
     angularVelocityDegPerSec: nextVel,
     recentDeltas: nextDeltas,
+    rawRing: nextRing,
     initialized: true,
   };
 }
@@ -261,13 +315,50 @@ export function evaluateCompassQuality(
     state.recentDeltas.reduce((acc, v) => acc + v, 0) / state.recentDeltas.length;
   const meanJitterDeg = Number(mean.toFixed(1));
 
-  if (mean <= 3.5) {
+  if (mean <= 4.0) {
     return { stability: 'high', meanJitterDeg, needsCalibration: false };
   }
-  if (mean <= 9.5) {
+  if (mean <= 10.5) {
     return { stability: 'medium', meanJitterDeg, needsCalibration: false };
   }
   return { stability: 'low', meanJitterDeg, needsCalibration: true };
+}
+
+/**
+ * Generates world-fixed azimuth ticks snapped to exact multiples of `stepDeg`
+ * so N/E/S/W and degree labels glide smoothly without flickering on the Camera AR HUD.
+ */
+export function computeHeadingTapeTicks(
+  headingDeg: number,
+  fovHalfDeg = 45,
+  stepDeg = 5
+): AzimuthTapeTick[] {
+  const cleanHeading = normalizeDeg360(headingDeg);
+  const startOffset = -Math.ceil((fovHalfDeg + stepDeg) / stepDeg) * stepDeg;
+  const endOffset = Math.ceil((fovHalfDeg + stepDeg) / stepDeg) * stepDeg;
+  const baseDeg = Math.round(cleanHeading / stepDeg) * stepDeg;
+
+  const ticks: AzimuthTapeTick[] = [];
+  for (let off = startOffset; off <= endOffset; off += stepDeg) {
+    const markDeg = Math.round(normalizeDeg360(baseDeg + off));
+    const delta = signedAngleDiff(markDeg, cleanHeading);
+    if (Math.abs(delta) > fovHalfDeg + 2) continue;
+    const isCardinal = markDeg % 90 === 0;
+    const isMajor = markDeg % 30 === 0;
+    const label = isCardinal
+      ? markDeg === 0 ? 'N' : markDeg === 90 ? 'E' : markDeg === 180 ? 'S' : 'W'
+      : isMajor
+        ? String(markDeg)
+        : null;
+    ticks.push({
+      markDeg,
+      leftPct: 50 + (delta / fovHalfDeg) * 50,
+      isCardinal,
+      isMajor,
+      label,
+    });
+  }
+  return ticks;
 }
 
 /**

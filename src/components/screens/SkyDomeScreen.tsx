@@ -175,13 +175,29 @@ export function SkyDomeScreen({
   useEffect(() => {
     if (!sensorOn) return;
     let lastTs = performance.now();
-    const onOrient = (e: DeviceOrientationEvent) => {
+    const startTs = lastTs;
+    let hasAbsolute = false;
+    const supportsAbsolute =
+      typeof window !== 'undefined' && 'ondeviceorientationabsolute' in window;
+
+    const processOrient = (e: DeviceOrientationEvent, isAbsoluteEvent: boolean) => {
+      const wk = (e as unknown as { webkitCompassHeading?: number | null }).webkitCompassHeading ?? null;
+      const hasWebkit = typeof wk === 'number' && Number.isFinite(wk);
+      if (isAbsoluteEvent) {
+        hasAbsolute = true;
+      } else if (hasAbsolute && !hasWebkit) {
+        return;
+      } else if (!hasWebkit && supportsAbsolute && performance.now() - startTs < 650) {
+        return;
+      }
+
       const magHeading = computeTiltCompensatedHeading({
         alpha: e.alpha,
         beta: e.beta,
         gamma: e.gamma,
         screenAngleDeg: window.screen?.orientation?.angle ?? 0,
-        webkitCompassHeading: (e as unknown as { webkitCompassHeading?: number | null }).webkitCompassHeading ?? null,
+        webkitCompassHeading: wk,
+        mode: 'ar',
       });
       if (magHeading === null) return;
       const trueHeading = applyMagneticDeclination(magHeading, declinationDeg);
@@ -194,11 +210,18 @@ export function SkyDomeScreen({
         setViewAltDeg(Math.max(-5, Math.min(88, Math.round(e.beta - 25))));
       }
     };
-    window.addEventListener('deviceorientationabsolute', onOrient as EventListener, true);
-    window.addEventListener('deviceorientation', onOrient, true);
+
+    const absHandler = (evt: Event) => processOrient(evt as DeviceOrientationEvent, true);
+    const stdHandler = (evt: Event) => processOrient(evt as DeviceOrientationEvent, false);
+    if (supportsAbsolute) {
+      window.addEventListener('deviceorientationabsolute', absHandler, true);
+    }
+    window.addEventListener('deviceorientation', stdHandler, true);
     return () => {
-      window.removeEventListener('deviceorientationabsolute', onOrient as EventListener, true);
-      window.removeEventListener('deviceorientation', onOrient, true);
+      if (supportsAbsolute) {
+        window.removeEventListener('deviceorientationabsolute', absHandler, true);
+      }
+      window.removeEventListener('deviceorientation', stdHandler, true);
     };
   }, [declinationDeg, sensorOn]);
 

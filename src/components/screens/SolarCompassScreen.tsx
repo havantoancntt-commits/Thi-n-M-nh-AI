@@ -39,6 +39,7 @@ import {
 } from '../../lib/calculations/solarCompass';
 import {
   applyMagneticDeclination,
+  computeHeadingTapeTicks,
   computeTiltCompensatedHeading,
   createCompassFilterState,
   crossedCardinalTick,
@@ -132,12 +133,16 @@ export function SolarCompassScreen({
   );
   const [gpsNote, setGpsNote] = useState<string | null>(null);
   const [now, setNow] = useState<Date>(() => new Date());
+  const [astroNow, setAstroNow] = useState<Date>(() => new Date());
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const filterRef = useRef<CompassFilterState>(createCompassFilterState(135));
   const rawTargetRef = useRef<number>(135);
+  const lastRawMagneticRef = useRef<number | null>(null);
+  const hasAbsoluteSensorRef = useRef<boolean>(false);
+  const sensorStartTsRef = useRef<number>(0);
   const webkitAccuracyRef = useRef<number | null>(null);
   const hasReceivedSensorRef = useRef<boolean>(false);
   const manualOverrideRef = useRef<boolean>(false);
@@ -145,24 +150,41 @@ export function SolarCompassScreen({
   const lastUiHeadingRef = useRef<number>(135);
   const lastUiSyncTsRef = useRef<number>(0);
   const lastHapticHeadingRef = useRef<number>(135);
+  const lastHapticTsRef = useRef<number>(0);
+  const lastDrawnKeyRef = useRef<string>('');
+  const viewModeRef = useRef<ViewMode>(viewMode);
   const northRefModeRef = useRef<NorthRefMode>(northRefMode);
   const hapticsEnabledRef = useRef<boolean>(hapticsEnabled);
   const lockedHeadingRef = useRef<number | null>(lockedHeadingDeg);
   const declinationDeg = useMemo(
-    () => estimateMagneticDeclinationDeg(coords.lat, coords.lon, now.getUTCFullYear()),
-    [coords.lat, coords.lon, now.getUTCFullYear()]
+    () => estimateMagneticDeclinationDeg(coords.lat, coords.lon, astroNow.getUTCFullYear()),
+    [coords.lat, coords.lon, astroNow.getUTCFullYear()]
   );
   const declinationRef = useRef<number>(declinationDeg);
 
+  viewModeRef.current = viewMode;
   northRefModeRef.current = northRefMode;
   hapticsEnabledRef.current = hapticsEnabled;
   lockedHeadingRef.current = lockedHeadingDeg;
   declinationRef.current = declinationDeg;
 
-  // Sync live clock every second
+  // Immediately re-target when user toggles True North / Magnetic North or GPS declination updates
+  useEffect(() => {
+    if (lastRawMagneticRef.current === null || manualOverrideRef.current) return;
+    rawTargetRef.current =
+      northRefMode === 'true'
+        ? applyMagneticDeclination(lastRawMagneticRef.current, declinationDeg)
+        : lastRawMagneticRef.current;
+  }, [declinationDeg, northRefMode]);
+
+  // Sync live clock every second; astronomical angles update every 30s to eliminate CPU churn
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(id);
+    const astroId = window.setInterval(() => setAstroNow(new Date()), 30_000);
+    return () => {
+      window.clearInterval(id);
+      window.clearInterval(astroId);
+    };
   }, []);
 
   // Re-initialize default from birth profile once if no saved GPS exists
@@ -259,8 +281,25 @@ export function SolarCompassScreen({
       return typeof winOrient === 'number' ? winOrient : 0;
     };
 
-    const handler = (evt: DeviceOrientationEvent) => {
+    sensorStartTsRef.current = performance.now();
+    hasAbsoluteSensorRef.current = false;
+
+    const processEvent = (evt: DeviceOrientationEvent, isAbsoluteEvent: boolean) => {
       const e = evt as DeviceOrientationEventWithCompass;
+      const hasWebkitCompass =
+        typeof e.webkitCompassHeading === 'number' && Number.isFinite(e.webkitCompassHeading);
+
+      // CRITICAL ANTI-JITTER GUARD:
+      // On Android Chrome both `deviceorientationabsolute` and relative `deviceorientation` fire together!
+      // Once absolute magnetometer data is present, ignore relative gyro events so they never fight each other.
+      if (isAbsoluteEvent) {
+        hasAbsoluteSensorRef.current = true;
+      } else if (hasAbsoluteSensorRef.current && !hasWebkitCompass) {
+        return;
+      } else if (!hasWebkitCompass && supportsAbsolute && performance.now() - sensorStartTsRef.current < 650) {
+        return;
+      }
+
       if (typeof e.webkitCompassAccuracy === 'number' && Number.isFinite(e.webkitCompassAccuracy)) {
         webkitAccuracyRef.current = e.webkitCompassAccuracy;
       }
@@ -272,9 +311,11 @@ export function SolarCompassScreen({
         screenAngleDeg: getScreenAngle(),
         webkitCompassHeading: e.webkitCompassHeading ?? null,
         webkitCompassAccuracy: e.webkitCompassAccuracy ?? null,
+        mode: viewModeRef.current === 'camera-ar' ? 'ar' : 'auto',
       });
       if (magneticHeading === null) return;
 
+      lastRawMagneticRef.current = magneticHeading;
       const finalTarget =
         northRefModeRef.current === 'true'
           ? applyMagneticDeclination(magneticHeading, declinationRef.current)
@@ -286,21 +327,22 @@ export function SolarCompassScreen({
       setSensorStatus((prev) => (prev === 'live' ? prev : 'live'));
     };
 
+    const absHandler = (evt: Event) => processEvent(evt as DeviceOrientationEvent, true);
+    const stdHandler = (evt: Event) => processEvent(evt as DeviceOrientationEvent, false);
+
     const supportsAbsolute =
       typeof window !== 'undefined' && 'ondeviceorientationabsolute' in window;
-    const eventName = supportsAbsolute ? 'deviceorientationabsolute' : 'deviceorientation';
 
-    window.addEventListener(eventName, handler as EventListener, true);
     if (supportsAbsolute) {
-      // Secondary fallback listener only used if iOS/hybrid emits webkitCompassHeading on standard event
-      window.addEventListener('deviceorientation', handler as EventListener, true);
+      window.addEventListener('deviceorientationabsolute', absHandler, true);
     }
+    window.addEventListener('deviceorientation', stdHandler, true);
     setSensorStatus((prev) => (prev === 'live' ? prev : 'listening'));
     return () => {
-      window.removeEventListener(eventName, handler as EventListener, true);
       if (supportsAbsolute) {
-        window.removeEventListener('deviceorientation', handler as EventListener, true);
+        window.removeEventListener('deviceorientationabsolute', absHandler, true);
       }
+      window.removeEventListener('deviceorientation', stdHandler, true);
     };
   }, []);
 
@@ -361,10 +403,12 @@ export function SolarCompassScreen({
       ...filterRef.current,
       headingDeg: clean,
       angularVelocityDegPerSec: 0,
+      rawRing: [clean],
       initialized: true,
     };
     lastUiHeadingRef.current = clean;
     lastHapticHeadingRef.current = clean;
+    lastDrawnKeyRef.current = '';
     setHeadingDeg(Number(clean.toFixed(1)));
   }, []);
 
@@ -483,26 +527,26 @@ export function SolarCompassScreen({
     setGpsNote(isVi ? 'Đã xóa tọa độ GPS khỏi thiết bị.' : 'Cleared saved GPS location from this device.');
   };
 
-  // Astronomical calculations
+  // Astronomical calculations keyed to 30s astroNow so 1s clock ticks never trigger heavy recalculation
   const sunPos = useMemo(
-    () => computeSunPosition(coords.lat, coords.lon, now),
-    [coords.lat, coords.lon, now]
+    () => computeSunPosition(coords.lat, coords.lon, astroNow),
+    [coords.lat, coords.lon, astroNow]
   );
   const schedule = useMemo(
-    () => computeDaySolarSchedule(coords.lat, coords.lon, coords.tzOffsetHours, now),
-    [coords.lat, coords.lon, coords.tzOffsetHours, now.getUTCDate()]
+    () => computeDaySolarSchedule(coords.lat, coords.lon, coords.tzOffsetHours, astroNow),
+    [coords.lat, coords.lon, coords.tzOffsetHours, astroNow.getUTCDate()]
   );
   const sunArc = useMemo(
-    () => computeSunArcSamples(coords.lat, coords.lon, coords.tzOffsetHours, now, 30),
-    [coords.lat, coords.lon, coords.tzOffsetHours, now.getUTCDate()]
+    () => computeSunArcSamples(coords.lat, coords.lon, coords.tzOffsetHours, astroNow, 30),
+    [coords.lat, coords.lon, coords.tzOffsetHours, astroNow.getUTCDate()]
   );
   const liveClock = useMemo(
     () => computeLiveTrueSolarClock(coords.lat, coords.lon, coords.tzOffsetHours, now),
     [coords.lat, coords.lon, coords.tzOffsetHours, now]
   );
   const circadian = useMemo(
-    () => computeCircadianWindows(coords.lat, coords.lon, coords.tzOffsetHours, now),
-    [coords.lat, coords.lon, coords.tzOffsetHours, now]
+    () => computeCircadianWindows(coords.lat, coords.lon, coords.tzOffsetHours, astroNow),
+    [coords.lat, coords.lon, coords.tzOffsetHours, astroNow]
   );
   const headingInfo = useMemo(
     () => resolveHeadingInfo(headingDeg, batTrach),
@@ -541,14 +585,19 @@ export function SolarCompassScreen({
 
       // Advance adaptive circular smoothing when live sensor is feeding data
       if (hasReceivedSensorRef.current && !manualOverrideRef.current) {
-        const prevH = filterRef.current.headingDeg;
         const nextFilter = stepCircularHeadingFilter(filterRef.current, rawTargetRef.current, dtSec);
         filterRef.current = nextFilter;
 
-        // Subtle haptic detent tick when smoothly crossing cardinal/intercardinal alignment
-        if (hapticsEnabledRef.current && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        // Subtle haptic detent tick with 350ms cooldown so edges never buzz continuously
+        if (
+          hapticsEnabledRef.current &&
+          ts - lastHapticTsRef.current >= 350 &&
+          typeof navigator !== 'undefined' &&
+          'vibrate' in navigator
+        ) {
           const tick = crossedCardinalTick(lastHapticHeadingRef.current, nextFilter.headingDeg, 45);
           if (tick !== null) {
+            lastHapticTsRef.current = ts;
             try {
               navigator.vibrate(tick % 90 === 0 ? 12 : 6);
             } catch {
@@ -558,44 +607,46 @@ export function SolarCompassScreen({
           lastHapticHeadingRef.current = nextFilter.headingDeg;
         }
 
-        // Throttle React UI readout sync (~20Hz) so DOM stays silky while canvas runs at 60fps
+        // Throttle React UI readout sync (~14Hz) so DOM stays silky while canvas runs at 60fps when moving
         const uiDelta = Math.abs(signedAngleDiff(nextFilter.headingDeg, lastUiHeadingRef.current));
-        if ((uiDelta >= 0.35 && ts - lastUiSyncTsRef.current >= 48) || (ts - lastUiSyncTsRef.current >= 220 && uiDelta >= 0.1)) {
+        if ((uiDelta >= 0.45 && ts - lastUiSyncTsRef.current >= 68) || (ts - lastUiSyncTsRef.current >= 280 && uiDelta >= 0.15)) {
           lastUiHeadingRef.current = nextFilter.headingDeg;
           lastUiSyncTsRef.current = ts;
           setHeadingDeg(Number(nextFilter.headingDeg.toFixed(1)));
         }
 
         qualityTimer += dtSec;
-        if (qualityTimer >= 0.6) {
+        if (qualityTimer >= 0.75) {
           qualityTimer = 0;
           setSensorQuality(evaluateCompassQuality(nextFilter, webkitAccuracyRef.current));
         }
-        void prevH;
       }
 
-      // Draw high-DPI 2D Precision Horology Compass Canvas when active
+      // Draw high-DPI 2D Precision Horology Compass Canvas ONLY when dirty (zero idle CPU burn / lag!)
       if (viewMode === 'compass2d' && canvasRef.current) {
         const canvas = canvasRef.current;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          const dpr = Math.min(2, window.devicePixelRatio || 1);
-          const rect = canvas.getBoundingClientRect();
-          const size = Math.max(240, Math.floor(rect.width));
-          if (canvas.width !== size * dpr || canvas.height !== size * dpr) {
-            canvas.width = size * dpr;
-            canvas.height = size * dpr;
-          }
+        const rect = canvas.getBoundingClientRect();
+        const size = Math.max(240, Math.floor(rect.width));
+        const renderHeading = filterRef.current.headingDeg;
+        const activeSunPos = sunPosRef.current;
+        const activeSunArc = sunArcRef.current;
+        const activeBatTrach = batTrachRef.current;
+        const activeLocked = lockedHeadingRef.current;
 
-          const renderHeading = filterRef.current.headingDeg;
-          const activeSunPos = sunPosRef.current;
-          const activeSunArc = sunArcRef.current;
-          const activeBatTrach = batTrachRef.current;
-          const activeLocked = lockedHeadingRef.current;
+        const drawKey = `${size}|${(renderHeading * 10).toFixed(0)}|${Math.round(activeSunPos.azimuthDeg)}|${Math.round(activeSunPos.altitudeDeg)}|${activeLocked ?? 'n'}|${activeBatTrach?.quaiSo ?? 'n'}`;
+        if (drawKey !== lastDrawnKeyRef.current) {
+          lastDrawnKeyRef.current = drawKey;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            const dpr = Math.min(2, window.devicePixelRatio || 1);
+            if (canvas.width !== size * dpr || canvas.height !== size * dpr) {
+              canvas.width = size * dpr;
+              canvas.height = size * dpr;
+            }
 
-          ctx.save();
-          ctx.scale(dpr, dpr);
-          ctx.clearRect(0, 0, size, size);
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            ctx.clearRect(0, 0, size, size);
 
           const cx = size / 2;
           const cy = size / 2;
@@ -794,13 +845,15 @@ export function SolarCompassScreen({
           ctx.closePath();
           ctx.fill();
 
-          ctx.restore();
+            ctx.restore();
+          }
         }
       }
 
       rafId = window.requestAnimationFrame(frame);
     };
 
+    lastDrawnKeyRef.current = '';
     rafId = window.requestAnimationFrame(frame);
     return () => window.cancelAnimationFrame(rafId);
   }, [viewMode]);
@@ -1212,38 +1265,30 @@ export function SolarCompassScreen({
               {/* Obsidian vignette + AR HUD */}
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#060913]/72 via-transparent to-[#060913]/78" />
 
-              {/* Scrolling Azimuth Tick Tape */}
+              {/* World-Fixed Smooth Azimuth Tick Tape (zero label flicker) */}
               <div className="pointer-events-none absolute inset-x-0 top-0 h-11 overflow-hidden border-b border-[#E5C76B]/20 bg-[#060913]/50">
-                {Array.from({ length: 19 }, (_, idx) => {
-                  const offsetDeg = (idx - 9) * 5;
-                  const markDeg = Math.round(normalizeDeg360(headingDeg + offsetDeg));
-                  const pct = 50 + (offsetDeg / 45) * 50;
-                  const isCard = markDeg % 90 === 0;
-                  const cardText =
-                    markDeg === 0 ? 'N' : markDeg === 90 ? 'E' : markDeg === 180 ? 'S' : 'W';
-                  return (
-                    <div
-                      key={idx}
-                      className="absolute bottom-0 flex -translate-x-1/2 flex-col items-center"
-                      style={{ left: `${pct}%` }}
-                    >
-                      {isCard || markDeg % 30 === 0 ? (
-                        <span
-                          className={`mb-0.5 font-mono text-[10px] ${
-                            isCard ? 'font-semibold text-[#F8E8B0]' : 'text-slate-300'
-                          }`}
-                        >
-                          {isCard ? cardText : `${markDeg}`}
-                        </span>
-                      ) : null}
+                {computeHeadingTapeTicks(headingDeg, 45, 5).map((tick) => (
+                  <div
+                    key={tick.markDeg}
+                    className="absolute bottom-0 flex -translate-x-1/2 flex-col items-center"
+                    style={{ left: `${tick.leftPct}%` }}
+                  >
+                    {tick.label ? (
                       <span
-                        className={`block w-px ${
-                          isCard ? 'h-3 bg-[#F8E8B0]' : markDeg % 15 === 0 ? 'h-2 bg-[#D4AF37]/60' : 'h-1 bg-slate-500/50'
+                        className={`mb-0.5 font-mono text-[10px] ${
+                          tick.isCardinal ? 'font-semibold text-[#F8E8B0]' : 'text-slate-300'
                         }`}
-                      />
-                    </div>
-                  );
-                })}
+                      >
+                        {tick.label}
+                      </span>
+                    ) : null}
+                    <span
+                      className={`block w-px ${
+                        tick.isCardinal ? 'h-3 bg-[#F8E8B0]' : tick.markDeg % 15 === 0 ? 'h-2 bg-[#D4AF37]/60' : 'h-1 bg-slate-500/50'
+                      }`}
+                    />
+                  </div>
+                ))}
                 <span className="absolute bottom-0 left-1/2 h-4 w-0.5 -translate-x-1/2 bg-[#F8E8B0]" />
               </div>
 
