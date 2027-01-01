@@ -2,11 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculateNatalChart } from './astrology';
 import {
+  buildArHorizonTapeTicks,
+  computeCameraElevationDeg,
   computeGmstDeg,
   computeSkyDomeSnapshot,
+  computeTargetGuidance,
   dateToJulianDayUT,
   eclipticToEquatorial,
   equatorialToHorizontal,
+  formatAltitudeBandLabel,
+  formatCompassDirectionLabel,
   projectAltAzToArViewport,
   projectAltAzToDome,
 } from './skyDome';
@@ -96,4 +101,50 @@ test('projectAltAzToDome maps zenith to center (0,0) and horizon to outer radius
   assert.ok(Math.abs(zenith.x) < 0.01 && Math.abs(zenith.y) < 0.01);
   const horizonN = projectAltAzToDome({ altitudeDeg: 0, azimuthDeg: 0, radius: 100 });
   assert.ok(Math.abs(horizonN.x) < 0.1 && Math.abs(horizonN.y + 100) < 0.1);
+});
+
+test('computeCameraElevationDeg maps upright phone to 0° horizon and upward tilt accurately', () => {
+  assert.equal(computeCameraElevationDeg(90, 0), 0);
+  assert.equal(computeCameraElevationDeg(135, 0), 45);
+  assert.equal(computeCameraElevationDeg(180, 0), 89);
+  assert.equal(computeCameraElevationDeg(null, 0), null);
+});
+
+test('formatCompassDirectionLabel, formatAltitudeBandLabel, and buildArHorizonTapeTicks produce clear labels', () => {
+  assert.equal(formatCompassDirectionLabel(321, true).full, 'Tây Bắc');
+  assert.equal(formatCompassDirectionLabel(321, true).short, 'TB');
+  assert.equal(formatCompassDirectionLabel(90, false).full, 'East');
+  assert.equal(formatAltitudeBandLabel(88, true), 'Đỉnh trời');
+  assert.equal(formatAltitudeBandLabel(2, true), 'Gần chân trời');
+  assert.equal(formatAltitudeBandLabel(-10, false), 'Below horizon');
+
+  const ticks = buildArHorizonTapeTicks(358, 72, false);
+  const north = ticks.find((t) => t.markDeg === 0);
+  assert.ok(north);
+  assert.equal(north.label, 'N');
+  assert.ok(north.leftPct > 50 && north.leftPct < 55);
+});
+
+test('computeTargetGuidance gives shortest-turn instruction and detects center lock', () => {
+  const locked = computeTargetGuidance({
+    targetAzDeg: 180,
+    targetAltDeg: 40,
+    viewAzDeg: 182,
+    viewAltDeg: 38,
+    isVi: true,
+  });
+  assert.equal(locked.inCenter, true);
+
+  const guide = computeTargetGuidance({
+    targetAzDeg: 350,
+    targetAltDeg: 20,
+    viewAzDeg: 20,
+    viewAltDeg: 40,
+    isVi: true,
+  });
+  assert.equal(guide.inCenter, false);
+  assert.ok(guide.dAzDeg < 0); // turn left across North wrap
+  assert.ok(guide.dAltDeg < 0); // tilt down
+  assert.match(guide.hintText, /Xoay trái 30°/);
+  assert.match(guide.hintText, /hạ xuống 20°/);
 });

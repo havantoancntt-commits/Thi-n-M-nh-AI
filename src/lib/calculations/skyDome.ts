@@ -540,3 +540,157 @@ export function projectAltAzToDome(params: {
     rFrac,
   };
 }
+
+/**
+ * Exact rear-camera optical elevation angle (-90..+90 deg) from W3C DeviceOrientation
+ * Euler angles: beta=90° upright faces the horizon (0°), beta=135° looks 45° up,
+ * beta=180° points straight up at zenith (+90°).
+ */
+export function computeCameraElevationDeg(
+  beta: number | null,
+  gamma: number | null = 0
+): number | null {
+  if (typeof beta !== 'number' || !Number.isFinite(beta)) return null;
+  const b = beta * DEG;
+  const g = (typeof gamma === 'number' && Number.isFinite(gamma) ? gamma : 0) * DEG;
+  const camUp = Math.max(-1, Math.min(1, -Math.cos(b) * Math.cos(g)));
+  const elevDeg = Math.asin(camUp) * RAD;
+  const rounded = Number(Math.max(-15, Math.min(89, elevDeg)).toFixed(1));
+  return rounded === 0 ? 0 : rounded;
+}
+
+const COMPASS_8_VI = ['Bắc', 'Đông Bắc', 'Đông', 'Đông Nam', 'Nam', 'Tây Nam', 'Tây', 'Tây Bắc'] as const;
+const COMPASS_8_SHORT_VI = ['B', 'ĐB', 'Đ', 'ĐN', 'N', 'TN', 'T', 'TB'] as const;
+const COMPASS_8_EN = ['North', 'NE', 'East', 'SE', 'South', 'SW', 'West', 'NW'] as const;
+const COMPASS_8_SHORT_EN = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+
+export function formatCompassDirectionLabel(
+  azimuthDeg: number,
+  isVi: boolean
+): { short: string; full: string; deg: number } {
+  const clean = normalizeDeg360(azimuthDeg);
+  const idx = Math.round(clean / 45) % 8;
+  return {
+    short: isVi ? COMPASS_8_SHORT_VI[idx] : COMPASS_8_SHORT_EN[idx],
+    full: isVi ? COMPASS_8_VI[idx] : COMPASS_8_EN[idx],
+    deg: Math.round(clean) % 360,
+  };
+}
+
+export function formatAltitudeBandLabel(altitudeDeg: number, isVi: boolean): string {
+  if (altitudeDeg < -2) return isVi ? 'Dưới chân trời' : 'Below horizon';
+  if (altitudeDeg < 12) return isVi ? 'Gần chân trời' : 'Near horizon';
+  if (altitudeDeg < 38) return isVi ? 'Tầm thấp' : 'Low sky';
+  if (altitudeDeg < 68) return isVi ? 'Lưng trời' : 'Mid sky';
+  return isVi ? 'Đỉnh trời' : 'Near zenith';
+}
+
+export interface ArHorizonTick {
+  markDeg: number;
+  leftPct: number;
+  isCardinal: boolean;
+  label: string | null;
+}
+
+/**
+ * Generates world-fixed azimuth ribbon ticks for the top of the AR viewfinder.
+ */
+export function buildArHorizonTapeTicks(
+  viewAzDeg: number,
+  fovXDeg = 72,
+  isVi = true
+): ArHorizonTick[] {
+  const half = fovXDeg / 2;
+  const clean = normalizeDeg360(viewAzDeg);
+  const step = 15;
+  const base = Math.round(clean / step) * step;
+  const ticks: ArHorizonTick[] = [];
+
+  for (let off = -60; off <= 60; off += step) {
+    const markDeg = Math.round(normalizeDeg360(base + off));
+    const delta = signedAngleDiff(markDeg, clean);
+    if (Math.abs(delta) > half + 2) continue;
+    const isCardinal = markDeg % 90 === 0;
+    const isIntercardinal = markDeg % 45 === 0;
+    const label = isIntercardinal
+      ? formatCompassDirectionLabel(markDeg, isVi).short
+      : markDeg % 30 === 0
+        ? `${markDeg}°`
+        : null;
+    ticks.push({
+      markDeg,
+      leftPct: 50 + (delta / half) * 50,
+      isCardinal,
+      label,
+    });
+  }
+  return ticks;
+}
+
+export interface TargetGuidance {
+  dAzDeg: number; // + turn right, - turn left
+  dAltDeg: number; // + tilt up, - tilt down
+  distanceDeg: number;
+  pointerAngleDeg: number; // CSS rotation (0 = right, 90 = down, -90 = up, 180 = left)
+  inCenter: boolean;
+  hintText: string;
+}
+
+/**
+ * Computes intuitive directional guidance from current view center toward a selected planet.
+ */
+export function computeTargetGuidance(params: {
+  targetAzDeg: number;
+  targetAltDeg: number;
+  viewAzDeg: number;
+  viewAltDeg: number;
+  isVi: boolean;
+}): TargetGuidance {
+  const dAz = signedAngleDiff(params.targetAzDeg, params.viewAzDeg);
+  const dAlt = params.targetAltDeg - params.viewAltDeg;
+  const distanceDeg = Math.hypot(dAz, dAlt);
+  // Screen space: +x = right (+dAz), +y = down (-dAlt)
+  const pointerAngleDeg = Math.atan2(-dAlt, dAz) * RAD;
+  const inCenter = distanceDeg <= 8;
+
+  if (inCenter) {
+    return {
+      dAzDeg: Number(dAz.toFixed(1)),
+      dAltDeg: Number(dAlt.toFixed(1)),
+      distanceDeg: Number(distanceDeg.toFixed(1)),
+      pointerAngleDeg,
+      inCenter: true,
+      hintText: params.isVi ? 'Đã khóa ngay tâm ngắm' : 'Locked at center reticle',
+    };
+  }
+
+  const parts: string[] = [];
+  if (Math.abs(dAz) >= 6) {
+    parts.push(
+      params.isVi
+        ? `${dAz > 0 ? 'Xoay phải' : 'Xoay trái'} ${Math.round(Math.abs(dAz))}°`
+        : `Turn ${dAz > 0 ? 'right' : 'left'} ${Math.round(Math.abs(dAz))}°`
+    );
+  }
+  if (Math.abs(dAlt) >= 6) {
+    parts.push(
+      params.isVi
+        ? `${dAlt > 0 ? 'ngẩng lên' : 'hạ xuống'} ${Math.round(Math.abs(dAlt))}°`
+        : `tilt ${dAlt > 0 ? 'up' : 'down'} ${Math.round(Math.abs(dAlt))}°`
+    );
+  }
+
+  return {
+    dAzDeg: Number(dAz.toFixed(1)),
+    dAltDeg: Number(dAlt.toFixed(1)),
+    distanceDeg: Number(distanceDeg.toFixed(1)),
+    pointerAngleDeg,
+    inCenter: false,
+    hintText:
+      parts.length > 0
+        ? parts.join(' · ')
+        : params.isVi
+          ? 'Sắp vào tâm ngắm'
+          : 'Almost centered',
+  };
+}
