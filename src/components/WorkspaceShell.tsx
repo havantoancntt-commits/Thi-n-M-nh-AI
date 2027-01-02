@@ -732,7 +732,7 @@ export default function WorkspaceShell({
         );
       case 'tu-vi':
         return tuVi ? (
-          <TuViScreen lang={lang} chart={tuVi} />
+          <TuViScreen lang={lang} chart={tuVi} birth={birth} />
         ) : (
           <BirthRequiredCard lang={lang} titleVi="Nhập ngày giờ sinh để lập lá số Tử Vi" titleEn="Enter birth data for Tử Vi chart" onNavigate={navigate} />
         );

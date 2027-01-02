@@ -4558,6 +4558,56 @@ var PALACE_NAMES = [
   "Phu Th\xEA",
   "Huynh \u0110\u1EC7"
 ];
+var BRANCH_ELEMENTS = {
+  0: "Th\u1EE7y",
+  // Tý
+  1: "Th\u1ED5",
+  // Sửu
+  2: "M\u1ED9c",
+  // Dần
+  3: "M\u1ED9c",
+  // Mão
+  4: "Th\u1ED5",
+  // Thìn
+  5: "H\u1ECFa",
+  // Tỵ
+  6: "H\u1ECFa",
+  // Ngọ
+  7: "Th\u1ED5",
+  // Mùi
+  8: "Kim",
+  // Thân
+  9: "Kim",
+  // Dậu
+  10: "Th\u1ED5",
+  // Tuất
+  11: "Th\u1EE7y"
+  // Hợi
+};
+var BRIGHTNESS_LABELS = {
+  M: "Mi\u1EBFu \u0111\u1ECBa",
+  V: "V\u01B0\u1EE3ng \u0111\u1ECBa",
+  \u0110: "\u0110\u1EAFc \u0111\u1ECBa",
+  B: "B\xECnh h\xF2a",
+  H: "H\xE3m \u0111\u1ECBa"
+};
+var MAIN_STAR_BRIGHTNESS = {
+  //                Tý   Sửu  Dần  Mão  Thìn Tỵ   Ngọ  Mùi  Thân Dậu  Tuất Hợi
+  "T\u1EED Vi": ["B", "\u0110", "M", "B", "V", "M", "M", "\u0110", "M", "B", "V", "B"],
+  "Thi\xEAn C\u01A1": ["\u0110", "\u0110", "H", "M", "M", "V", "\u0110", "\u0110", "V", "M", "M", "H"],
+  "Th\xE1i D\u01B0\u01A1ng": ["H", "\u0110", "V", "V", "V", "M", "M", "\u0110", "H", "H", "H", "H"],
+  "V\u0169 Kh\xFAc": ["V", "M", "V", "\u0110", "M", "H", "V", "M", "V", "\u0110", "M", "H"],
+  "Thi\xEAn \u0110\u1ED3ng": ["V", "H", "M", "\u0110", "H", "\u0110", "H", "H", "M", "H", "H", "\u0110"],
+  "Li\xEAm Trinh": ["V", "\u0110", "V", "H", "M", "H", "V", "\u0110", "V", "H", "M", "H"],
+  "Thi\xEAn Ph\u1EE7": ["M", "B", "M", "B", "V", "\u0110", "M", "\u0110", "M", "B", "V", "\u0110"],
+  "Th\xE1i \xC2m": ["V", "\u0110", "H", "H", "H", "H", "H", "\u0110", "V", "M", "M", "M"],
+  "Tham Lang": ["H", "M", "\u0110", "H", "V", "H", "H", "M", "\u0110", "H", "V", "H"],
+  "C\u1EF1 M\xF4n": ["V", "H", "V", "M", "H", "H", "V", "H", "\u0110", "M", "H", "\u0110"],
+  "Thi\xEAn T\u01B0\u1EDBng": ["V", "\u0110", "M", "H", "V", "\u0110", "V", "\u0110", "M", "H", "V", "\u0110"],
+  "Thi\xEAn L\u01B0\u01A1ng": ["V", "\u0110", "V", "V", "M", "H", "M", "\u0110", "V", "H", "M", "H"],
+  "Th\u1EA5t S\xE1t": ["M", "\u0110", "M", "H", "H", "V", "M", "\u0110", "M", "H", "H", "V"],
+  "Ph\xE1 Qu\xE2n": ["M", "V", "H", "H", "\u0110", "H", "M", "V", "H", "H", "\u0110", "H"]
+};
 var NAP_AM_ELEMENT_TO_CUC = {
   Th\u1EE7y: { name: "Th\u1EE7y Nh\u1ECB C\u1EE5c", num: 2 },
   M\u1ED9c: { name: "M\u1ED9c Tam C\u1EE5c", num: 3 },
@@ -4607,6 +4657,37 @@ var PALACE_THEMES = {
   "Phu Th\xEA": "C\xE1ch giao ti\u1EBFp, \u0111\u1ED3ng h\xE0nh v\xE0 duy tr\xEC cam k\u1EBFt trong quan h\u1EC7 th\xE2n thi\u1EBFt.",
   "Huynh \u0110\u1EC7": "M\u1ED1i li\xEAn k\u1EBFt ngang h\xE0ng v\u1EDBi anh ch\u1ECB em v\xE0 b\u1EA1n b\xE8 \u0111\u1ED3ng trang l\u1EE9a."
 };
+var THAI_TUE_RING = [
+  { name: "Th\xE1i Tu\u1EBF", nature: "Trung t\xEDnh", note: "Tr\u1ECDng t\xE2m n\u0103ng l\u01B0\u1EE3ng c\u1EE7a n\u0103m sinh, t\xEDnh ch\xEDnh danh v\xE0 nguy\xEAn t\u1EAFc." },
+  { name: "Thi\u1EBFu D\u01B0\u01A1ng", nature: "C\xE1t", note: "S\xE1ng su\u1ED1t, linh ho\u1EA1t v\xE0 c\xF3 tinh th\u1EA7n ti\u1EBFn th\u1EE7." },
+  { name: "Tang M\xF4n", nature: "C\u1EA7n l\u01B0u \xFD", note: "D\u1EC5 suy t\u01B0, lo l\u1EAFng; n\xEAn gi\u1EEF nh\u1ECBp ngh\u1EC9 ng\u01A1i v\xE0 chia s\u1EBB." },
+  { name: "Thi\u1EBFu \xC2m", nature: "C\xE1t", note: "\xD4n h\xF2a, bao dung v\xE0 d\u1EC5 t\u1EA1o thi\u1EC7n c\u1EA3m." },
+  { name: "Quan Ph\xF9", nature: "C\u1EA7n l\u01B0u \xFD", note: "Ch\xFA tr\u1ECDng gi\u1EA5y t\u1EDD, quy \u0111\u1ECBnh v\xE0 tr\xE1nh tranh lu\u1EADn c\u1EA3m t\xEDnh." },
+  { name: "T\u1EED Ph\xF9", nature: "C\u1EA7n l\u01B0u \xFD", note: "Nh\u1EAFc nh\u1EDF qu\u1EA3n tr\u1ECB k\u1EF3 v\u1ECDng v\xE0 gi\u1EEF s\u1EE9c b\u1EC1n t\xE2m l\xFD." },
+  { name: "Tu\u1EBF Ph\xE1", nature: "C\u1EA7n l\u01B0u \xFD", note: "Tinh th\u1EA7n \u0111\u1ED5i m\u1EDBi m\u1EA1nh, d\u1EC5 va ch\u1EA1m n\u1EBFp c\u0169 n\u1EBFu thi\u1EBFu kh\xE9o l\xE9o." },
+  { name: "Long \u0110\u1EE9c", nature: "C\xE1t", note: "\u0110\u1EE9c \u0111\u1ED9, gi\u1EA3i h\xF2a v\xE0 g\u1EB7p s\u1EF1 n\xE2ng \u0111\u1EE1 m\u1EC1m d\u1EBBo." },
+  { name: "B\u1EA1ch H\u1ED5", nature: "C\u1EA7n l\u01B0u \xFD", note: "\xDD ch\xED ki\xEAn c\u01B0\u1EDDng, ngh\u1ECB l\u1EF1c cao; c\u1EA7n tr\xE1nh qu\xE1 t\u1EA3i." },
+  { name: "Ph\xFAc \u0110\u1EE9c", nature: "C\xE1t", note: "L\u1EA1c quan, h\u01B0\u1EDBng thi\u1EC7n v\xE0 d\u1EC5 h\u1ED3i ph\u1EE5c tinh th\u1EA7n." },
+  { name: "\u0110i\u1EBFu Kh\xE1ch", nature: "C\u1EA7n l\u01B0u \xFD", note: "Nh\u1EAFc gi\u1EEF l\u1EDDi n\xF3i chu\u1EA9n m\u1EF1c v\xE0 ch\u0103m s\xF3c kh\xF4ng gian s\u1ED1ng." },
+  { name: "Tr\u1EF1c Ph\xF9", nature: "Trung t\xEDnh", note: "Th\u1EB3ng th\u1EAFn, trung th\u1EF1c v\xE0 chu\u1ED9ng s\u1EF1 minh b\u1EA1ch." }
+];
+var TRIET_BY_STEM = {
+  0: [8, 9],
+  5: [8, 9],
+  // Giáp Kỷ -> Thân Dậu
+  1: [6, 7],
+  6: [6, 7],
+  // Ất Canh -> Ngọ Mùi
+  2: [4, 5],
+  7: [4, 5],
+  // Bính Tân -> Thìn Tỵ
+  3: [2, 3],
+  8: [2, 3],
+  // Đinh Nhâm -> Dần Mão
+  4: [0, 1],
+  9: [0, 1]
+  // Mậu Quý -> Tý Sửu
+};
 function findTuViBranch(lunarDay, cuc) {
   let add = 0;
   let total = lunarDay;
@@ -4618,6 +4699,119 @@ function findTuViBranch(lunarDay, cuc) {
   const baseIdx = (2 + quotient - 1) % 12;
   if (add === 0) return baseIdx;
   return add % 2 === 0 ? (baseIdx + add) % 12 : (baseIdx - add + 12) % 12;
+}
+function getHoaLinhStarts(yearBranch) {
+  if ([2, 6, 10].includes(yearBranch)) return [1, 3];
+  if ([8, 0, 4].includes(yearBranch)) return [2, 10];
+  if ([5, 9, 1].includes(yearBranch)) return [3, 10];
+  return [9, 10];
+}
+function getTieuHanStart(yearBranch) {
+  if ([2, 6, 10].includes(yearBranch)) return 4;
+  if ([8, 0, 4].includes(yearBranch)) return 10;
+  if ([5, 9, 1].includes(yearBranch)) return 7;
+  return 1;
+}
+function getCoQuaBranches(yearBranch) {
+  if ([11, 0, 1].includes(yearBranch)) return [2, 10];
+  if ([2, 3, 4].includes(yearBranch)) return [5, 1];
+  if ([5, 6, 7].includes(yearBranch)) return [8, 4];
+  return [11, 7];
+}
+function detectClassicalPatterns(palaces, menhBranch) {
+  const patterns = [];
+  const tptcIdx = [menhBranch, (menhBranch + 4) % 12, (menhBranch + 8) % 12, (menhBranch + 6) % 12];
+  const tptcMain = /* @__PURE__ */ new Set();
+  const tptcAll = /* @__PURE__ */ new Set();
+  for (const idx of tptcIdx) {
+    for (const s of palaces[idx].stars) {
+      tptcAll.add(s.name);
+      if (s.group === "Ch\xEDnh tinh") tptcMain.add(s.name);
+    }
+  }
+  const menhPal = palaces[menhBranch];
+  const menhMain = menhPal.stars.filter((s) => s.group === "Ch\xEDnh tinh").map((s) => s.name);
+  if (menhMain.length === 0) {
+    patterns.push({
+      name: "M\u1EC7nh V\xF4 Ch\xEDnh Di\u1EC7u",
+      category: "C\u1EA5u tr\xFAc",
+      palaces: ["M\u1EC7nh", "Thi\xEAn Di"],
+      summary: "Cung M\u1EC7nh kh\xF4ng c\xF3 ch\xEDnh tinh \u0111\xF3ng tr\u1EF1c ti\u1EBFp \u2014 mang t\xEDnh linh ho\u1EA1t th\xEDch \u1EE9ng cao, n\xEAn tham chi\u1EBFu sao \u0111\u1ED1i cung Thi\xEAn Di v\xE0 v\xF2ng \u0110\u1EA1i V\u1EADn."
+    });
+  }
+  if (["T\u1EED Vi", "Thi\xEAn Ph\u1EE7", "V\u0169 Kh\xFAc", "Thi\xEAn T\u01B0\u1EDBng"].filter((s) => tptcMain.has(s)).length >= 3) {
+    patterns.push({
+      name: "T\u1EED Ph\u1EE7 V\u0169 T\u01B0\u1EDBng",
+      category: "C\xE1t c\xE1ch",
+      palaces: ["M\u1EC7nh", "Quan L\u1ED9c", "T\xE0i B\u1EA1ch"],
+      summary: "C\u1EA5u tr\xFAc bi\u1EC3u t\u01B0\u1EE3ng cho n\u0103ng l\u1EF1c qu\u1EA3n tr\u1ECB, t\xEDnh t\u1ED5 ch\u1EE9c, uy t\xEDn v\xE0 kh\u1EA3 n\u0103ng x\xE2y d\u1EF1ng h\u1EC7 th\u1ED1ng b\u1EC1n v\u1EEFng."
+    });
+  }
+  if (["Th\u1EA5t S\xE1t", "Ph\xE1 Qu\xE2n", "Tham Lang"].filter((s) => tptcMain.has(s)).length >= 2 && menhMain.some((m) => ["Th\u1EA5t S\xE1t", "Ph\xE1 Qu\xE2n", "Tham Lang"].includes(m))) {
+    patterns.push({
+      name: "S\xE1t Ph\xE1 Tham",
+      category: "C\u1EA5u tr\xFAc",
+      palaces: ["M\u1EC7nh", "Quan L\u1ED9c", "T\xE0i B\u1EA1ch"],
+      summary: "Kh\xED ch\u1EA5t ti\xEAn phong, \u01B0a \u0111\u1ED5i m\u1EDBi v\xE0 th\xEDch nghi t\u1ED1t v\u1EDBi bi\u1EBFn \u0111\u1ED9ng; ph\xE1t huy m\u1EA1nh khi c\xF3 k\u1EF7 lu\u1EADt qu\u1EA3n tr\u1ECB r\u1EE7i ro r\xF5 r\xE0ng."
+    });
+  }
+  if (["Thi\xEAn C\u01A1", "Th\xE1i \xC2m", "Thi\xEAn \u0110\u1ED3ng", "Thi\xEAn L\u01B0\u01A1ng"].filter((s) => tptcMain.has(s)).length >= 3) {
+    patterns.push({
+      name: "C\u01A1 Nguy\u1EC7t \u0110\u1ED3ng L\u01B0\u01A1ng",
+      category: "C\xE1t c\xE1ch",
+      palaces: ["M\u1EC7nh", "Quan L\u1ED9c", "T\xE0i B\u1EA1ch"],
+      summary: "C\u1EA5u tr\xFAc t\u01B0\u1EE3ng tr\u01B0ng cho t\u01B0 duy chi\u1EBFn l\u01B0\u1EE3c, chuy\xEAn m\xF4n s\xE2u, c\u1ED1 v\u1EA5n v\xE0 ph\xE1t tri\u1EC3n \u1ED5n \u0111\u1ECBnh theo chi\u1EC1u d\xE0i th\u1EDDi gian."
+    });
+  }
+  if (tptcMain.has("C\u1EF1 M\xF4n") && tptcMain.has("Th\xE1i D\u01B0\u01A1ng")) {
+    patterns.push({
+      name: "C\u1EF1 Nh\u1EADt \u0110\u1ED3ng L\xE2m / H\u1ED9i Chi\u1EBFu",
+      category: "C\xE1t c\xE1ch",
+      palaces: ["M\u1EC7nh", "Thi\xEAn Di"],
+      summary: "Bi\u1EC3u t\u01B0\u1EE3ng n\u0103ng l\u1EF1c ng\xF4n ng\u1EEF, ph\u1EA3n bi\u1EC7n minh b\u1EA1ch v\xE0 kh\u1EA3 n\u0103ng tr\xECnh b\xE0y, truy\u1EC1n \u0111\u1EA1t tr\u01B0\u1EDBc t\u1EADp th\u1EC3."
+    });
+  }
+  if (tptcAll.has("L\u1ED9c T\u1ED3n") && tptcAll.has("H\xF3a L\u1ED9c")) {
+    patterns.push({
+      name: "Song L\u1ED9c Tri\u1EC1u Vi\xEAn",
+      category: "C\xE1t c\xE1ch",
+      palaces: ["Tam Ph\u01B0\u01A1ng M\u1EC7nh"],
+      summary: "L\u1ED9c T\u1ED3n v\xE0 H\xF3a L\u1ED9c c\xF9ng h\u1ED9i chi\u1EBFu \u2014 bi\u1EC3u t\u01B0\u1EE3ng t\u01B0 duy t\xEDch l\u0169y, nh\u1EA1y b\xE9n c\u01A1 h\u1ED9i v\xE0 tr\xE2n tr\u1ECDng gi\xE1 tr\u1ECB th\u1EF1c ch\u1EA5t."
+    });
+  }
+  if (tptcAll.has("L\u1ED9c T\u1ED3n") && tptcAll.has("Thi\xEAn M\xE3")) {
+    patterns.push({
+      name: "L\u1ED9c M\xE3 Giao Tr\xEC",
+      category: "C\xE1t c\xE1ch",
+      palaces: ["Tam Ph\u01B0\u01A1ng M\u1EC7nh"],
+      summary: "G\u1EAFn v\u1EDBi tinh th\u1EA7n ch\u1EE7 \u0111\u1ED9ng d\u1ECBch chuy\u1EC3n, m\u1EDF r\u1ED9ng c\u01A1 h\u1ED9i th\xF4ng qua h\u1ECDc h\u1ECFi v\xE0 h\u1EE3p t\xE1c \u0111a v\xF9ng."
+    });
+  }
+  if (tptcAll.has("V\u0103n X\u01B0\u01A1ng") && tptcAll.has("V\u0103n Kh\xFAc")) {
+    patterns.push({
+      name: "X\u01B0\u01A1ng Kh\xFAc H\u1ED9i Chi\u1EBFu",
+      category: "C\xE1t c\xE1ch",
+      palaces: ["Tam Ph\u01B0\u01A1ng M\u1EC7nh"],
+      summary: "H\u1ED7 tr\u1EE3 t\u01B0 duy h\u1ECDc thu\u1EADt, kh\u1EA3 n\u0103ng th\u1EA9m m\u1EF9 v\xE0 vi\u1EBFt l\xE1ch truy\u1EC1n c\u1EA3m h\u1EE9ng."
+    });
+  }
+  if (tptcAll.has("\u0110\u1ECBa Kh\xF4ng") && tptcAll.has("\u0110\u1ECBa Ki\u1EBFp")) {
+    patterns.push({
+      name: "Kh\xF4ng Ki\u1EBFp H\u1ED9i Tam Ph\u01B0\u01A1ng",
+      category: "C\u1EA7n l\u01B0u \xFD",
+      palaces: ["Tam Ph\u01B0\u01A1ng M\u1EC7nh"],
+      summary: "T\u01B0 duy \u0111\u1ED9t ph\xE1 kh\xE1c l\u1ED1i m\xF2n nh\u01B0ng d\u1EC5 bi\u1EBFn \u0111\u1ED9ng b\u1EA5t ng\u1EDD \u2014 n\xEAn lu\xF4n c\xF3 ph\u01B0\u01A1ng \xE1n d\u1EF1 ph\xF2ng th\u1EF1c t\u1EBF."
+    });
+  }
+  if (tptcMain.has("Tham Lang") && (tptcAll.has("H\u1ECFa Tinh") || tptcAll.has("Linh Tinh"))) {
+    patterns.push({
+      name: "H\u1ECFa/Linh Tham T\u01B0\u01A1ng H\u1ED9i",
+      category: "C\u1EA5u tr\xFAc",
+      palaces: ["Tam Ph\u01B0\u01A1ng M\u1EC7nh"],
+      summary: "N\u0103ng l\u01B0\u1EE3ng h\xE0nh \u0111\u1ED9ng nhanh v\xE0 b\u1EE9t ph\xE1 m\u1EA1nh m\u1EBD \u2014 c\u1EA7n neo gi\u1EEF m\u1EE5c ti\xEAu d\xE0i h\u1EA1n \u0111\u1EC3 b\u1EC1n v\u1EEFng."
+    });
+  }
+  return patterns;
 }
 function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).getFullYear()) {
   const tz = profile.timezoneOffsetHours ?? 7;
@@ -4645,6 +4839,14 @@ function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).get
   const isYangYear = yearSB.stem % 2 === 0;
   const isClockwise = profile.genderConvention === "male" && isYangYear || profile.genderConvention === "female" && !isYangYear;
   const dir = isClockwise ? 1 : -1;
+  const giapStart = (yearSB.branch - yearSB.stem + 12) % 12;
+  const tuanIdx = [(giapStart + 10) % 12, (giapStart + 11) % 12];
+  const trietIdx = TRIET_BY_STEM[yearSB.stem] ?? [8, 9];
+  const ageVirtual = Math.max(1, referenceYear - lunar.year + 1);
+  const refYearSB = getYearStemBranchByLunar(referenceYear);
+  const annualBranchIdx = refYearSB.branch;
+  const tieuHanStart = getTieuHanStart(yearSB.branch);
+  const tieuHanIdx = profile.genderConvention === "male" ? (tieuHanStart + ageVirtual - 1) % 12 : ((tieuHanStart - (ageVirtual - 1)) % 12 + 12) % 12;
   const TRANG_SINH_STAGES = [
     "Tr\xE0ng Sinh",
     "M\u1ED9c D\u1EE5c",
@@ -4671,13 +4873,24 @@ function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).get
     const palaceIdx = (b - menhBranch + 12) % 12;
     const stepsFromMenh = ((b - menhBranch) * dir + 24) % 12;
     const tsOffset = ((b - tsStart) * dir + 24) % 12;
+    const stemOffsetFromDan = (b - 2 + 12) % 12;
+    const palaceStem = (firstMonthStem + stemOffsetFromDan) % 10;
+    const majorLimitStartAge = cucInfo.num + stepsFromMenh * 10;
+    const isCurrentMajorLimit = ageVirtual >= majorLimitStartAge && ageVirtual <= majorLimitStartAge + 9;
     return {
       branchIdx: b,
       branchName: EARTHLY_BRANCHES[b],
+      palaceCanChi: `${HEAVENLY_STEMS[palaceStem]} ${EARTHLY_BRANCHES[b]}`,
+      element: BRANCH_ELEMENTS[b] ?? "Th\u1ED5",
       palaceName: PALACE_NAMES[palaceIdx],
       isMenh: b === menhBranch,
       isThan: b === thanBranch,
-      majorLimitStartAge: cucInfo.num + stepsFromMenh * 10,
+      hasTuan: tuanIdx.includes(b),
+      hasTriet: trietIdx.includes(b),
+      isCurrentMajorLimit,
+      isAnnualLimit: b === annualBranchIdx,
+      isTieuHan: b === tieuHanIdx,
+      majorLimitStartAge,
       trangSinhStage: TRANG_SINH_STAGES[tsOffset],
       stars: [],
       themeSummary: PALACE_THEMES[PALACE_NAMES[palaceIdx]] ?? ""
@@ -4685,6 +4898,16 @@ function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).get
   });
   const addStar = (branch, star) => {
     const idx = (branch % 12 + 12) % 12;
+    const table = MAIN_STAR_BRIGHTNESS[star.name];
+    if (table && star.group === "Ch\xEDnh tinh") {
+      const code = table[idx];
+      palaces[idx].stars.push({
+        ...star,
+        brightness: code,
+        brightnessLabel: BRIGHTNESS_LABELS[code]
+      });
+      return;
+    }
     palaces[idx].stars.push(star);
   };
   addStar(tuViBranch, { name: "T\u1EED Vi", group: "Ch\xEDnh tinh", nature: "C\xE1t", note: "Sao trung t\xE2m t\u01B0\u1EE3ng tr\u01B0ng cho t\u1ED5 ch\u1EE9c, tr\xE1ch nhi\u1EC7m v\xE0 \u0111\u1ECBnh h\u01B0\u1EDBng." });
@@ -4736,18 +4959,33 @@ function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).get
   const [khoiB, vietB] = KHOI_VIET[yearSB.stem] ?? [1, 7];
   addStar(khoiB, { name: "Thi\xEAn Kh\xF4i", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "C\u01A1 h\u1ED9i n\xE2ng \u0111\u1EE1, qu\xFD nh\xE2n hi\u1EC3n l\u1ED9." });
   addStar(vietB, { name: "Thi\xEAn Vi\u1EC7t", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "S\u1EF1 tr\u1EE3 l\u1EF1c \xE2m th\u1EA7m v\xE0 \u0111\xFAng th\u1EDDi \u0111i\u1EC3m." });
+  const [hoaStart, linhStart] = getHoaLinhStarts(yearSB.branch);
+  addStar(hoaStart + dir * hourBranch, { name: "H\u1ECFa Tinh", group: "Ph\u1EE5 tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "T\u1ED1c \u0111\u1ED9, nhi\u1EC7t huy\u1EBFt b\xF9ng ph\xE1t; l\u01B0u \xFD tr\xE1nh n\xF3ng v\u1ED9i." });
+  addStar(linhStart - dir * hourBranch, { name: "Linh Tinh", group: "Ph\u1EE5 tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "Tr\u1EF1c gi\xE1c nh\u1EA1y, n\u1ED9i l\u1EF1c b\u1EC1n; c\u1EA7n gi\u1EA3i t\u1ECFa \xE1p l\u1EF1c \xE2m \u1EC9." });
+  addStar(11 + hourBranch, { name: "\u0110\u1ECBa Ki\u1EBFp", group: "Ph\u1EE5 tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "\u0110\u1ED9t bi\u1EBFn b\u1EA5t ng\u1EDD, c\u1EA7n d\u1EF1 ph\xF2ng r\u1EE7i ro c\u1EA9n tr\u1ECDng." });
+  addStar(11 - hourBranch, { name: "\u0110\u1ECBa Kh\xF4ng", group: "Ph\u1EE5 tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "T\u01B0 duy kh\xE1c l\u1ED1i m\xF2n; tr\xE1nh quy\u1EBFt \u0111\u1ECBnh thi\u1EBFu d\u1EEF ki\u1EC7n." });
   const thienMaB = [2, 6, 10].includes(yearSB.branch) ? 8 : [8, 0, 4].includes(yearSB.branch) ? 2 : [5, 9, 1].includes(yearSB.branch) ? 11 : 5;
   const daoHoaB = [2, 6, 10].includes(yearSB.branch) ? 3 : [8, 0, 4].includes(yearSB.branch) ? 9 : [5, 9, 1].includes(yearSB.branch) ? 6 : 0;
   const hongLoanB = (3 - yearSB.branch + 12) % 12;
-  const thienHyB = (hongLoanB + 6) % 12;
   addStar(thienMaB, { name: "Thi\xEAn M\xE3", group: "Ph\u1EE5 tinh", nature: "Trung t\xEDnh", note: "Bi\u1EC3u t\u01B0\u1EE3ng v\u1EADn \u0111\u1ED9ng, c\xF4ng t\xE1c xa v\xE0 chuy\u1EC3n d\u1ECBch." });
   addStar(daoHoaB, { name: "\u0110\xE0o Hoa", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "Th\u1EA9m m\u1EF9, s\u1EE9c h\xFAt v\xE0 giao ti\u1EBFp m\u1EC1m d\u1EBBo." });
   addStar(hongLoanB, { name: "H\u1ED3ng Loan", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "H\xF2a kh\xED, nh\xE2n duy\xEAn v\xE0 s\u1EF1 \u0111\xF3n nh\u1EADn." });
-  addStar(thienHyB, { name: "Thi\xEAn H\u1EF7", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "Tin vui, tinh th\u1EA7n l\u1EA1c quan v\xE0 g\u1EAFn k\u1EBFt." });
-  const diaKiepB = (11 + hourBranch) % 12;
-  const diaKhongB = (11 - hourBranch + 12) % 12;
-  addStar(diaKiepB, { name: "\u0110\u1ECBa Ki\u1EBFp", group: "Ph\u1EE5 tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "\u0110\u1ED9t bi\u1EBFn b\u1EA5t ng\u1EDD, c\u1EA7n d\u1EF1 ph\xF2ng r\u1EE7i ro c\u1EA9n tr\u1ECDng." });
-  addStar(diaKhongB, { name: "\u0110\u1ECBa Kh\xF4ng", group: "Ph\u1EE5 tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "T\u01B0 duy kh\xE1c l\u1ED1i m\xF2n; tr\xE1nh quy\u1EBFt \u0111\u1ECBnh thi\u1EBFu d\u1EEF ki\u1EC7n." });
+  addStar(hongLoanB + 6, { name: "Thi\xEAn H\u1EF7", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "Tin vui, tinh th\u1EA7n l\u1EA1c quan v\xE0 g\u1EAFn k\u1EBFt." });
+  addStar(4 + yearSB.branch, { name: "Long Tr\xEC", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "Tinh t\u1EBF, kh\xE9o l\xE9o v\xE0 gu th\u1EA9m m\u1EF9 s\xE2u." });
+  addStar(10 - yearSB.branch, { name: "Ph\u01B0\u1EE3ng C\xE1c", group: "Ph\u1EE5 tinh", nature: "C\xE1t", note: "Phong th\xE1i ch\u1EC9n chu v\xE0 kh\u1EA3 n\u0103ng t\u1ED5 ch\u1EE9c kh\xF4ng gian." });
+  addStar(6 - yearSB.branch, { name: "Thi\xEAn Kh\u1ED1c", group: "Ph\u1EE5 tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "C\u1EA3m x\xFAc s\xE2u l\u1EAFng, d\u1EC5 nh\u1EA1y c\u1EA3m tr\u01B0\u1EDBc thay \u0111\u1ED5i." });
+  addStar(6 + yearSB.branch, { name: "Thi\xEAn H\u01B0", group: "Ph\u1EE5 tinh", nature: "C\u1EA7n l\u01B0u \xFD", note: "Nh\u1EAFc gi\u1EEF t\xEDnh th\u1EF1c t\u1EBF v\xE0 ki\u1EC3m ch\u1EE9ng k\u1EF3 v\u1ECDng." });
+  const [coB, quaB] = getCoQuaBranches(yearSB.branch);
+  addStar(coB, { name: "C\xF4 Th\u1EA7n", group: "Ph\u1EE5 tinh", nature: "Trung t\xEDnh", note: "\u01AFa kh\xF4ng gian \u0111\u1ED9c l\u1EADp, t\u1EF1 ch\u1EE7 n\u1ED9i t\xE2m." });
+  addStar(quaB, { name: "Qu\u1EA3 T\xFA", group: "Ph\u1EE5 tinh", nature: "Trung t\xEDnh", note: "K\xEDn \u0111\xE1o, ch\u1ECDn l\u1ECDc k\u1EF9 trong k\u1EBFt n\u1ED1i th\xE2n thi\u1EBFt." });
+  THAI_TUE_RING.forEach((st, idx) => {
+    addStar(yearSB.branch + idx, {
+      name: st.name,
+      group: "Ph\u1EE5 tinh",
+      nature: st.nature,
+      note: st.note
+    });
+  });
   const hoaStars = TU_HOA_TABLE[yearSB.stem];
   const hoaLabels = ["H\xF3a L\u1ED9c", "H\xF3a Quy\u1EC1n", "H\xF3a Khoa", "H\xF3a K\u1EF5"];
   const tuHoa = hoaLabels.map((label, i) => {
@@ -4808,19 +5046,23 @@ function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).get
       mainStars: pal.stars.filter((s) => s.group === "Ch\xEDnh tinh").map((s) => s.name)
     };
   });
-  const refYearSB = getYearStemBranchByLunar(referenceYear);
+  const currentMajorLimitPalace = palaces.find((p) => p.isCurrentMajorLimit) ?? null;
+  const classicalPatterns = detectClassicalPatterns(palaces, menhBranch);
   const amDuongLabel = `${isYangYear ? "D\u01B0\u01A1ng" : "\xC2m"} ${profile.genderConvention === "male" ? "Nam" : "N\u1EEF"} (${isClockwise ? "Thu\u1EADn h\xE0nh" : "Ngh\u1ECBch h\xE0nh"})`;
   const notes = [
     `Chuy\u1EC3n \u0111\u1ED5i l\u1ECBch \xE2m theo m\xFAi gi\u1EDD UTC${tz >= 0 ? "+" : ""}${tz} (hi\u1EC7u ch\u1EC9nh H\u1ED3 Ng\u1ECDc \u0110\u1EE9c / Jean Meeus).`,
-    `\xC1p d\u1EE5ng quy \u01B0\u1EDBc Nam Ph\xE1i ph\u1ED5 th\xF4ng v\u1EDBi 14 Ch\xEDnh Tinh, 15 Ph\u1EE5 Tinh tr\u1ECDng y\u1EBFu (L\u1ED9c\u2013K\xECnh\u2013\u0110\xE0, Kh\xF4i\u2013Vi\u1EC7t, M\xE3, \u0110\xE0o\u2013H\u1ED3ng\u2013H\u1EF7, Kh\xF4ng\u2013Ki\u1EBFp, T\u1EA3\u2013H\u1EEFu, X\u01B0\u01A1ng\u2013Kh\xFAc), V\xF2ng Tr\xE0ng Sinh v\xE0 T\u1EE9 H\xF3a theo Thi\xEAn Can n\u0103m sinh (${HEAVENLY_STEMS[yearSB.stem]}).`,
-    "L\xE1 s\u1ED1 T\u1EED Vi l\xE0 h\u1EC7 th\u1ED1ng bi\u1EC3u t\u01B0\u1EE3ng v\u0103n h\xF3a ph\u01B0\u01A1ng \u0110\xF4ng, kh\xF4ng d\xF9ng \u0111\u1EC3 kh\u1EB3ng \u0111\u1ECBnh ch\u1EAFc ch\u1EAFn s\u1EE9c kh\u1ECFe, tu\u1ED5i th\u1ECD hay s\u1ED1 ph\u1EADn c\u1ED1 \u0111\u1ECBnh."
+    `\xC1p d\u1EE5ng quy \u01B0\u1EDBc Nam Ph\xE1i chu\u1EA9n m\u1EF1c: 14 Ch\xEDnh Tinh k\xE8m \u0111\u1ED9 s\xE1ng Mi\u1EBFu\u2013V\u01B0\u1EE3ng\u2013\u0110\u1EAFc\u2013B\xECnh\u2013H\xE3m, L\u1EE5c C\xE1t, L\u1EE5c S\xE1t, V\xF2ng Th\xE1i Tu\u1EBF (12 sao), V\xF2ng Tr\xE0ng Sinh, T\u1EE9 H\xF3a theo Thi\xEAn Can n\u0103m sinh (${HEAVENLY_STEMS[yearSB.stem]}), Tu\u1EA7n/Tri\u1EC7t, \u0110\u1EA1i V\u1EADn v\xE0 Ti\u1EC3u H\u1EA1n n\u0103m ${referenceYear}.`,
+    "L\xE1 s\u1ED1 T\u1EED Vi l\xE0 h\u1EC7 th\u1ED1ng bi\u1EC3u t\u01B0\u1EE3ng v\u0103n h\xF3a ph\u01B0\u01A1ng \u0110\xF4ng \u0111\u1EC3 t\u1EF1 chi\xEAm nghi\u1EC7m \u2014 kh\xF4ng kh\u1EB3ng \u0111\u1ECBnh ch\u1EAFc ch\u1EAFn t\u01B0\u01A1ng lai, s\u1EE9c kh\u1ECFe hay t\xE0i v\u1EADn."
   ];
   if (profile.timeCertainty !== "exact") {
     notes.push("C\u1EA3nh b\xE1o: Gi\u1EDD sinh ch\u01B0a x\xE1c \u0111\u1ECBnh ch\u1EAFc ch\u1EAFn \u2014 v\u1ECB tr\xED cung M\u1EC7nh, Th\xE2n v\xE0 ph\xE2n b\u1ED1 14 ch\xEDnh tinh c\xF3 th\u1EC3 thay \u0111\u1ED5i sang gi\u1EDD li\u1EC1n k\u1EC1.");
   }
   return {
-    school: "T\u1EED Vi \u0110\u1EA9u S\u1ED1 \u2014 Nam Ph\xE1i Ph\u1ED5 Th\xF4ng",
+    school: "T\u1EED Vi \u0110\u1EA9u S\u1ED1 \u2014 Nam Ph\xE1i Chu\u1EA9n M\u1EF1c",
     epistemicClass: "SYMBOLIC",
+    referenceYear,
+    birthYearLunar: lunar.year,
+    ageVirtual,
     lunarDateLabel: `${String(lunar.day).padStart(2, "0")}/${String(lunar.month).padStart(2, "0")}${lunar.isLeap ? " (nhu\u1EADn)" : ""}/${lunar.year} \xC2L`,
     yearCanChi: getStemBranchLabel(yearSB.stem, yearSB.branch),
     napAm: getNapAm(yearSB.stem, yearSB.branch),
@@ -4832,12 +5074,17 @@ function calculateTuVi(profile, referenceYear = (/* @__PURE__ */ new Date()).get
     tuViStarBranchName: EARTHLY_BRANCHES[tuViBranch],
     chuMenhStar,
     chuThanStar,
+    tuanBranches: [EARTHLY_BRANCHES[tuanIdx[0]], EARTHLY_BRANCHES[tuanIdx[1]]],
+    trietBranches: [EARTHLY_BRANCHES[trietIdx[0]], EARTHLY_BRANCHES[trietIdx[1]]],
+    currentMajorLimitBranch: currentMajorLimitPalace?.branchName ?? null,
+    tieuHanBranch: EARTHLY_BRANCHES[tieuHanIdx],
+    classicalPatterns,
     tamPhuongTuChinh,
     tuHoa,
     palaces,
-    annualLimitBranch: EARTHLY_BRANCHES[refYearSB.branch],
+    annualLimitBranch: EARTHLY_BRANCHES[annualBranchIdx],
     notes,
-    ruleSource: "T\u1EED Vi \u0110\u1EA9u S\u1ED1 Nam Ph\xE1i (M\u1EC7nh/Th\xE2n/C\u1EE5c/14 Ch\xEDnh Tinh/15 Ph\u1EE5 Tinh/Tr\xE0ng Sinh/T\u1EE9 H\xF3a) \xB7 L\u1ECBch \xE2m Vi\u1EC7t Nam UTC+7"
+    ruleSource: "T\u1EED Vi \u0110\u1EA9u S\u1ED1 Nam Ph\xE1i (M\u1EC7nh/Th\xE2n/C\u1EE5c/14 Ch\xEDnh Tinh + \u0110\u1ED9 s\xE1ng/L\u1EE5c C\xE1t/L\u1EE5c S\xE1t/Th\xE1i Tu\u1EBF/Tr\xE0ng Sinh/T\u1EE9 H\xF3a/Tu\u1EA7n Tri\u1EC7t) \xB7 L\u1ECBch \xE2m Vi\u1EC7t Nam UTC+7"
   };
 }
 

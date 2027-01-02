@@ -682,6 +682,126 @@
   ],
   "visitEvents": [
     {
+      "id": "9d1c2018-4f20-4eaf-95e2-a0c8b1974034",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "bat-tu",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:23:59.428Z"
+    },
+    {
+      "id": "9fa75afd-3a71-4c53-bba9-89bcfaa3b8ac",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:23:42.972Z"
+    },
+    {
+      "id": "68b7392e-511d-4bbe-bccd-4ec931db752d",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "report",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:23:12.314Z"
+    },
+    {
+      "id": "e1d4f8b8-2e5a-43cf-aa94-ac2d7047bb4f",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "settings",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:22:49.240Z"
+    },
+    {
+      "id": "76bd110b-064e-4009-9806-f101435c7ccc",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "element-lens",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:22:32.371Z"
+    },
+    {
+      "id": "70e34301-d515-493f-8995-ff6a5eb75d97",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "sky-dome",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:22:18.676Z"
+    },
+    {
+      "id": "20f3b9f3-b606-49e1-8e8f-6ad1e95856cd",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "solar-compass",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:22:08.682Z"
+    },
+    {
+      "id": "4feb223c-2a25-4437-8cd8-434eb41820c4",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:20:13.708Z"
+    },
+    {
+      "id": "4820feff-2574-44b7-9f39-9bbcc0f3ed06",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "pattern-radar",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:20:08.380Z"
+    },
+    {
+      "id": "07c49231-36ff-4611-9f3b-5de816e597f2",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "solar-compass",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:18:44.047Z"
+    },
+    {
+      "id": "e5d38c9f-03c1-42c5-a7c1-aa1c208fa59a",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "decade-map",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:18:36.717Z"
+    },
+    {
+      "id": "53a0842b-c85b-484c-a2ed-c78cba28fd4f",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:17:48.199Z"
+    },
+    {
       "id": "26e317ac-2c46-4224-91d5-a9837bf14988",
       "sessionHash": "69b1aa2eb7495f4c",
       "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
@@ -9618,18 +9738,9 @@
     "2027-01-01": 1,
     "2027-01-02": 1
   },
-  "activePresence": [
-    {
-      "sessionHash": "69b1aa2eb7495f4c",
-      "screen": "synthesis",
-      "device": "mobile",
-      "lang": "vi",
-      "authenticated": true,
-      "lastSeenMs": 1798877667229
-    }
-  ],
+  "activePresence": [],
   "archivedVisitsBeforeWindow": 0,
-  "totalScreenViewsLifetime": 877,
+  "totalScreenViewsLifetime": 889,
   "lastVisitCountedBySession": {
     "69b1aa2eb7495f4c": 1798877020507
   },

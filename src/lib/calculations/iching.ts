@@ -5,6 +5,8 @@
  * and moving lines (Hào Động).
  */
 
+import { convertSolarToLunar, getHourBranchIndex, getYearStemBranchByLunar } from './calendar';
+
 export interface Trigram {
   id: number;
   binary: string; // bottom -> top
@@ -114,6 +116,36 @@ export function findHexagramByBits(bitsBottomToTop: string): HexagramEntry {
 }
 
 export type LineValue = 6 | 7 | 8 | 9; // 6=Old Yin(moving), 7=Young Yang, 8=Young Yin, 9=Old Yang(moving)
+export type LucThan = 'Phụ Mẫu' | 'Huynh Đệ' | 'Tử Tôn' | 'Thê Tài' | 'Quan Quỷ';
+
+export interface EightPalaceInfo {
+  palaceBinary: string;
+  palaceName: string;
+  palaceElement: string;
+  generationIndex: number; // 0..7
+  generationLabel: string; // Bát Thuần, Nhất Thế..Quy Hồn
+  theLine: number; // 1..6
+  ungLine: number; // 1..6
+}
+
+export interface HexagramLineDetail {
+  position: 1 | 2 | 3 | 4 | 5 | 6;
+  labelVi: string;
+  positionSymbol: string; // e.g. 'Sơ Cửu', 'Lục Nhị'
+  value: LineValue;
+  isYang: boolean;
+  isMoving: boolean;
+  canChi: string; // Canonical Kinh Phòng Nạp Giáp
+  element: string;
+  lucThan: LucThan;
+  roleBadge: 'Thế' | 'Ứng' | null;
+}
+
+export interface EnrichedHexagram extends HexagramEntry {
+  lowerTrigram: Trigram;
+  upperTrigram: Trigram;
+  bits: string;
+}
 
 export interface IChingCastingResult {
   epistemicClass: 'SYMBOLIC';
@@ -121,9 +153,13 @@ export interface IChingCastingResult {
   method: string;
   lines: LineValue[]; // index 0 = Hào 1 (bottom) .. index 5 = Hào 6 (top)
   movingLineIndices: number[]; // 1-based [1..6]
-  primaryHexagram: HexagramEntry & { lowerTrigram: Trigram; upperTrigram: Trigram; bits: string };
-  transformedHexagram: HexagramEntry & { lowerTrigram: Trigram; upperTrigram: Trigram; bits: string };
-  nuclearHexagram: HexagramEntry & { lowerTrigram: Trigram; upperTrigram: Trigram; bits: string };
+  primaryHexagram: EnrichedHexagram;
+  transformedHexagram: EnrichedHexagram;
+  nuclearHexagram: EnrichedHexagram;
+  oppositeHexagram: EnrichedHexagram; // Quẻ Thác (invert all 6 lines)
+  reverseHexagram: EnrichedHexagram; // Quẻ Tống (turn upside down)
+  eightPalace: EightPalaceInfo;
+  lineDetails: HexagramLineDetail[];
   elementDynamic: { relation: string; note: string };
   yangCount: number;
   yinCount: number;
@@ -132,6 +168,107 @@ export interface IChingCastingResult {
 }
 
 const ELEMENT_ORDER_IC = ['Mộc', 'Hỏa', 'Thổ', 'Kim', 'Thủy'] as const;
+
+const LINE_NAMES_VI = ['Sơ hào', 'Nhị hào', 'Tam hào', 'Tứ hào', 'Ngũ hào', 'Thượng hào'] as const;
+const LINE_CLASSICAL_POS = ['Sơ', 'Nhị', 'Tam', 'Tứ', 'Ngũ', 'Thượng'] as const;
+
+const GENERATION_LABELS = [
+  'Bát Thuần', 'Nhất Thế', 'Nhị Thế', 'Tam Thế',
+  'Tứ Thế', 'Ngũ Thế', 'Du Hồn', 'Quy Hồn',
+] as const;
+
+const THE_UNG_BY_GEN: ReadonlyArray<[number, number]> = [
+  [6, 3], [1, 4], [2, 5], [3, 6], [4, 1], [5, 2], [4, 1], [3, 6],
+];
+
+// Canonical Kinh Phòng Nạp Giáp (bottom -> top for lower [0..2] and upper [3..5])
+const NAP_GIAP_LOWER: Record<string, [string, string, string]> = {
+  '111': ['Giáp Tý', 'Giáp Dần', 'Giáp Thìn'],
+  '010': ['Mậu Dần', 'Mậu Thìn', 'Mậu Ngọ'],
+  '001': ['Bính Thìn', 'Bính Ngọ', 'Bính Thân'],
+  '100': ['Canh Tý', 'Canh Dần', 'Canh Thìn'],
+  '011': ['Tân Sửu', 'Tân Hợi', 'Tân Dậu'],
+  '101': ['Kỷ Mão', 'Kỷ Sửu', 'Kỷ Hợi'],
+  '000': ['Ất Mùi', 'Ất Tỵ', 'Ất Mão'],
+  '110': ['Đinh Tỵ', 'Đinh Mão', 'Đinh Sửu'],
+};
+
+const NAP_GIAP_UPPER: Record<string, [string, string, string]> = {
+  '111': ['Nhâm Ngọ', 'Nhâm Thân', 'Nhâm Tuất'],
+  '010': ['Mậu Thân', 'Mậu Tuất', 'Mậu Tý'],
+  '001': ['Bính Tuất', 'Bính Tý', 'Bính Dần'],
+  '100': ['Canh Ngọ', 'Canh Thân', 'Canh Tuất'],
+  '011': ['Tân Mùi', 'Tân Tỵ', 'Tân Mão'],
+  '101': ['Kỷ Dậu', 'Kỷ Mùi', 'Kỷ Tỵ'],
+  '000': ['Quý Sửu', 'Quý Hợi', 'Quý Dậu'],
+  '110': ['Đinh Hợi', 'Đinh Dậu', 'Đinh Mùi'],
+};
+
+const BRANCH_EL_MAP: Record<string, string> = {
+  Tý: 'Thủy', Sửu: 'Thổ', Dần: 'Mộc', Mão: 'Mộc',
+  Thìn: 'Thổ', Tỵ: 'Hỏa', Ngọ: 'Hỏa', Mùi: 'Thổ',
+  Thân: 'Kim', Dậu: 'Kim', Tuất: 'Thổ', Hợi: 'Thủy',
+};
+
+function flipBitAt(bits: string, idx: number): string {
+  return bits.slice(0, idx) + (bits[idx] === '1' ? '0' : '1') + bits.slice(idx + 1);
+}
+
+// Build complete canonical 64-entry Bát Cung table mathematically (8 palaces x 8 generations = 64 unique)
+const EIGHT_PALACE_LOOKUP: Map<string, EightPalaceInfo> = (() => {
+  const map = new Map<string, EightPalaceInfo>();
+  for (const trig of Object.values(TRIGRAMS)) {
+    const root = `${trig.binary}${trig.binary}`;
+    const seq: string[] = [root];
+    seq.push(flipBitAt(seq[0], 0)); // Nhất Thế
+    seq.push(flipBitAt(seq[1], 1)); // Nhị Thế
+    seq.push(flipBitAt(seq[2], 2)); // Tam Thế
+    seq.push(flipBitAt(seq[3], 3)); // Tứ Thế
+    seq.push(flipBitAt(seq[4], 4)); // Ngũ Thế
+    seq.push(flipBitAt(seq[5], 3)); // Du Hồn (flip line 4 back)
+    // Quy Hồn (lower trigram returns to palace root)
+    seq.push(`${trig.binary}${seq[6].slice(3, 6)}`);
+
+    seq.forEach((bits, genIdx) => {
+      const [theLine, ungLine] = THE_UNG_BY_GEN[genIdx];
+      map.set(bits, {
+        palaceBinary: trig.binary,
+        palaceName: trig.nameVi,
+        palaceElement: trig.element,
+        generationIndex: genIdx,
+        generationLabel: GENERATION_LABELS[genIdx],
+        theLine,
+        ungLine,
+      });
+    });
+  }
+  return map;
+})();
+
+export function getHexagramPalaceInfo(bitsBottomToTop: string): EightPalaceInfo {
+  return (
+    EIGHT_PALACE_LOOKUP.get(bitsBottomToTop) ?? {
+      palaceBinary: '111',
+      palaceName: 'Càn',
+      palaceElement: 'Kim',
+      generationIndex: 0,
+      generationLabel: 'Bát Thuần',
+      theLine: 6,
+      ungLine: 3,
+    }
+  );
+}
+
+function resolveLucThan(palaceEl: string, lineEl: string): LucThan {
+  const pi = ELEMENT_ORDER_IC.indexOf(palaceEl as (typeof ELEMENT_ORDER_IC)[number]);
+  const li = ELEMENT_ORDER_IC.indexOf(lineEl as (typeof ELEMENT_ORDER_IC)[number]);
+  if (pi === -1 || li === -1 || pi === li) return 'Huynh Đệ';
+  const diff = (li - pi + 5) % 5; // Mộc(0)->Hỏa(1)->Thổ(2)->Kim(3)->Thủy(4)
+  if (diff === 1) return 'Tử Tôn';    // Ta sinh
+  if (diff === 4) return 'Phụ Mẫu';   // Sinh ta
+  if (diff === 2) return 'Thê Tài';   // Ta khắc
+  return 'Quan Quỷ';                  // Khắc ta
+}
 
 function computeTrigramElementDynamic(upperEl: string, lowerEl: string): { relation: string; note: string } {
   const ui = ELEMENT_ORDER_IC.indexOf(upperEl as (typeof ELEMENT_ORDER_IC)[number]);
@@ -167,7 +304,7 @@ function computeTrigramElementDynamic(upperEl: string, lowerEl: string): { relat
   };
 }
 
-function enrichHex(bits: string) {
+function enrichHex(bits: string): EnrichedHexagram {
   const entry = findHexagramByBits(bits);
   return {
     ...entry,
@@ -175,6 +312,48 @@ function enrichHex(bits: string) {
     lowerTrigram: TRIGRAMS[entry.lower],
     upperTrigram: TRIGRAMS[entry.upper],
   };
+}
+
+function buildLineDetails(
+  lines: LineValue[],
+  primaryBits: string,
+  palaceInfo: EightPalaceInfo
+): HexagramLineDetail[] {
+  const lower = primaryBits.slice(0, 3);
+  const upper = primaryBits.slice(3, 6);
+  const napGiapAll = [
+    ...(NAP_GIAP_LOWER[lower] ?? ['Giáp Tý', 'Giáp Dần', 'Giáp Thìn']),
+    ...(NAP_GIAP_UPPER[upper] ?? ['Nhâm Ngọ', 'Nhâm Thân', 'Nhâm Tuất']),
+  ];
+
+  return lines.map((value, idx) => {
+    const pos = (idx + 1) as 1 | 2 | 3 | 4 | 5 | 6;
+    const isYang = value === 7 || value === 9;
+    const isMoving = value === 6 || value === 9;
+    const canChi = napGiapAll[idx];
+    const branch = canChi.split(' ')[1] ?? 'Tý';
+    const element = BRANCH_EL_MAP[branch] ?? 'Thủy';
+    const roleBadge: 'Thế' | 'Ứng' | null =
+      pos === palaceInfo.theLine ? 'Thế' : pos === palaceInfo.ungLine ? 'Ứng' : null;
+    const haoNum = isYang ? 'Cửu' : 'Lục';
+    const positionSymbol =
+      pos === 1 || pos === 6
+        ? `${LINE_CLASSICAL_POS[idx]} ${haoNum}`
+        : `${haoNum} ${LINE_CLASSICAL_POS[idx]}`;
+
+    return {
+      position: pos,
+      labelVi: LINE_NAMES_VI[idx],
+      positionSymbol,
+      value,
+      isYang,
+      isMoving,
+      canChi,
+      element,
+      lucThan: resolveLucThan(palaceInfo.palaceElement, element),
+      roleBadge,
+    };
+  });
 }
 
 export function interpretIChingLines(
@@ -193,8 +372,13 @@ export function interpretIChingLines(
       return v === 7 ? '1' : '0';
     })
     .join('');
-  // Nuclear hexagram (Quẻ Hỗ): lines 2,3,4 form lower; lines 3,4,5 form upper
   const nuclearBits = `${primaryBits[1]}${primaryBits[2]}${primaryBits[3]}${primaryBits[2]}${primaryBits[3]}${primaryBits[4]}`;
+  const oppositeBits = primaryBits
+    .split('')
+    .map((b) => (b === '1' ? '0' : '1'))
+    .join('');
+  const reverseBits = primaryBits.split('').reverse().join('');
+
   const movingLineIndices = lines
     .map((v, i) => (v === 6 || v === 9 ? i + 1 : null))
     .filter((v): v is number => v !== null);
@@ -202,6 +386,11 @@ export function interpretIChingLines(
   const primaryHexagram = enrichHex(primaryBits);
   const transformedHexagram = enrichHex(transformedBits);
   const nuclearHexagram = enrichHex(nuclearBits);
+  const oppositeHexagram = enrichHex(oppositeBits);
+  const reverseHexagram = enrichHex(reverseBits);
+  const eightPalace = getHexagramPalaceInfo(primaryBits);
+  const lineDetails = buildLineDetails(lines, primaryBits, eightPalace);
+
   const yangCount = primaryBits.split('').filter((b) => b === '1').length;
   const yinCount = 6 - yangCount;
   const elementDynamic = computeTrigramElementDynamic(
@@ -218,6 +407,10 @@ export function interpretIChingLines(
     primaryHexagram,
     transformedHexagram,
     nuclearHexagram,
+    oppositeHexagram,
+    reverseHexagram,
+    eightPalace,
+    lineDetails,
     elementDynamic,
     yangCount,
     yinCount,
@@ -227,6 +420,53 @@ export function interpretIChingLines(
         : `Có ${movingLineIndices.length} hào động (${movingLineIndices.map((i) => `Hào ${i}`).join(', ')}): tượng trưng cho điểm chuyển hóa từ ${primaryHexagram.nameVi} sang ${transformedHexagram.nameVi}.`,
     castedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Deterministic Mai Hoa Dịch Số (Plum Blossom Numerology) cast by exact Lunar date/time.
+ * Tiên Thiên Bát Quái: 1=Càn, 2=Đoài, 3=Ly, 4=Chấn, 5=Tốn, 6=Khảm, 7=Cấn, 8=Khôn.
+ */
+const TIEN_THIEN_BINARY: Record<number, string> = {
+  1: '111', 2: '110', 3: '101', 4: '100',
+  5: '011', 6: '010', 7: '001', 8: '000',
+};
+
+export function castMaiHoaByDateTime(
+  date: Date,
+  tzOffsetHours = 7,
+  question = ''
+): IChingCastingResult {
+  const localMs = date.getTime() + tzOffsetHours * 3600_000;
+  const local = new Date(localMs);
+  const sDay = local.getUTCDate();
+  const sMonth = local.getUTCMonth() + 1;
+  const sYear = local.getUTCFullYear();
+  const sHour = local.getUTCHours();
+
+  const lunar = convertSolarToLunar(sDay, sMonth, sYear, tzOffsetHours);
+  const yearSB = getYearStemBranchByLunar(lunar.year);
+  const hourBranchIdx = getHourBranchIndex(sHour);
+
+  const yNum = yearSB.branch + 1; // Tý=1..Hợi=12
+  const mNum = lunar.month;
+  const dNum = lunar.day;
+  const hNum = hourBranchIdx + 1;
+
+  const upperNum = ((yNum + mNum + dNum) % 8) || 8;
+  const lowerNum = ((yNum + mNum + dNum + hNum) % 8) || 8;
+  const movingLine = ((yNum + mNum + dNum + hNum) % 6) || 6;
+
+  const bits = `${TIEN_THIEN_BINARY[lowerNum]}${TIEN_THIEN_BINARY[upperNum]}`;
+  const lines: LineValue[] = bits.split('').map((b, idx) => {
+    const isMoving = idx + 1 === movingLine;
+    if (b === '1') return isMoving ? 9 : 7;
+    return isMoving ? 6 : 8;
+  });
+
+  const hh = String(sHour).padStart(2, '0');
+  const mm = String(local.getUTCMinutes()).padStart(2, '0');
+  const label = `Mai Hoa Dịch Số (${String(lunar.day).padStart(2, '0')}/${String(lunar.month).padStart(2, '0')} ÂL · ${hh}:${mm})`;
+  return interpretIChingLines(lines, question || 'Chiêm nghiệm thời khắc hiện tại', label);
 }
 
 /**
@@ -245,7 +485,7 @@ export function castIChingDeterministic(seed: string, question: string): IChingC
       hash ^= hash << 13;
       hash ^= hash >>> 17;
       hash ^= hash << 5;
-      const bit = (Math.abs(hash) % 2 === 0) ? 2 : 3; // tails=2, heads=3
+      const bit = (Math.abs(hash) % 2 === 0) ? 2 : 3;
       sum += bit;
     }
     lines.push(sum as LineValue);
@@ -253,18 +493,25 @@ export function castIChingDeterministic(seed: string, question: string): IChingC
   return interpretIChingLines(lines, question, 'Phép gieo 3 đồng xu (xác định theo hạt giống)');
 }
 
+/** Toss 3 antique bronze coins once (CSPRNG), returning exact faces [2|3, 2|3, 2|3] & line sum 6..9. */
+export function tossThreeCoinsOnce(): { faces: [2 | 3, 2 | 3, 2 | 3]; value: LineValue } {
+  const faces: (2 | 3)[] = [];
+  for (let c = 0; c < 3; c++) {
+    const r =
+      typeof crypto !== 'undefined' && crypto.getRandomValues
+        ? crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296
+        : Math.random();
+    faces.push(r < 0.5 ? 2 : 3);
+  }
+  const sum = (faces[0] + faces[1] + faces[2]) as LineValue;
+  return { faces: [faces[0], faces[1], faces[2]], value: sum };
+}
+
 export function castIChingRandom(question: string): IChingCastingResult {
   const lines: LineValue[] = [];
   for (let l = 0; l < 6; l++) {
-    let sum = 0;
-    for (let c = 0; c < 3; c++) {
-      const r =
-        typeof crypto !== 'undefined' && crypto.getRandomValues
-          ? crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296
-          : Math.random();
-      sum += r < 0.5 ? 2 : 3;
-    }
-    lines.push(sum as LineValue);
+    lines.push(tossThreeCoinsOnce().value);
   }
   return interpretIChingLines(lines, question, 'Gieo 3 đồng xu ngẫu nhiên (CSPRNG)');
 }
+
