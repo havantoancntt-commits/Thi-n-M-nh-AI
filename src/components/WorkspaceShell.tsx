@@ -97,6 +97,7 @@ import {
 import {
   NOTIF_PREFS_EVENT,
   SETTINGS_VAULT_RESTORED_EVENT,
+  computeAccountScopeKey,
   loadNotifPrefsDraft,
   loadNotifPrefsRecord,
   reconcileNotifPrefsState,
@@ -299,7 +300,7 @@ export default function WorkspaceShell({
     method: string
   ) => Promise<void>;
   onSessionAdded: (s: CouncilSession) => void;
-  onConsentUpdate: (consent: Omit<UserConsent, 'updatedAt'>) => Promise<void>;
+  onConsentUpdate: (consent: Omit<UserConsent, 'updatedAt'>, clientUpdatedAt?: string) => Promise<void>;
   onDeleteAccount: () => Promise<void>;
   onLogout: () => void;
   onOpenAuth: () => void;
@@ -568,14 +569,17 @@ export default function WorkspaceShell({
           const data = await res.json();
           setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
           if (data.preferences) {
+            const accountKey = computeAccountScopeKey(user.email);
             const reconciled = reconcileNotifPrefsState({
               local: loadNotifPrefsRecord(),
               server: data.preferences,
               userId: user.id,
+              accountKey,
             });
             setNotifPrefs(reconciled.effective);
             saveNotifPrefsDraft(reconciled.effective, {
               scope: user.id,
+              accountKey,
               updatedAt: reconciled.effective.updatedAt,
               dirty: reconciled.shouldSyncToServer,
             });
@@ -593,6 +597,7 @@ export default function WorkspaceShell({
                     setNotifPrefs(saved.preferences);
                     saveNotifPrefsDraft(saved.preferences, {
                       scope: user.id,
+                      accountKey,
                       updatedAt: saved.preferences.updatedAt,
                       dirty: false,
                     });
@@ -666,10 +671,11 @@ export default function WorkspaceShell({
 
   const handleSaveNotifPrefs = async (prefs: Omit<NotificationPreferences, 'updatedAt'>) => {
     const scope = user?.id ?? 'guest';
+    const accountKey = user ? computeAccountScopeKey(user.email) : undefined;
     const nowIso = new Date().toISOString();
     const updated = saveNotifPrefsDraft(
       { ...prefs, updatedAt: nowIso },
-      { scope, updatedAt: nowIso, dirty: Boolean(token && user) }
+      { scope, accountKey, updatedAt: nowIso, dirty: Boolean(token && user) }
     );
     setNotifPrefs(updated);
     if (token && user) {
@@ -685,6 +691,7 @@ export default function WorkspaceShell({
             setNotifPrefs(d.preferences);
             saveNotifPrefsDraft(d.preferences, {
               scope,
+              accountKey,
               updatedAt: d.preferences.updatedAt,
               dirty: false,
             });

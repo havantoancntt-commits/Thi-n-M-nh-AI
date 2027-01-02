@@ -546,6 +546,15 @@ export function loginUser(email: string, password: string): { user: UserAccount;
   return { user: toPublicUser(found), token: rawToken };
 }
 
+export function deriveStableGoogleUserId(params: { googleSub?: string; email: string }): string {
+  const normalized = params.email.trim().toLowerCase();
+  const sub = params.googleSub?.trim();
+  const seed = sub ? `tm-google-sub-v1:${sub}` : `tm-google-email-v1:${normalized}`;
+  const hex = crypto.createHash('sha256').update(seed).digest('hex');
+  const variant = ((parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80).toString(16).padStart(2, '0');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(18, 20)}-${hex.slice(20, 32)}`;
+}
+
 export function loginOrCreateGoogleUser(params: {
   email: string;
   fullName: string;
@@ -568,7 +577,7 @@ export function loginOrCreateGoogleUser(params: {
   if (!found) {
     isNewUser = true;
     const storedUser: StoredUser = {
-      id: crypto.randomUUID(),
+      id: deriveStableGoogleUserId({ googleSub: params.googleSub, email: normalized }),
       email: normalized,
       fullName: params.fullName.trim() || normalized.split('@')[0],
       role: isAdminEmail ? 'admin' : 'user',
@@ -678,7 +687,7 @@ export function getOrCreateVerifiedGoogleUser(params: {
 
   if (!found) {
     found = {
-      id: crypto.randomUUID(),
+      id: deriveStableGoogleUserId({ googleSub: params.googleSub, email: normalized }),
       email: normalized,
       fullName: params.fullName.trim() || normalized.split('@')[0],
       role: expectedRole,

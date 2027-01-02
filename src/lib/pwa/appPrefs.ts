@@ -158,13 +158,44 @@ export function sanitizeAppPrefs(raw: unknown): PWAAppPreferences {
 export interface StoredConsentRecord extends Omit<UserConsent, 'updatedAt'> {
   updatedAt: string;
   scope: string; // 'guest' or exact account userId
+  accountKey?: string; // non-reversible 16-hex email hash to survive legacy serverless ID changes
   dirty: boolean;
 }
 
 export interface StoredNotifPrefsRecord {
   prefs: NotificationPreferences;
   scope: string; // 'guest' or exact account userId
+  accountKey?: string;
   dirty: boolean;
+}
+
+/**
+ * Pure synchronous non-reversible 16-hex hash of a normalized account email.
+ * Keeps zero raw PII in Web Storage while preserving strict account isolation
+ * even if a legacy backend instance ever issued a different random UUID.
+ */
+export function computeAccountScopeKey(email: string | null | undefined): string | undefined {
+  if (typeof email !== 'string') return undefined;
+  const norm = email.trim().toLowerCase();
+  if (!norm) return undefined;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < norm.length; i++) {
+    const ch = norm.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + ((i + 1) * 31);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const part1 = (h1 >>> 0).toString(16).padStart(8, '0');
+  const part2 = (h2 >>> 0).toString(16).padStart(8, '0');
+  return `${part1}${part2}`;
+}
+
+function sanitizeAccountKey(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().toLowerCase();
+  return /^[a-f0-9]{16}$/.test(trimmed) ? trimmed : undefined;
 }
 
 export const DEFAULT_CONSENT_FLAGS: Omit<UserConsent, 'updatedAt'> = {
@@ -216,10 +247,12 @@ export function sanitizeConsentRecord(raw: unknown): StoredConsentRecord | null 
   if (!flags) return null;
   const obj = raw as Record<string, unknown>;
   const scopeRaw = typeof obj.scope === 'string' && obj.scope.trim().length > 0 ? obj.scope.trim() : 'guest';
+  const accountKey = sanitizeAccountKey(obj.accountKey);
   const updatedMs = parseValidTimestampMs(obj.updatedAt);
   return {
     ...flags,
     scope: scopeRaw,
+    ...(accountKey ? { accountKey } : {}),
     updatedAt: updatedMs > 0 ? new Date(updatedMs).toISOString() : '1970-01-01T00:00:00.000Z',
     dirty: Boolean(obj.dirty),
   };
@@ -229,21 +262,28 @@ export function sanitizeConsentRecord(raw: unknown): StoredConsentRecord | null 
  * Pure timestamp-aware consent reconciliation.
  * Privacy rule (PDPL 91/2025/QH15 & Decree 13/2023/NĐ-CP):
  * - A different account (or untagged guest draft) NEVER leaks into an authenticated user.
- * - For the same userId, a newer or dirty local record wins over a stale/reset server record
+ * - For the same userId (or matching non-PII accountKey from the same verified Gmail),
+ *   a newer or dirty local record wins over a stale/reset server record
  *   and flags `shouldSyncToServer: true` so the client auto-restores it to the backend.
  */
 export function reconcileConsentState(params: {
   local: StoredConsentRecord | null;
   server: UserConsent | null;
   userId: string;
+  accountKey?: string;
 }): {
   effective: Omit<UserConsent, 'updatedAt'>;
   updatedAt: string;
   source: 'local' | 'server' | 'default';
   shouldSyncToServer: boolean;
 } {
-  const localForUser =
-    params.local && params.local.scope === params.userId ? params.local : null;
+  const matchesAccount =
+    params.local &&
+    (params.local.scope === params.userId ||
+      (Boolean(params.accountKey) &&
+        params.local.scope !== 'guest' &&
+        params.local.accountKey === params.accountKey));
+  const localForUser = matchesAccount ? params.local : null;
   const server = params.server ? extractConsentFlags(params.server) : null;
   const localMs = localForUser ? parseValidTimestampMs(localForUser.updatedAt) : 0;
   const serverMs = params.server ? parseValidTimestampMs(params.server.updatedAt) : 0;
@@ -327,9 +367,11 @@ export function sanitizeNotifPrefsRecord(raw: unknown): StoredNotifPrefsRecord |
   const obj = raw as Record<string, unknown>;
   if (obj.prefs && typeof obj.prefs === 'object') {
     const scope = typeof obj.scope === 'string' && obj.scope.trim().length > 0 ? obj.scope.trim() : 'guest';
+    const accountKey = sanitizeAccountKey(obj.accountKey);
     return {
       prefs: sanitizeNotificationPrefs(obj.prefs),
       scope,
+      ...(accountKey ? { accountKey } : {}),
       dirty: Boolean(obj.dirty),
     };
   }
@@ -344,13 +386,19 @@ export function reconcileNotifPrefsState(params: {
   local: StoredNotifPrefsRecord | null;
   server: NotificationPreferences | null;
   userId: string;
+  accountKey?: string;
 }): {
   effective: NotificationPreferences;
   source: 'local' | 'server' | 'default';
   shouldSyncToServer: boolean;
 } {
-  const localForUser =
-    params.local && params.local.scope === params.userId ? params.local : null;
+  const matchesAccount =
+    params.local &&
+    (params.local.scope === params.userId ||
+      (Boolean(params.accountKey) &&
+        params.local.scope !== 'guest' &&
+        params.local.accountKey === params.accountKey));
+  const localForUser = matchesAccount ? params.local : null;
   const server = params.server ? sanitizeNotificationPrefs(params.server) : null;
   const localMs = localForUser ? parseValidTimestampMs(localForUser.prefs.updatedAt) : 0;
   const serverMs = server ? parseValidTimestampMs(server.updatedAt) : 0;
@@ -736,13 +784,15 @@ export function loadConsentRecord(): StoredConsentRecord | null {
 
 export function saveConsentRecord(
   draft: Omit<UserConsent, 'updatedAt'>,
-  opts?: { scope?: string; updatedAt?: string; dirty?: boolean }
+  opts?: { scope?: string; accountKey?: string; updatedAt?: string; dirty?: boolean }
 ): StoredConsentRecord | null {
   const clean = sanitizeConsentDraft(draft);
   if (!clean) return null;
+  const accountKey = sanitizeAccountKey(opts?.accountKey);
   const record: StoredConsentRecord = {
     ...clean,
     scope: opts?.scope && opts.scope.trim().length > 0 ? opts.scope.trim() : 'guest',
+    ...(accountKey ? { accountKey } : {}),
     updatedAt: opts?.updatedAt ?? new Date().toISOString(),
     dirty: Boolean(opts?.dirty),
   };
@@ -808,7 +858,7 @@ export function loadNotifPrefsDraft(scope?: string): NotificationPreferences | n
 
 export function saveNotifPrefsDraft(
   prefs: Partial<NotificationPreferences>,
-  opts?: { scope?: string; updatedAt?: string; dirty?: boolean }
+  opts?: { scope?: string; accountKey?: string; updatedAt?: string; dirty?: boolean }
 ): NotificationPreferences {
   const current = loadNotifPrefsDraft() ?? DEFAULT_NOTIFICATION_PREFERENCES;
   const clean = sanitizeNotificationPrefs({
@@ -816,9 +866,11 @@ export function saveNotifPrefsDraft(
     ...prefs,
     updatedAt: opts?.updatedAt ?? prefs.updatedAt ?? new Date().toISOString(),
   });
+  const accountKey = sanitizeAccountKey(opts?.accountKey);
   const record: StoredNotifPrefsRecord = {
     prefs: clean,
     scope: opts?.scope && opts.scope.trim().length > 0 ? opts.scope.trim() : 'guest',
+    ...(accountKey ? { accountKey } : {}),
     dirty: Boolean(opts?.dirty),
   };
   if (typeof window !== 'undefined') {

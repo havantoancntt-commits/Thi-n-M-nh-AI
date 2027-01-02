@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+public/assets/aistudio/
+.playwright-cli/
+data/thien_menh_store.json

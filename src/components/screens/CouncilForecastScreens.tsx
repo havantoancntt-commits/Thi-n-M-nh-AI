@@ -26,6 +26,7 @@ import { SupportPanel } from '../ui/SupportDonate';
 import {
   DEFAULT_CONSENT_FLAGS,
   SETTINGS_VAULT_RESTORED_EVENT,
+  computeAccountScopeKey,
   loadConsentDraftForScope,
   loadConsentRecord,
   loadSettingsUiPrefs,
@@ -947,13 +948,14 @@ export function SettingsScreen({
   configStatus: AppConfigStatus | null;
   onToggleLang: () => void;
   onSelectLang?: (next: Language) => void;
-  onConsentUpdate: (c: Omit<UserConsent, 'updatedAt'>) => Promise<void>;
+  onConsentUpdate: (c: Omit<UserConsent, 'updatedAt'>, clientUpdatedAt?: string) => Promise<void>;
   onDeleteAccount: () => Promise<void>;
   onLogout: () => void;
   onOpenAuth: () => void;
   onOpenLegal: (tab?: 'terms' | 'privacy' | 'donation') => void;
 }) {
   const isVi = lang === 'vi';
+  const accountKey = user?.email ? computeAccountScopeKey(user.email) : undefined;
   const handleSelectLang = (next: Language) => {
     if (onSelectLang) onSelectLang(next);
     else if (next !== lang) onToggleLang();
@@ -963,8 +965,18 @@ export function SettingsScreen({
   );
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(() => {
     const rec = loadConsentRecord();
-    if (rec && rec.updatedAt && Date.parse(rec.updatedAt) > 0) return rec.updatedAt;
-    if (user?.consent?.updatedAt && Date.parse(user.consent.updatedAt) > 0) return user.consent.updatedAt;
+    if (user?.id) {
+      const reconciled = reconcileConsentState({
+        local: rec,
+        server: user.consent ?? null,
+        userId: user.id,
+        accountKey,
+      });
+      return Date.parse(reconciled.updatedAt) > 0 ? reconciled.updatedAt : null;
+    }
+    if (rec && rec.scope === 'guest' && rec.updatedAt && Date.parse(rec.updatedAt) > 0) {
+      return rec.updatedAt;
+    }
     return null;
   });
   const [consent, setConsent] = useState<Omit<UserConsent, 'updatedAt'>>(() => {
@@ -973,10 +985,14 @@ export function SettingsScreen({
         local: loadConsentRecord(),
         server: user.consent ?? null,
         userId: user.id,
+        accountKey,
       }).effective;
     }
     return loadConsentDraftForScope('guest') ?? { ...DEFAULT_CONSENT_FLAGS };
   });
+  const consentRef = useRef<Omit<UserConsent, 'updatedAt'>>(consent);
+  consentRef.current = consent;
+  const saveSeqRef = useRef(0);
   const [syncState, setSyncState] = useState<
     'idle' | 'saving' | 'synced' | 'offline-pending' | 'guest-saved'
   >(() => (user ? 'synced' : 'guest-saved'));
@@ -1006,38 +1022,44 @@ export function SettingsScreen({
   const pushConsentToServer = useCallback(
     async (
       nextConsent: Omit<UserConsent, 'updatedAt'>,
-      opts?: { showSuccessNotice?: boolean; updatedAt?: string }
+      opts?: { showSuccessNotice?: boolean; updatedAt?: string; seq?: number }
     ) => {
       const currentUser = latestUserRef.current;
       const currentToken = latestTokenRef.current;
+      const seq = opts?.seq ?? saveSeqRef.current;
       if (!currentUser || !currentToken) {
         if (mountedRef.current) setSyncState('guest-saved');
         return;
       }
       if (mountedRef.current) setSyncState('saving');
       try {
-        await onConsentUpdate(nextConsent);
-        pendingConsentRef.current = null;
-        if (mountedRef.current) {
-          setSyncState('synced');
-          if (opts?.showSuccessNotice) {
-            setNotice(
-              isVi
-                ? 'Đã lưu bền vững trên thiết bị & đồng bộ tài khoản (Luật BVDLCN 91/2025 & NĐ 13/2023).'
-                : 'Privacy preferences saved on this device & synced to your account.'
-            );
+        await onConsentUpdate(nextConsent, opts?.updatedAt);
+        if (saveSeqRef.current === seq) {
+          pendingConsentRef.current = null;
+          if (mountedRef.current) {
+            setSyncState('synced');
+            if (opts?.showSuccessNotice) {
+              setNotice(
+                isVi
+                  ? 'Đã lưu bền vững trên thiết bị & đồng bộ tài khoản (Luật BVDLCN 91/2025 & NĐ 13/2023).'
+                  : 'Privacy preferences saved on this device & synced to your account.'
+              );
+            }
           }
         }
       } catch {
         // Keep timestamped local copy marked dirty so reopening retries sync automatically
-        saveConsentRecord(nextConsent, {
-          scope: currentUser.id,
-          updatedAt: opts?.updatedAt ?? new Date().toISOString(),
-          dirty: true,
-        });
-        pendingConsentRef.current = nextConsent;
-        if (mountedRef.current) {
-          setSyncState('offline-pending');
+        if (saveSeqRef.current === seq) {
+          saveConsentRecord(nextConsent, {
+            scope: currentUser.id,
+            accountKey: computeAccountScopeKey(currentUser.email),
+            updatedAt: opts?.updatedAt ?? new Date().toISOString(),
+            dirty: true,
+          });
+          pendingConsentRef.current = nextConsent;
+          if (mountedRef.current) {
+            setSyncState('offline-pending');
+          }
         }
       }
     },
@@ -1045,7 +1067,7 @@ export function SettingsScreen({
   );
 
   const scheduleAutoSync = useCallback(
-    (nextConsent: Omit<UserConsent, 'updatedAt'>, updatedAt: string) => {
+    (nextConsent: Omit<UserConsent, 'updatedAt'>, updatedAt: string, seq: number) => {
       if (debounceTimerRef.current !== null) {
         window.clearTimeout(debounceTimerRef.current);
         debounceTimerRef.current = null;
@@ -1059,7 +1081,7 @@ export function SettingsScreen({
       setSyncState('saving');
       debounceTimerRef.current = window.setTimeout(() => {
         debounceTimerRef.current = null;
-        void pushConsentToServer(nextConsent, { updatedAt });
+        void pushConsentToServer(nextConsent, { updatedAt, seq });
       }, 550);
     },
     [pushConsentToServer]
@@ -1107,37 +1129,56 @@ export function SettingsScreen({
   }, []);
 
   // Reconcile cleanly when account restores asynchronously or switches account.
-  // Never overwrites newer/dirty local toggles with a stale or reset server record.
+  // Never overwrites newer/dirty local toggles with a stale or untouched epoch server default.
   useEffect(() => {
     if (!user?.id) {
-      const guestDraft = loadConsentDraftForScope('guest');
-      setConsent(guestDraft ?? { ...DEFAULT_CONSENT_FLAGS });
+      const guestRec = loadConsentRecord();
+      const guestDraft = guestRec && guestRec.scope === 'guest' ? loadConsentDraftForScope('guest') : null;
+      const next = guestDraft ?? { ...DEFAULT_CONSENT_FLAGS };
+      consentRef.current = next;
+      setConsent(next);
+      setLastSavedAt(
+        guestRec && guestRec.scope === 'guest' && Date.parse(guestRec.updatedAt) > 0
+          ? guestRec.updatedAt
+          : null
+      );
       pendingConsentRef.current = null;
       setSyncState('guest-saved');
       return;
     }
 
+    const userAccountKey = computeAccountScopeKey(user.email);
     const result = reconcileConsentState({
       local: loadConsentRecord(),
       server: user.consent ?? null,
       userId: user.id,
+      accountKey: userAccountKey,
     });
+    consentRef.current = result.effective;
     setConsent(result.effective);
+    setLastSavedAt(Date.parse(result.updatedAt) > 0 ? result.updatedAt : null);
 
     if (result.shouldSyncToServer && token) {
+      const seq = ++saveSeqRef.current;
       saveConsentRecord(result.effective, {
         scope: user.id,
+        accountKey: userAccountKey,
         updatedAt: result.updatedAt,
         dirty: true,
       });
       pendingConsentRef.current = result.effective;
-      void pushConsentToServer(result.effective, { updatedAt: result.updatedAt });
+      void pushConsentToServer(result.effective, { updatedAt: result.updatedAt, seq });
     } else if (result.source === 'server') {
-      saveConsentRecord(result.effective, {
-        scope: user.id,
-        updatedAt: result.updatedAt,
-        dirty: false,
-      });
+      // Only mirror confirmed non-default server consent so an untouched 1970-01-01 default
+      // never erases an existing local vault record.
+      if (Date.parse(result.updatedAt) > 0) {
+        saveConsentRecord(result.effective, {
+          scope: user.id,
+          accountKey: userAccountKey,
+          updatedAt: result.updatedAt,
+          dirty: false,
+        });
+      }
       pendingConsentRef.current = null;
       setSyncState('synced');
     } else if (result.source === 'local') {
@@ -1147,6 +1188,7 @@ export function SettingsScreen({
     }
   }, [
     user?.id,
+    user?.email,
     user?.consent?.storeBirthData,
     user?.consent?.storeAssessmentData,
     user?.consent?.personalIntelligenceMemory,
@@ -1163,18 +1205,28 @@ export function SettingsScreen({
       if (!detail?.consentRestored) return;
       const currentUser = latestUserRef.current;
       if (currentUser?.id) {
+        const userAccountKey = computeAccountScopeKey(currentUser.email);
         const result = reconcileConsentState({
           local: loadConsentRecord(),
           server: currentUser.consent ?? null,
           userId: currentUser.id,
+          accountKey: userAccountKey,
         });
+        consentRef.current = result.effective;
         setConsent(result.effective);
+        if (Date.parse(result.updatedAt) > 0) setLastSavedAt(result.updatedAt);
         if (result.shouldSyncToServer && latestTokenRef.current) {
-          void pushConsentToServer(result.effective, { updatedAt: result.updatedAt });
+          const seq = ++saveSeqRef.current;
+          void pushConsentToServer(result.effective, { updatedAt: result.updatedAt, seq });
         }
       } else {
-        const guestDraft = loadConsentDraftForScope('guest');
-        if (guestDraft) setConsent(guestDraft);
+        const guestRec = loadConsentRecord();
+        const guestDraft = guestRec && guestRec.scope === 'guest' ? loadConsentDraftForScope('guest') : null;
+        if (guestDraft) {
+          consentRef.current = guestDraft;
+          setConsent(guestDraft);
+          if (guestRec && Date.parse(guestRec.updatedAt) > 0) setLastSavedAt(guestRec.updatedAt);
+        }
       }
     };
     window.addEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
@@ -1247,36 +1299,40 @@ export function SettingsScreen({
 
   const handleConsentToggle = (key: keyof Omit<UserConsent, 'updatedAt'>, checked: boolean) => {
     const nowIso = new Date().toISOString();
+    const seq = ++saveSeqRef.current;
+    const next: Omit<UserConsent, 'updatedAt'> = { ...consentRef.current, [key]: checked };
+    consentRef.current = next;
+    setConsent(next);
     setLastSavedAt(nowIso);
-    setConsent((prev) => {
-      const next = { ...prev, [key]: checked };
-      saveConsentRecord(next, {
-        scope: user?.id ?? 'guest',
-        updatedAt: nowIso,
-        dirty: Boolean(user),
-      });
-      scheduleAutoSync(next, nowIso);
-      return next;
+    saveConsentRecord(next, {
+      scope: user?.id ?? 'guest',
+      accountKey,
+      updatedAt: nowIso,
+      dirty: Boolean(user),
     });
+    scheduleAutoSync(next, nowIso, seq);
     setNotice('');
   };
 
   const handleSetAllConsent = (value: boolean) => {
     const nowIso = new Date().toISOString();
+    const seq = ++saveSeqRef.current;
     const next: Omit<UserConsent, 'updatedAt'> = {
       storeBirthData: value,
       storeAssessmentData: value,
       personalIntelligenceMemory: value,
       aiCouncilProcessing: value,
     };
+    consentRef.current = next;
     setConsent(next);
     setLastSavedAt(nowIso);
     saveConsentRecord(next, {
       scope: user?.id ?? 'guest',
+      accountKey,
       updatedAt: nowIso,
       dirty: Boolean(user),
     });
-    scheduleAutoSync(next, nowIso);
+    scheduleAutoSync(next, nowIso, seq);
     setNotice(
       value
         ? isVi
@@ -1294,9 +1350,12 @@ export function SettingsScreen({
       debounceTimerRef.current = null;
     }
     const nowIso = new Date().toISOString();
+    const seq = ++saveSeqRef.current;
+    const current = consentRef.current;
     setLastSavedAt(nowIso);
-    saveConsentRecord(consent, {
+    saveConsentRecord(current, {
       scope: user?.id ?? 'guest',
+      accountKey,
       updatedAt: nowIso,
       dirty: Boolean(user),
     });
@@ -1309,7 +1368,7 @@ export function SettingsScreen({
       );
       return;
     }
-    await pushConsentToServer(consent, { showSuccessNotice: true, updatedAt: nowIso });
+    await pushConsentToServer(current, { showSuccessNotice: true, updatedAt: nowIso, seq });
   };
 
   const handleExport = async () => {
@@ -1524,14 +1583,17 @@ export function SettingsScreen({
                   onRestoreLang={handleSelectLang}
                   onRestoreConsent={(restored) => {
                     const nowIso = new Date().toISOString();
+                    const seq = ++saveSeqRef.current;
+                    consentRef.current = restored;
                     setConsent(restored);
                     setLastSavedAt(nowIso);
                     saveConsentRecord(restored, {
                       scope: user?.id ?? 'guest',
+                      accountKey,
                       updatedAt: nowIso,
                       dirty: Boolean(user),
                     });
-                    scheduleAutoSync(restored, nowIso);
+                    scheduleAutoSync(restored, nowIso, seq);
                   }}
                 />
                 {isSystemAdminUser && (

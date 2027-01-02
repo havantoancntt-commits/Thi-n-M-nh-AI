@@ -20,9 +20,11 @@ import {
   SETTINGS_VAULT_RESTORED_EVENT,
   clearConsentDraftForScope,
   clearNotifPrefsForScope,
+  computeAccountScopeKey,
   hydrateMissingPrefsFromVault,
   idbMirrorSet,
   loadAppPrefs,
+  loadConsentRecord,
   loadLastScreenLocal,
   resolveInitialPWAScreen,
   saveConsentRecord,
@@ -867,7 +869,10 @@ export default function App() {
     );
   };
 
-  const handleConsentUpdate = async (consent: Omit<UserConsent, 'updatedAt'>) => {
+  const handleConsentUpdate = async (
+    consent: Omit<UserConsent, 'updatedAt'>,
+    clientUpdatedAt?: string
+  ) => {
     if (token && user) {
       const res = await fetch('/api/user/consent', {
         method: 'PUT',
@@ -885,10 +890,35 @@ export default function App() {
         );
       }
       const d = await res.json();
-      setUser(d.user);
       if (d?.user?.id && d?.user?.consent) {
+        const accountKey = computeAccountScopeKey(d.user.email);
+        const latestLocal = loadConsentRecord();
+        const localMs = latestLocal ? Date.parse(latestLocal.updatedAt) : 0;
+        const reqMs = clientUpdatedAt ? Date.parse(clientUpdatedAt) : 0;
+        const matchesUser =
+          latestLocal &&
+          (latestLocal.scope === d.user.id ||
+            (Boolean(accountKey) && latestLocal.scope !== 'guest' && latestLocal.accountKey === accountKey));
+        const hasNewerLocalPending =
+          Boolean(matchesUser && latestLocal?.dirty && reqMs > 0 && localMs > reqMs);
+
+        if (hasNewerLocalPending && latestLocal) {
+          setUser({
+            ...d.user,
+            consent: {
+              storeBirthData: latestLocal.storeBirthData,
+              storeAssessmentData: latestLocal.storeAssessmentData,
+              personalIntelligenceMemory: latestLocal.personalIntelligenceMemory,
+              aiCouncilProcessing: latestLocal.aiCouncilProcessing,
+              updatedAt: latestLocal.updatedAt,
+            },
+          });
+          return;
+        }
+        setUser(d.user);
         saveConsentRecord(d.user.consent, {
           scope: d.user.id,
+          accountKey,
           updatedAt: d.user.consent.updatedAt,
           dirty: false,
         });

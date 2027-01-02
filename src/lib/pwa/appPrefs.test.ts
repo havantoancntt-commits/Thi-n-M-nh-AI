@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_APP_PREFS,
   buildSettingsBackupSnapshot,
+  computeAccountScopeKey,
   formatStorageBytes,
   parseSettingsBackupSnapshot,
   reconcileConsentState,
@@ -341,4 +342,112 @@ test('settings UI and support/donate prefs sanitize cleanly and protect against 
   assert.equal(afterColdStart.shouldSyncToServer, true);
   assert.equal(afterColdStart.effective.storeBirthData, true);
   assert.equal(afterColdStart.effective.aiCouncilProcessing, true);
+});
+
+test('computeAccountScopeKey preserves consent & notif prefs across serverless user.id changes without leaking across accounts', () => {
+  const keyA = computeAccountScopeKey('Alice@Gmail.com');
+  const keyANorm = computeAccountScopeKey('  alice@gmail.com  ');
+  const keyB = computeAccountScopeKey('bob@gmail.com');
+
+  assert.ok(keyA && /^[a-f0-9]{16}$/.test(keyA));
+  assert.equal(keyA, keyANorm);
+  assert.notEqual(keyA, keyB);
+  assert.equal(computeAccountScopeKey(''), undefined);
+
+  // Same verified Gmail gets a different user.id on a cold serverless instance -> saved consent survives & re-syncs
+  const survivedConsent = reconcileConsentState({
+    local: {
+      storeBirthData: true,
+      storeAssessmentData: true,
+      personalIntelligenceMemory: true,
+      aiCouncilProcessing: true,
+      scope: 'old-random-uuid-111',
+      accountKey: keyA,
+      updatedAt: '2027-01-02T16:34:05.000Z',
+      dirty: false,
+    },
+    server: {
+      storeBirthData: false,
+      storeAssessmentData: false,
+      personalIntelligenceMemory: false,
+      aiCouncilProcessing: false,
+      updatedAt: '1970-01-01T00:00:00.000Z',
+    },
+    userId: 'new-deterministic-uuid-222',
+    accountKey: keyA,
+  });
+  assert.equal(survivedConsent.source, 'local');
+  assert.equal(survivedConsent.shouldSyncToServer, true);
+  assert.equal(survivedConsent.effective.storeBirthData, true);
+  assert.equal(survivedConsent.effective.storeAssessmentData, true);
+  assert.equal(survivedConsent.effective.personalIntelligenceMemory, true);
+  assert.equal(survivedConsent.effective.aiCouncilProcessing, true);
+
+  // Different Gmail NEVER inherits Alice's consent even when server is at epoch default
+  const blockedCrossAccount = reconcileConsentState({
+    local: {
+      storeBirthData: true,
+      storeAssessmentData: true,
+      personalIntelligenceMemory: true,
+      aiCouncilProcessing: true,
+      scope: 'old-random-uuid-111',
+      accountKey: keyA,
+      updatedAt: '2027-01-02T16:34:05.000Z',
+      dirty: false,
+    },
+    server: {
+      storeBirthData: false,
+      storeAssessmentData: false,
+      personalIntelligenceMemory: false,
+      aiCouncilProcessing: false,
+      updatedAt: '1970-01-01T00:00:00.000Z',
+    },
+    userId: 'bob-uuid-333',
+    accountKey: keyB,
+  });
+  assert.equal(blockedCrossAccount.source, 'server');
+  assert.equal(blockedCrossAccount.shouldSyncToServer, false);
+  assert.equal(blockedCrossAccount.effective.storeBirthData, false);
+
+  // Guest draft NEVER leaks into an authenticated user even if tagged with accountKey
+  const blockedGuest = reconcileConsentState({
+    local: {
+      storeBirthData: true,
+      storeAssessmentData: true,
+      personalIntelligenceMemory: true,
+      aiCouncilProcessing: true,
+      scope: 'guest',
+      accountKey: keyA,
+      updatedAt: '2027-01-02T16:34:05.000Z',
+      dirty: false,
+    },
+    server: {
+      storeBirthData: false,
+      storeAssessmentData: false,
+      personalIntelligenceMemory: false,
+      aiCouncilProcessing: false,
+      updatedAt: '1970-01-01T00:00:00.000Z',
+    },
+    userId: 'new-deterministic-uuid-222',
+    accountKey: keyA,
+  });
+  assert.equal(blockedGuest.source, 'server');
+  assert.equal(blockedGuest.effective.storeBirthData, false);
+
+  // Notification preferences also survive a user.id change for the same Gmail
+  const notifBase = sanitizeNotificationPrefs({
+    dailyBriefing: false,
+    preferredHour: 9,
+    updatedAt: '2027-01-02T16:34:05.000Z',
+  });
+  const survivedNotif = reconcileNotifPrefsState({
+    local: { prefs: notifBase, scope: 'old-uuid-111', accountKey: keyA, dirty: false },
+    server: { ...notifBase, dailyBriefing: true, preferredHour: 7, updatedAt: '1970-01-01T00:00:00.000Z' },
+    userId: 'new-uuid-222',
+    accountKey: keyA,
+  });
+  assert.equal(survivedNotif.source, 'local');
+  assert.equal(survivedNotif.shouldSyncToServer, true);
+  assert.equal(survivedNotif.effective.dailyBriefing, false);
+  assert.equal(survivedNotif.effective.preferredHour, 9);
 });
