@@ -88,10 +88,26 @@ function readRedirectPendingSafe(): boolean {
   }
 }
 
-function ScreenFallback({ lang, message }: { lang: Language; message?: string }) {
+function ScreenFallback({
+  lang,
+  message,
+  onSkip,
+}: {
+  lang: Language;
+  message?: string;
+  onSkip?: () => void;
+}) {
+  const [showSkip, setShowSkip] = useState(false);
+
+  useEffect(() => {
+    if (!onSkip) return;
+    const t = window.setTimeout(() => setShowSkip(true), 1600);
+    return () => window.clearTimeout(t);
+  }, [onSkip]);
+
   return (
     <div
-      className="sacred-sky-canvas flex min-h-screen flex-col items-center justify-center gap-4 text-[#F5F2EA]"
+      className="sacred-sky-canvas flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-center text-[#F5F2EA]"
       role="status"
       aria-label={message || (lang === 'vi' ? 'Đang mở giao diện' : 'Loading view')}
     >
@@ -102,6 +118,16 @@ function ScreenFallback({ lang, message }: { lang: Language; message?: string })
       <p className="text-xs tracking-wide text-slate-400">
         {message || (lang === 'vi' ? 'Đang mở không gian Thiên Mệnh AI…' : 'Opening Thiên Mệnh AI…')}
       </p>
+      {showSkip && onSkip && (
+        <button
+          type="button"
+          onClick={onSkip}
+          data-testid="skip-auth-restore-btn"
+          className="mt-2 inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-4 text-xs font-medium text-[#F8E8B0] transition hover:bg-[#D4AF37]/20 cursor-pointer"
+        >
+          {lang === 'vi' ? 'Vào dùng ngay (không cần chờ)' : 'Enter now without waiting'}
+        </button>
+      )}
     </div>
   );
 }
@@ -203,35 +229,56 @@ export default function App() {
   const [councilSessions, setCouncilSessions] = useState<CouncilSession[]>([]);
 
   const handleAuthenticated = useCallback(
-    async (authedUser: UserAccount, bearer: string, targetScreenOverride?: ScreenId) => {
+    async (
+      authedUser: UserAccount,
+      bearer: string,
+      targetScreenOverride?: ScreenId,
+      preloadedWorkspace?: {
+        birthProfile?: BirthProfile | null;
+        bigFive?: BigFiveScores | null;
+        behavior?: BehaviorProfile | null;
+        predictions?: PredictionRecord[];
+        councilSessions?: CouncilSession[];
+      } | null
+    ) => {
       setUser(authedUser);
       setToken(bearer);
       setGuestMode(false);
       setAuthNotice(null);
-      try {
-        const res = await fetch('/api/workspace', {
-          headers: { Authorization: `Bearer ${bearer}` },
-        });
-        if (res.ok) {
-          const ws = await res.json();
-          setBirth(ws.birthProfile ?? null);
-          setBigFive(ws.bigFive ?? null);
-          setBehavior(ws.behavior ?? null);
-          setPredictions(Array.isArray(ws.predictions) ? ws.predictions : []);
-          setCouncilSessions(Array.isArray(ws.councilSessions) ? ws.councilSessions : []);
-        } else {
+      if (preloadedWorkspace) {
+        setBirth(preloadedWorkspace.birthProfile ?? null);
+        setBigFive(preloadedWorkspace.bigFive ?? null);
+        setBehavior(preloadedWorkspace.behavior ?? null);
+        setPredictions(Array.isArray(preloadedWorkspace.predictions) ? preloadedWorkspace.predictions : []);
+        setCouncilSessions(
+          Array.isArray(preloadedWorkspace.councilSessions) ? preloadedWorkspace.councilSessions : []
+        );
+      } else {
+        try {
+          const res = await fetch('/api/workspace', {
+            headers: { Authorization: `Bearer ${bearer}` },
+          });
+          if (res.ok) {
+            const ws = await res.json();
+            setBirth(ws.birthProfile ?? null);
+            setBigFive(ws.bigFive ?? null);
+            setBehavior(ws.behavior ?? null);
+            setPredictions(Array.isArray(ws.predictions) ? ws.predictions : []);
+            setCouncilSessions(Array.isArray(ws.councilSessions) ? ws.councilSessions : []);
+          } else {
+            setBirth(null);
+            setBigFive(null);
+            setBehavior(null);
+            setPredictions([]);
+            setCouncilSessions([]);
+          }
+        } catch {
           setBirth(null);
           setBigFive(null);
           setBehavior(null);
           setPredictions([]);
           setCouncilSessions([]);
         }
-      } catch {
-        setBirth(null);
-        setBigFive(null);
-        setBehavior(null);
-        setPredictions([]);
-        setCouncilSessions([]);
       }
       const nextScreen = targetScreenOverride ?? 'dashboard';
       const safeNext: ScreenId =
@@ -288,6 +335,8 @@ export default function App() {
     async (preferredScreen?: ScreenId | null) => {
       setRestoringAuth(true);
       try {
+        // Download WorkspaceShell in parallel with Firebase Auth so the workspace mounts instantly
+        void import('./components/WorkspaceShell').catch(() => {});
         const mod = await import('./lib/auth/googleAuth');
         let idToken: string | null = null;
 
@@ -313,7 +362,7 @@ export default function App() {
           verify = await fetch('/api/auth/google', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ idToken }),
+            body: JSON.stringify({ idToken, includeWorkspace: true }),
             signal: authAbort.signal,
           });
         } finally {
@@ -344,7 +393,7 @@ export default function App() {
 
         const data = await verify.json();
         if (data?.user && data?.token) {
-          await hydrateMissingPrefsFromVault().catch(() => {});
+          void hydrateMissingPrefsFromVault().catch(() => {});
           const queryParamScreen = (() => {
             try {
               const raw = new URLSearchParams(window.location.search).get('screen') as ScreenId | null;
@@ -369,7 +418,7 @@ export default function App() {
             hasGoogleHint: true,
           });
           const restoreTarget = resolved ?? preferredScreen ?? readSavedScreen() ?? 'dashboard';
-          await handleAuthenticated(data.user, data.token, restoreTarget);
+          await handleAuthenticated(data.user, data.token, restoreTarget, data.workspace ?? null);
         }
       } catch (err) {
         let message =
@@ -945,6 +994,11 @@ export default function App() {
         <ScreenFallback
           lang={lang}
           message={lang === 'vi' ? 'Đang khôi phục phiên đăng nhập Gmail…' : 'Restoring your Google session…'}
+          onSkip={() => {
+            setRestoringAuth(false);
+            setGuestMode(true);
+            setScreen((prev) => (WORKSPACE_SCREENS.has(prev) ? prev : readSavedScreen() ?? 'dashboard'));
+          }}
         />
         {globalOverlays}
       </>

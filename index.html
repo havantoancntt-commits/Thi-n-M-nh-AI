@@ -203,6 +203,11 @@
       .tm-ring{width:46px;height:46px;border-radius:9999px;border:1.5px solid rgba(212,175,55,.2);border-top-color:#E5C76B;animation:tm-spin .9s linear infinite}
       .tm-title{font-family:Georgia,"Times New Roman",serif;font-size:23px;font-weight:600;letter-spacing:.025em;color:#F5F2EA}
       .tm-sub{font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:rgba(229,199,107,.82)}
+      .tm-recover{display:none;margin-top:12px;flex-direction:column;align-items:center;gap:10px;max-width:280px;text-align:center}
+      .tm-recover.show{display:flex}
+      .tm-recover-note{font-size:12px;line-height:1.45;color:rgba(245,242,234,.72)}
+      .tm-recover-btn{appearance:none;border:1px solid rgba(212,175,55,.45);background:rgba(212,175,55,.12);color:#F5E3A1;border-radius:9999px;padding:9px 18px;font-size:12px;font-weight:600;letter-spacing:.02em;cursor:pointer}
+      .tm-recover-btn:active{transform:scale(.97)}
       @keyframes tm-spin{to{transform:rotate(360deg)}}
     </style>
     <script>
@@ -215,8 +220,41 @@
         <div class="tm-ring" aria-hidden="true"></div>
         <div class="tm-title">Thiên Mệnh AI</div>
         <div class="tm-sub">Omni Destiny Intelligence</div>
+        <div id="tm-boot-recover" class="tm-recover">
+          <div class="tm-recover-note">Kết nối chậm hoặc bộ nhớ đệm cũ đang giữ phiên bản trước.</div>
+          <button id="tm-boot-reset-btn" type="button" class="tm-recover-btn">Tải lại bản mới nhất</button>
+        </div>
       </div>
     </div>
+    <script>
+      (function(){
+        var timer=setTimeout(function(){
+          var box=document.getElementById('tm-boot-recover');
+          if(!box)return;
+          box.classList.add('show');
+          var btn=document.getElementById('tm-boot-reset-btn');
+          if(btn){
+            btn.addEventListener('click',function(){
+              btn.disabled=true;
+              btn.textContent='Đang làm mới…';
+              var tasks=[];
+              if('serviceWorker'in navigator){
+                tasks.push(navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister();}));}).catch(function(){}));
+              }
+              if('caches'in window){
+                tasks.push(caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}).catch(function(){}));
+              }
+              Promise.all(tasks).finally(function(){
+                fetch(location.pathname+location.search,{cache:'reload'}).catch(function(){}).finally(function(){
+                  location.reload();
+                });
+              });
+            },{once:true});
+          }
+        },6000);
+        window.addEventListener('tm:mounted',function(){clearTimeout(timer);},{once:true});
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -86,15 +86,6 @@ import {
   SacredAudioToggle,
 } from './ui/SacredEffects';
 import { AstrolabeLoader, transitionScreen } from './ui/LuxuryEffects';
-import {
-  BirthChartGraphScreen,
-  BirthInputScreen,
-  DashboardScreen,
-  ProfileScreen,
-  SynthesisScreen,
-} from './screens/OverviewScreens';
-
-import { NotificationCenterDrawer } from './ui/NotificationCenter';
 import { DailyBriefingBanner } from './ui/DailyBriefingBanner';
 import { AccessibilityQuickButton } from './ui/AccessibilityControl';
 import { LanguageSwitcher } from './ui/LanguageSwitcher';
@@ -129,6 +120,24 @@ import type { ShareCardVariant } from '../lib/share/destinyCard';
 
 const DestinyCardModal = lazy(() =>
   import('./ui/DestinyCardModal').then((m) => ({ default: m.DestinyCardModal }))
+);
+const NotificationCenterDrawer = lazy(() =>
+  import('./ui/NotificationCenter').then((m) => ({ default: m.NotificationCenterDrawer }))
+);
+const DashboardScreen = lazy(() =>
+  import('./screens/OverviewScreens').then((m) => ({ default: m.DashboardScreen }))
+);
+const ProfileScreen = lazy(() =>
+  import('./screens/OverviewScreens').then((m) => ({ default: m.ProfileScreen }))
+);
+const BirthInputScreen = lazy(() =>
+  import('./screens/OverviewScreens').then((m) => ({ default: m.BirthInputScreen }))
+);
+const BirthChartGraphScreen = lazy(() =>
+  import('./screens/OverviewScreens').then((m) => ({ default: m.BirthChartGraphScreen }))
+);
+const SynthesisScreen = lazy(() =>
+  import('./screens/OverviewScreens').then((m) => ({ default: m.SynthesisScreen }))
 );
 
 const TuViScreen = lazy(() => import('./screens/EasternScreens').then((m) => ({ default: m.TuViScreen })));
@@ -305,6 +314,10 @@ export default function WorkspaceShell({
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [notifMounted, setNotifMounted] = useState(false);
+  useEffect(() => {
+    if (notifOpen) setNotifMounted(true);
+  }, [notifOpen]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(
     () => loadNotifPrefsDraft(user?.id ?? 'guest') ?? DEFAULT_NOTIFICATION_PREFERENCES
@@ -455,20 +468,57 @@ export default function WorkspaceShell({
   }, [screen, lang, token]);
   useLiveStats({ screen, lang, token, pollStats: false });
 
-  // Deterministic calculations strictly computed from real user birth data
+  // Deterministic calculations strictly computed from real user birth data.
+  // Heavy engines not used by the active screen or share-card modal are gated
+  // so mobile cold mounts skip redundant CPU work.
+  const needsTuVi =
+    shareCard.open ||
+    screen === 'dashboard' ||
+    screen === 'birth-chart' ||
+    screen === 'synthesis' ||
+    screen === 'tu-vi' ||
+    screen === 'physiognomy' ||
+    screen === 'palmistry' ||
+    screen === 'council' ||
+    screen === 'personal-codex' ||
+    screen === 'astrolabe' ||
+    screen === 'report';
+  const needsNumerology =
+    shareCard.open ||
+    screen === 'dashboard' ||
+    screen === 'birth-chart' ||
+    screen === 'synthesis' ||
+    screen === 'physiognomy' ||
+    screen === 'palmistry' ||
+    screen === 'numerology' ||
+    screen === 'personal-codex' ||
+    screen === 'report';
+  const needsBatTrach =
+    screen === 'numerology' || screen === 'meridian-atlas' || screen === 'solar-compass';
+  const needsCategories = screen === 'synthesis' || screen === 'report';
+
   const batTu = useMemo(() => (birth ? calculateBatTu(birth) : null), [birth]);
-  const tuVi = useMemo(() => (birth ? calculateTuVi(birth) : null), [birth]);
+  const tuVi = useMemo(() => (birth && needsTuVi ? calculateTuVi(birth) : null), [birth, needsTuVi]);
   const natal = useMemo(() => (birth ? calculateNatalChart(birth) : null), [birth]);
-  const numerology = useMemo(() => (birth ? calculateNumerology(birth) : null), [birth]);
-  const batTrach = useMemo(() => (birth ? calculateBatTrach(birth) : null), [birth]);
+  const numerology = useMemo(
+    () => (birth && needsNumerology ? calculateNumerology(birth) : null),
+    [birth, needsNumerology]
+  );
+  const batTrach = useMemo(
+    () => (birth && needsBatTrach ? calculateBatTrach(birth) : null),
+    [birth, needsBatTrach]
+  );
   const dailyPulse = useMemo(
     () => computeDailyPulse({ date: new Date(), birth, batTu, natal }),
     [birth, batTu, natal]
   );
-  const evalStats = useMemo(() => evaluatePredictions(predictions), [predictions]);
+  const evalStats = useMemo(
+    () => (shareCard.open ? evaluatePredictions(predictions) : { verifiedCount: 0, brierScore: null }),
+    [predictions, shareCard.open]
+  );
   const categories = useMemo(
     () =>
-      birth && batTu && tuVi && natal && numerology
+      needsCategories && birth && batTu && tuVi && natal && numerology
         ? build12LifeCategories({
             birth,
             batTu,
@@ -480,7 +530,7 @@ export default function WorkspaceShell({
             predictions,
           })
         : [],
-    [birth, batTu, tuVi, natal, numerology, bigFive, behavior, predictions]
+    [needsCategories, birth, batTu, tuVi, natal, numerology, bigFive, behavior, predictions]
   );
 
   // Sync smart personalized notifications (server-backed when signed in, deterministic local when guest)
@@ -1439,28 +1489,32 @@ export default function WorkspaceShell({
         onNavigate={navigate}
         onToggleLang={onToggleLang}
       />
-      <NotificationCenterDrawer
-        open={notifOpen}
-        lang={lang}
-        user={user}
-        token={token}
-        pulse={dailyPulse}
-        ownerName={birth?.fullName || user?.fullName}
-        notifications={notifications}
-        preferences={notifPrefs}
-        pushSubscribed={pushSubscribed}
-        syncing={syncingNotifs}
-        onClose={() => setNotifOpen(false)}
-        onSync={syncNotifications}
-        onMarkRead={handleMarkNotifRead}
-        onMarkAllRead={handleMarkAllNotifsRead}
-        onDismiss={handleDismissNotif}
-        onSavePreferences={handleSaveNotifPrefs}
-        onPushStatusChange={setPushSubscribed}
-        onNavigate={navigate}
-        onOpenAuth={onOpenAuth}
-        onOpenShareCard={(variant) => setShareCard({ open: true, variant })}
-      />
+      {notifMounted && (
+        <Suspense fallback={null}>
+          <NotificationCenterDrawer
+            open={notifOpen}
+            lang={lang}
+            user={user}
+            token={token}
+            pulse={dailyPulse}
+            ownerName={birth?.fullName || user?.fullName}
+            notifications={notifications}
+            preferences={notifPrefs}
+            pushSubscribed={pushSubscribed}
+            syncing={syncingNotifs}
+            onClose={() => setNotifOpen(false)}
+            onSync={syncNotifications}
+            onMarkRead={handleMarkNotifRead}
+            onMarkAllRead={handleMarkAllNotifsRead}
+            onDismiss={handleDismissNotif}
+            onSavePreferences={handleSaveNotifPrefs}
+            onPushStatusChange={setPushSubscribed}
+            onNavigate={navigate}
+            onOpenAuth={onOpenAuth}
+            onOpenShareCard={(variant) => setShareCard({ open: true, variant })}
+          />
+        </Suspense>
+      )}
       {shareCard.open && (
         <Suspense fallback={null}>
           <DestinyCardModal

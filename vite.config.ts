@@ -90,13 +90,6 @@ export default defineConfig(() => {
           // Lazy route chunks (assets/m-*.js) and images cache on-demand via CacheFirst below.
           globPatterns: [
             'index.html',
-            'manifest.webmanifest',
-            'icon.svg',
-            'apple-touch-icon.png',
-            'pwa-192x192.png',
-            'pwa-512x512.png',
-            'pwa-maskable-512x512.png',
-            'push-sw.js',
             'assets/c-*.js',
             'assets/v-*.js',
             'assets/a-*.css',
@@ -213,12 +206,16 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           entryFileNames: 'assets/c-[hash].js',
-          chunkFileNames: (chunkInfo) =>
-            chunkInfo.name.startsWith('v-') ||
-            chunkInfo.name.includes('rolldown') ||
-            chunkInfo.moduleIds.some((m) => m.includes('rolldown') || m.includes('commonjsHelpers'))
-              ? 'assets/v-[name]-[hash].js'
-              : 'assets/m-[hash].js',
+          chunkFileNames: (chunkInfo) => {
+            if (chunkInfo.name.startsWith('v-')) return 'assets/[name]-[hash].js';
+            if (
+              chunkInfo.name.includes('rolldown') ||
+              chunkInfo.moduleIds.some((m) => m.includes('rolldown') || m.includes('commonjsHelpers'))
+            ) {
+              return 'assets/v-[name]-[hash].js';
+            }
+            return 'assets/m-[hash].js';
+          },
           assetFileNames: 'assets/a-[hash][extname]',
           manualChunks(id) {
             if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
@@ -236,6 +233,8 @@ export default defineConfig(() => {
             }
             if (
               id.includes('/src/lib/pwa/pwaCore') ||
+              id.includes('/src/lib/pwa/appPrefs') ||
+              id.includes('/src/lib/accessibility/displayPrefs') ||
               id.includes('/src/lib/calculations/calendar') ||
               id.includes('/src/lib/notifications/smartEngine') ||
               id.includes('/src/lib/i18n') ||

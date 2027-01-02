@@ -51,6 +51,7 @@ initGlobalInstallPromptCapture();
 
 // Mount React immediately for the fastest possible First Contentful Paint
 createRoot(document.getElementById('root')!).render(<App />);
+window.dispatchEvent(new Event('tm:mounted'));
 
 // Defer non-critical background hydration until after the first paint settles
 const scheduleAfterPaint = (cb: () => void, fallbackMs = 120) => {

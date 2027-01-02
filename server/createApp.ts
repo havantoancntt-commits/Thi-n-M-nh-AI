@@ -221,6 +221,7 @@ const loginSchema = z.object({
 
 const googleAuthSchema = z.object({
   idToken: z.string().min(20).max(4096),
+  includeWorkspace: z.boolean().optional(),
 });
 
 const birthProfileSchema = z
@@ -750,9 +751,14 @@ export function createApiApp() {
         emailVerified: true,
       });
 
+      const extraWorkspace = parsed.data.includeWorkspace
+        ? { workspace: getUserWorkspace(result.user.id) }
+        : {};
+
       if (!hasStableSessionSecret()) {
         res.json({
           ...result,
+          ...extraWorkspace,
           token: parsed.data.idToken,
           authStrategy: 'firebase-rs256',
         });
@@ -761,6 +767,7 @@ export function createApiApp() {
 
       res.json({
         ...result,
+        ...extraWorkspace,
         authStrategy: 'hmac-tm1',
       });
     } catch (err) {
