@@ -26,6 +26,8 @@ export const GUEST_CONSENT_STORAGE_KEY = 'tm_guest_consent_v1';
 export const NOTIFICATION_PREFS_STORAGE_KEY = 'tm_notif_prefs_v1';
 export const SETTINGS_UI_STORAGE_KEY = 'tm_settings_ui_v1';
 export const SUPPORT_PREFS_STORAGE_KEY = 'tm_support_prefs_v1';
+export const COMPASS_PREFS_STORAGE_KEY = 'tm_compass_prefs_v1';
+export const SOLAR_GPS_STORAGE_KEY = 'tm_solar_compass_gps_v1';
 export const NOTIF_PREFS_EVENT = 'tm:notif-prefs-changed';
 export const SETTINGS_VAULT_RESTORED_EVENT = 'tm:settings-vault-restored';
 export const LAST_SCREEN_LOCAL_KEY = 'tm_last_screen_v1';
@@ -1000,6 +1002,8 @@ export async function hydrateMissingPrefsFromVault(): Promise<{
     NOTIFICATION_PREFS_STORAGE_KEY,
     SETTINGS_UI_STORAGE_KEY,
     SUPPORT_PREFS_STORAGE_KEY,
+    COMPASS_PREFS_STORAGE_KEY,
+    SOLAR_GPS_STORAGE_KEY,
     LAST_SCREEN_LOCAL_KEY,
   ];
 

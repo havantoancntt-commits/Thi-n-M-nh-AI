@@ -2,13 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyMagneticDeclination,
+  buildSmartPlacementAdvice,
   circularMedianDeg,
   computeHeadingTapeTicks,
   computeTiltCompensatedHeading,
+  computeTurnGuidance,
   createCompassFilterState,
   crossedCardinalTick,
   estimateMagneticDeclinationDeg,
+  evaluateCompassPoseHint,
   evaluateCompassQuality,
+  sanitizeCompassUiPrefs,
   stepCircularHeadingFilter,
 } from './compassSensor.ts';
 
@@ -123,3 +127,60 @@ test('crossedCardinalTick fires only on smooth cardinal crossings', () => {
   assert.equal(crossedCardinalTick(10, 120, 90), null);
   assert.equal(crossedCardinalTick(10, 12, 90), null);
 });
+
+test('computeTurnGuidance picks shortest arc across 0/360 and aligns within tolerance', () => {
+  const rightWrap = computeTurnGuidance(355, 5, 3);
+  assert.equal(rightWrap.direction, 'right');
+  assert.equal(rightWrap.absDeg, 10);
+  assert.equal(rightWrap.isAligned, false);
+
+  const leftWrap = computeTurnGuidance(5, 355, 3);
+  assert.equal(leftWrap.direction, 'left');
+  assert.equal(leftWrap.absDeg, 10);
+  assert.equal(leftWrap.isAligned, false);
+
+  const aligned = computeTurnGuidance(133.5, 135, 3);
+  assert.equal(aligned.direction, 'aligned');
+  assert.equal(aligned.isAligned, true);
+  assert.equal(aligned.accuracyPct, 100);
+});
+
+test('evaluateCompassPoseHint gives accurate plain-language posture feedback', () => {
+  assert.equal(evaluateCompassPoseHint(10, 'compass2d').isOptimal, true);
+  assert.equal(evaluateCompassPoseHint(75, 'compass2d').isOptimal, false);
+  assert.equal(evaluateCompassPoseHint(80, 'camera-ar').isOptimal, true);
+  assert.equal(evaluateCompassPoseHint(8, 'camera-ar').isOptimal, false);
+  assert.equal(evaluateCompassPoseHint(null, 'compass2d').pose, 'unknown');
+});
+
+test('buildSmartPlacementAdvice tailors ergonomics and symbolic framing per use case', () => {
+  const glareDesk = buildSmartPlacementAdvice('desk', 'facing-sun', true, 'favorable', 'Đông', 'East', 'Sinh Khí');
+  assert.equal(glareDesk.tone, 'caution');
+  assert.match(glareDesk.summaryVi, /chói|trực diện/i);
+
+  const sideDesk = buildSmartPlacementAdvice('desk', 'sun-left', true, 'favorable', 'Đông Nam', 'Southeast', 'Sinh Khí');
+  assert.equal(sideDesk.tone, 'great');
+
+  const nightSun = buildSmartPlacementAdvice('sun', 'night', false, 'neutral', 'Nam', 'South', null);
+  assert.match(nightSun.badgeVi, /ngoài giờ nắng/i);
+
+  const doorFavorable = buildSmartPlacementAdvice('door', 'sun-right', true, 'favorable', 'Đông Nam', 'Southeast', 'Thiên Y');
+  assert.equal(doorFavorable.tone, 'great');
+});
+
+test('sanitizeCompassUiPrefs preserves valid choices and falls back safely', () => {
+  assert.deepEqual(sanitizeCompassUiPrefs(null), {
+    guideOpen: true,
+    useCase: 'desk',
+    updatedAt: '1970-01-01T00:00:00.000Z',
+  });
+  const saved = sanitizeCompassUiPrefs({
+    guideOpen: false,
+    useCase: 'door',
+    updatedAt: '2027-01-02T00:00:00.000Z',
+  });
+  assert.equal(saved.guideOpen, false);
+  assert.equal(saved.useCase, 'door');
+  assert.equal(sanitizeCompassUiPrefs({ useCase: 'invalid' }).useCase, 'desk');
+});
+

@@ -1,13 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Camera,
   CameraOff,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Compass,
+  DoorOpen,
+  HelpCircle,
+  LampDesk,
   LocateFixed,
   Lock,
   MapPin,
+  Minus,
+  Moon,
   Navigation,
+  Plus,
+  RotateCcw,
+  RotateCw,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Sun,
   Sunrise,
@@ -15,6 +28,7 @@ import {
   Trash2,
   Unlock,
   Vibrate,
+  X,
 } from 'lucide-react';
 import { Panel, SectionHeader } from '../ui/Primitives';
 import { OdometerNumber, showVisualToast } from '../ui/LuxuryEffects';
@@ -39,18 +53,70 @@ import {
 } from '../../lib/calculations/solarCompass';
 import {
   applyMagneticDeclination,
+  buildSmartPlacementAdvice,
+  COMPASS_PREFS_STORAGE_KEY,
   computeHeadingTapeTicks,
   computeTiltCompensatedHeading,
+  computeTurnGuidance,
   createCompassFilterState,
   crossedCardinalTick,
+  DEFAULT_COMPASS_UI_PREFS,
   estimateMagneticDeclinationDeg,
+  evaluateCompassPoseHint,
   evaluateCompassQuality,
+  sanitizeCompassUiPrefs,
   stepCircularHeadingFilter,
   type CompassFilterState,
   type CompassQualityReport,
+  type CompassUiPrefs,
+  type SmartUseCase,
 } from '../../lib/calculations/compassSensor';
+import { idbMirrorSet, SOLAR_GPS_STORAGE_KEY } from '../../lib/pwa/appPrefs';
 import { useAppPrefs } from '../../hooks/useAppPrefs';
 import type { BirthProfile, Language, ScreenId } from '../../lib/types';
+
+function loadCompassUiPrefsLocal(): CompassUiPrefs {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return { ...DEFAULT_COMPASS_UI_PREFS };
+  }
+  try {
+    const raw = window.localStorage.getItem(COMPASS_PREFS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_COMPASS_UI_PREFS };
+    return sanitizeCompassUiPrefs(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_COMPASS_UI_PREFS };
+  }
+}
+
+function saveCompassUiPrefsLocal(patch: Partial<CompassUiPrefs>): CompassUiPrefs {
+  const current = loadCompassUiPrefsLocal();
+  const next = sanitizeCompassUiPrefs({
+    ...current,
+    ...patch,
+    updatedAt: new Date().toISOString(),
+  });
+  if (typeof window !== 'undefined') {
+    const serialized = JSON.stringify(next);
+    try {
+      window.localStorage.setItem(COMPASS_PREFS_STORAGE_KEY, serialized);
+    } catch {
+      // ignore quota errors
+    }
+    void idbMirrorSet(COMPASS_PREFS_STORAGE_KEY, serialized);
+  }
+  return next;
+}
+
+const DIRECTION_DEG_MAP: Record<string, number> = {
+  Bắc: 0,
+  'Đông Bắc': 45,
+  Đông: 90,
+  'Đông Nam': 135,
+  Nam: 180,
+  'Tây Nam': 225,
+  Tây: 270,
+  'Tây Bắc': 315,
+};
 
 type ViewMode = 'compass2d' | 'camera-ar';
 type SensorStatus = 'idle' | 'needs-permission' | 'listening' | 'live' | 'denied' | 'unsupported';
@@ -129,6 +195,9 @@ export function SolarCompassScreen({
     [updateAppPrefs]
   );
   const [lockedHeadingDeg, setLockedHeadingDeg] = useState<number | null>(null);
+  const [lockedTargetLabel, setLockedTargetLabel] = useState<string | null>(null);
+  const [compassUi, setCompassUi] = useState<CompassUiPrefs>(() => loadCompassUiPrefsLocal());
+  const [deviceBetaDeg, setDeviceBetaDeg] = useState<number | null>(null);
   const hapticsEnabled = appPrefs.hapticsEnabled;
   const setHapticsEnabled = useCallback(
     (updater: boolean | ((prev: boolean) => boolean)) => {
@@ -165,6 +234,9 @@ export function SolarCompassScreen({
   const dragStartAngleRef = useRef<{ pointerAngle: number; startHeading: number } | null>(null);
   const lastUiHeadingRef = useRef<number>(135);
   const lastUiSyncTsRef = useRef<number>(0);
+  const lastBetaSyncTsRef = useRef<number>(0);
+  const lastBetaValRef = useRef<number | null>(null);
+  const alignedLatchRef = useRef<boolean>(false);
   const lastHapticHeadingRef = useRef<number>(135);
   const lastHapticTsRef = useRef<number>(0);
   const lastDrawnKeyRef = useRef<string>('');
@@ -218,6 +290,37 @@ export function SolarCompassScreen({
       };
     });
   }, [birth]);
+
+  // Listen for IndexedDB vault recovery so user guide/use-case prefs stay intact after cold launch
+  useEffect(() => {
+    const syncPrefs = () => {
+      setCompassUi(loadCompassUiPrefsLocal());
+      const restoredGps = loadSavedGpsLocation();
+      if (restoredGps) {
+        setCoords(restoredGps);
+        if (restoredGps.source === 'gps') setGpsStatus('active');
+      }
+    };
+    window.addEventListener('tm:settings-vault-restored', syncPrefs);
+    return () => window.removeEventListener('tm:settings-vault-restored', syncPrefs);
+  }, []);
+
+  const updateCompassUi = useCallback((patch: Partial<CompassUiPrefs>) => {
+    setCompassUi(saveCompassUiPrefsLocal(patch));
+  }, []);
+
+  const lockTarget = useCallback((deg: number, label: string) => {
+    const clean = Math.round(normalizeDeg360(deg)) % 360;
+    alignedLatchRef.current = false;
+    setLockedHeadingDeg(clean);
+    setLockedTargetLabel(label);
+  }, []);
+
+  const clearLock = useCallback(() => {
+    alignedLatchRef.current = false;
+    setLockedHeadingDeg(null);
+    setLockedTargetLabel(null);
+  }, []);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -330,6 +433,18 @@ export function SolarCompassScreen({
         mode: viewModeRef.current === 'camera-ar' ? 'ar' : 'auto',
       });
       if (magneticHeading === null) return;
+
+      if (typeof e.beta === 'number' && Number.isFinite(e.beta)) {
+        const nowMs = performance.now();
+        if (
+          nowMs - lastBetaSyncTsRef.current >= 550 &&
+          (lastBetaValRef.current === null || Math.abs(e.beta - lastBetaValRef.current) >= 6)
+        ) {
+          lastBetaSyncTsRef.current = nowMs;
+          lastBetaValRef.current = e.beta;
+          setDeviceBetaDeg(Math.round(e.beta));
+        }
+      }
 
       lastRawMagneticRef.current = magneticHeading;
       const finalTarget =
@@ -487,6 +602,7 @@ export function SolarCompassScreen({
         };
         setCoords(next);
         saveGpsLocation(next);
+        void idbMirrorSet(SOLAR_GPS_STORAGE_KEY, JSON.stringify(next));
         setGpsStatus('active');
         setGpsNote(
           isVi
@@ -525,12 +641,14 @@ export function SolarCompassScreen({
     };
     setCoords(next);
     saveGpsLocation(next);
+    void idbMirrorSet(SOLAR_GPS_STORAGE_KEY, JSON.stringify(next));
     setGpsStatus('idle');
     setGpsNote(null);
   };
 
   const handleClearGps = () => {
     clearSavedGpsLocation();
+    void idbMirrorSet(SOLAR_GPS_STORAGE_KEY, '');
     setCoords({
       lat: birth?.latitude ?? 21.0285,
       lon: birth?.longitude ?? 105.8542,
@@ -572,6 +690,44 @@ export function SolarCompassScreen({
     () => computeGlareAdvice(headingDeg, sunPos),
     [headingDeg, sunPos]
   );
+  const turnGuidance = useMemo(
+    () => (lockedHeadingDeg !== null ? computeTurnGuidance(headingDeg, lockedHeadingDeg, 3) : null),
+    [headingDeg, lockedHeadingDeg]
+  );
+  const poseHint = useMemo(
+    () => evaluateCompassPoseHint(deviceBetaDeg, viewMode),
+    [deviceBetaDeg, viewMode]
+  );
+  const smartAdvice = useMemo(
+    () =>
+      buildSmartPlacementAdvice(
+        compassUi.useCase,
+        glare.relation,
+        sunPos.isDaylight,
+        headingInfo.batTrach.status,
+        headingInfo.labelVi,
+        headingInfo.labelEn,
+        headingInfo.batTrach.starName
+      ),
+    [compassUi.useCase, glare.relation, sunPos.isDaylight, headingInfo]
+  );
+
+  // Subtle one-shot confirmation vibration when user aligns onto locked target (±3°)
+  useEffect(() => {
+    if (!turnGuidance || !hapticsEnabled) return;
+    if (turnGuidance.isAligned && !alignedLatchRef.current) {
+      alignedLatchRef.current = true;
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate([18, 45, 28]);
+        } catch {
+          // ignore blocked vibration
+        }
+      }
+    } else if (!turnGuidance.isAligned && turnGuidance.absDeg >= 7) {
+      alignedLatchRef.current = false;
+    }
+  }, [turnGuidance, hapticsEnabled]);
 
   // Relative offset of live Sun inside Camera AR viewfinder (±45° FOV horizontally)
   const sunDeltaDeg = useMemo(
@@ -844,10 +1000,27 @@ export function SolarCompassScreen({
           ctx.restore();
 
           // Fixed Outer Brass Rim (glows emerald when aligned within ±3° of locked target)
-          const lockDelta = activeLocked !== null ? Math.abs(signedAngleDiff(activeLocked, renderHeading)) : null;
+          const lockDiffSigned =
+            activeLocked !== null ? signedAngleDiff(activeLocked, renderHeading) : null;
+          const lockDelta = lockDiffSigned !== null ? Math.abs(lockDiffSigned) : null;
           const isAligned = lockDelta !== null && lockDelta <= 3;
+
+          // Shortest-arc turn guide arc on outer rim showing instantly which way to turn
+          if (lockDiffSigned !== null && !isAligned) {
+            const topAngle = -Math.PI / 2;
+            const targetAngle = topAngle + (lockDiffSigned * Math.PI) / 180;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(52, 211, 153, 0.78)';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.arc(cx, cy, outerR, topAngle, targetAngle, lockDiffSigned < 0);
+            ctx.stroke();
+            ctx.restore();
+          }
+
           ctx.strokeStyle = isAligned ? 'rgba(52, 211, 153, 0.92)' : 'rgba(212, 175, 55, 0.45)';
-          ctx.lineWidth = isAligned ? 2.4 : 1.4;
+          ctx.lineWidth = isAligned ? 2.6 : 1.4;
           ctx.beginPath();
           ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
           ctx.stroke();
@@ -895,28 +1068,136 @@ export function SolarCompassScreen({
   return (
     <div className="space-y-6 pb-10">
       <SectionHeader
-        eyebrow={isVi ? 'LA BÀN AR & ĐỊNH VỊ MẶT TRỜI THỰC' : 'AR COMPASS & TRUE SOLAR TIME'}
+        eyebrow={isVi ? 'LA BÀN THÔNG MINH & GIỜ MẶT TRỜI THỰC' : 'SMART COMPASS & TRUE SOLAR TIME'}
         epistemic="VERIFIED"
         lang={lang}
         title={isVi ? 'La Bàn AR & Giờ Mặt Trời Thực' : 'AR Compass & Live Solar Time'}
         subtitle={
           isVi
-            ? 'Kết hợp tọa độ GPS thực, quỹ đạo nắng thiên văn thời gian thực và lớp phủ Camera AR (kèm chế độ La Bàn 2D chuẩn cơ khí) ngay trên thiết bị.'
-            : 'Real-time GPS True Solar Time, astronomical sun trajectory, and live Camera AR reticle with a precision 2D horology compass fallback.'
+            ? 'Định hướng trực quan bằng cảm biến chống nghiêng, mũi tên dẫn hướng tự động và vị trí Mặt Trời thời gian thực ngay trên thiết bị.'
+            : 'Real-time GPS True Solar Time, tilt-compensated live compass, turn-by-turn target guidance, and Camera AR reticle.'
         }
         action={
-          !birth ? (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => onNavigate('birth-input')}
-              className="btn-ripple inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-3 text-xs font-medium text-[#F8E8B0] transition hover:bg-[#D4AF37]/20 cursor-pointer whitespace-nowrap"
+              data-testid="compass-guide-toggle"
+              aria-expanded={compassUi.guideOpen}
+              onClick={() => updateCompassUi({ guideOpen: !compassUi.guideOpen })}
+              className="btn-ripple inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#F5F2EA]/18 bg-[#060913]/75 px-3 text-xs font-medium text-slate-200 transition hover:border-[#D4AF37]/45 hover:text-[#F8E8B0] cursor-pointer whitespace-nowrap"
             >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isVi ? 'Gắn hướng Bát Trạch' : 'Add Bát Trạch'}</span>
+              <BookOpen className="h-3.5 w-3.5 text-[#E5C76B]" aria-hidden="true" />
+              <span>{compassUi.guideOpen ? (isVi ? 'Ẩn hướng dẫn' : 'Hide guide') : isVi ? 'Hướng dẫn nhanh' : 'Quick guide'}</span>
+              {compassUi.guideOpen ? (
+                <ChevronUp className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              )}
             </button>
-          ) : undefined
+            {!birth && (
+              <button
+                type="button"
+                onClick={() => onNavigate('birth-input')}
+                className="btn-ripple inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-3 text-xs font-medium text-[#F8E8B0] transition hover:bg-[#D4AF37]/20 cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isVi ? 'Gắn hướng Bát Trạch' : 'Add Bát Trạch'}</span>
+              </button>
+            )}
+          </div>
         }
       />
+
+      {/* Plain-Language 3-Step Interactive Guide (persisted via localStorage + IndexedDB) */}
+      {compassUi.guideOpen && (
+        <Panel data-testid="compass-guide-panel" className="border-[#D4AF37]/28 bg-[#0A1120]/90 p-5">
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#D4AF37]/35 bg-[#D4AF37]/15 text-[#F8E8B0]">
+                <HelpCircle className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h3 className="text-sm font-semibold text-[#F5F2EA]">
+                  {isVi ? 'Cách dùng la bàn chuẩn trong 3 bước' : 'How to use accurately in 3 simple steps'}
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  {isVi
+                    ? 'Dễ hiểu cho người mới — app tự nhớ khi bạn ẩn hoặc mở lại.'
+                    : 'Beginner-friendly — your open/hidden choice is saved automatically.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => updateCompassUi({ guideOpen: false })}
+              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#F5F2EA]/12 bg-[#060913]/65 px-2.5 text-[11px] text-slate-300 transition hover:border-[#D4AF37]/40 hover:text-[#F8E8B0] cursor-pointer"
+            >
+              <span>{isVi ? 'Đã hiểu, ẩn đi' : 'Got it, hide'}</span>
+              <X className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/65 p-3.5 space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#F8E8B0]">
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#D4AF37]/20 font-mono text-[11px]">
+                  1
+                </span>
+                <Smartphone className="h-3.5 w-3.5 text-[#E5C76B]" aria-hidden="true" />
+                <span>{isVi ? 'Cầm đúng tư thế' : 'Hold correctly'}</span>
+              </div>
+              <p className="text-xs leading-relaxed text-slate-300">
+                {isVi
+                  ? 'Đặt điện thoại nằm phẳng trước ngực khi xem La Bàn 2D. Giơ đứng ngang tầm mắt khi bật Camera AR.'
+                  : 'Hold the phone flat in front of you for 2D Compass. Hold upright at eye level for Camera AR.'}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/65 p-3.5 space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#F8E8B0]">
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#D4AF37]/20 font-mono text-[11px]">
+                  2
+                </span>
+                <svg className="h-4 w-5 text-[#E5C76B]" viewBox="0 0 28 16" fill="none" aria-hidden="true">
+                  <path
+                    d="M7 13C3.5 13 2 10.7 2 8C2 5.3 3.5 3 7 3C11 3 17 13 21 13C24.5 13 26 10.7 26 8C26 5.3 24.5 3 21 3C17 3 11 13 7 13Z"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span>{isVi ? 'Tránh nhiễu & lắc số 8' : 'Avoid metal & calibrate'}</span>
+              </div>
+              <p className="text-xs leading-relaxed text-slate-300">
+                {isVi
+                  ? 'Đứng xa laptop, loa, sắt thép và tháo ốp nam châm nếu có. Nếu kim rung, xoay nhẹ máy hình số 8 khoảng 3 giây.'
+                  : 'Step away from laptops, speakers, or magnetic cases. If jittery, trace a gentle figure-8 for 3 seconds.'}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/65 p-3.5 space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#F8E8B0]">
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#D4AF37]/20 font-mono text-[11px]">
+                  3
+                </span>
+                <Lock className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                <span>{isVi ? 'Khóa hướng & xoay theo mũi tên' : 'Lock target & follow arrow'}</span>
+              </div>
+              <p className="text-xs leading-relaxed text-slate-300">
+                {isVi
+                  ? 'Chạm nhanh Mặt Trời, Bắc/Đông/Nam/Tây hoặc hướng hợp mệnh rồi xoay người theo mũi tên xanh đến khi viền sáng lên.'
+                  : 'Tap Sun, N/E/S/W, or a favorable sector, then turn following the emerald arrow until the bezel glows.'}
+              </p>
+            </div>
+          </div>
+
+          <p className="mt-3 text-[11px] leading-relaxed text-slate-400">
+            {isVi
+              ? 'Mẹo nhỏ: Bắc Thực là hướng Bắc địa lý (khớp Mặt Trời thực), còn Bắc Từ là hướng kim nam châm. Trên máy tính không có cảm biến, bạn vẫn kéo xoay trực tiếp mặt la bàn hoặc dùng thanh kéo bên dưới.'
+              : 'Tip: True North matches geographic North & solar astronomy; Magnetic North follows raw magnets. On desktops without a magnetometer, drag the dial or use the slider below.'}
+          </p>
+        </Panel>
+      )}
 
       {/* Primary GPS & Live True Solar Clock Strip */}
       <Panel beam className="p-5 sm:p-6">
@@ -1116,7 +1397,9 @@ export function SolarCompassScreen({
                 type="button"
                 data-testid="solar-lock-btn"
                 onClick={() =>
-                  setLockedHeadingDeg((prev) => (prev === null ? Math.round(headingDeg) : null))
+                  lockedHeadingDeg !== null
+                    ? clearLock()
+                    : lockTarget(headingDeg, isVi ? `Góc tùy chọn` : 'Custom angle')
                 }
                 className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition cursor-pointer ${
                   lockedHeadingDeg !== null
@@ -1165,11 +1448,11 @@ export function SolarCompassScreen({
                 <span>
                   {sensorStatus === 'live'
                     ? isVi
-                      ? 'Đang tự xoay'
-                      : 'Auto-Tracking'
+                      ? 'Cảm biến sống'
+                      : 'Live Sensor'
                     : sensorStatus === 'needs-permission'
                     ? isVi
-                      ? 'Cấp quyền xoay'
+                      ? 'Bật cảm biến'
                       : 'Enable Sensor'
                     : isVi
                     ? 'Tự xoay'
@@ -1179,12 +1462,126 @@ export function SolarCompassScreen({
             </div>
           </div>
 
-          {/* Honest sensor stability / calibration notice */}
+          {/* Live Smart Pose & Sensor State Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/55 px-3 py-2 text-[11px]">
+            <div className="flex items-center gap-2 text-slate-300">
+              <Smartphone
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  poseHint.isOptimal ? 'text-emerald-300' : 'text-amber-300'
+                }`}
+                aria-hidden="true"
+              />
+              <span className={poseHint.isOptimal ? 'text-emerald-200 font-medium' : 'text-amber-200 font-medium'}>
+                {isVi ? poseHint.labelVi : poseHint.labelEn}
+              </span>
+              <span className="hidden text-slate-400 sm:inline">· {isVi ? poseHint.hintVi : poseHint.hintEn}</span>
+            </div>
+            <span className="font-mono text-[10.5px] tabular-nums text-slate-400">
+              {sensorStatus === 'live'
+                ? isVi
+                  ? sensorQuality.stability === 'high'
+                    ? 'Ổn định cao'
+                    : sensorQuality.stability === 'medium'
+                    ? 'Ổn định vừa'
+                    : sensorQuality.stability === 'low'
+                    ? 'Cần hiệu chuẩn'
+                    : 'Đang lấy mẫu'
+                  : sensorQuality.stability
+                : sensorStatus === 'needs-permission'
+                ? isVi
+                  ? 'Chạm "Bật cảm biến" (iPhone)'
+                  : 'Tap Enable Sensor (iOS)'
+                : isVi
+                ? 'Chế độ xoay tay / chuột'
+                : 'Manual drag / slider'}
+            </span>
+          </div>
+
+          {/* Honest sensor stability / calibration notice with figure-8 visual */}
           {sensorQuality.needsCalibration && sensorStatus === 'live' && (
-            <div className="rounded-xl border border-amber-400/35 bg-amber-950/25 px-3.5 py-2 text-[11px] text-amber-100">
-              {isVi
-                ? `Nhiễu từ trường nhẹ (±${sensorQuality.meanJitterDeg}°). Hãy đưa điện thoại ra xa loa/nam châm và xoay hình số 8 để chuẩn xác hơn.`
-                : `Mild magnetic interference (±${sensorQuality.meanJitterDeg}°). Move away from metal/speakers and trace a figure-8 to calibrate.`}
+            <div className="flex items-center gap-3 rounded-xl border border-amber-400/35 bg-amber-950/25 px-3.5 py-2.5 text-[11px] text-amber-100">
+              <svg className="h-6 w-8 shrink-0 text-amber-300" viewBox="0 0 28 16" fill="none" aria-hidden="true">
+                <path
+                  d="M7 13C3.5 13 2 10.7 2 8C2 5.3 3.5 3 7 3C11 3 17 13 21 13C24.5 13 26 10.7 26 8C26 5.3 24.5 3 21 3C17 3 11 13 7 13Z"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <p className="leading-relaxed">
+                {isVi
+                  ? `Nhiễu từ trường (±${sensorQuality.meanJitterDeg}°). Tránh xa laptop/loa/nam châm rồi xoay nhẹ điện thoại theo hình số 8 để kim ổn định lại.`
+                  : `Magnetic interference (±${sensorQuality.meanJitterDeg}°). Step away from metal/speakers and trace a gentle figure-8 to recalibrate.`}
+              </p>
+            </div>
+          )}
+
+          {/* Smart Turn-by-Turn Target Guidance Bar */}
+          {turnGuidance && lockedHeadingDeg !== null && (
+            <div
+              data-testid="compass-turn-guidance"
+              className={`rounded-xl border px-3.5 py-2.5 transition ${
+                turnGuidance.isAligned
+                  ? 'border-emerald-400/55 bg-emerald-950/35'
+                  : 'border-[#D4AF37]/40 bg-[#10192D]/85'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  {turnGuidance.isAligned ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
+                  ) : turnGuidance.direction === 'right' ? (
+                    <RotateCw className="h-4 w-4 shrink-0 text-[#F8E8B0]" aria-hidden="true" />
+                  ) : (
+                    <RotateCcw className="h-4 w-4 shrink-0 text-[#F8E8B0]" aria-hidden="true" />
+                  )}
+                  <div className="min-w-0">
+                    <p
+                      className={`text-xs font-semibold ${
+                        turnGuidance.isAligned ? 'text-emerald-200' : 'text-[#F8E8B0]'
+                      }`}
+                    >
+                      {turnGuidance.isAligned
+                        ? isVi
+                          ? 'Đã đúng hướng mục tiêu (±3°)!'
+                          : 'Aligned with target (±3°)!'
+                        : turnGuidance.direction === 'right'
+                        ? isVi
+                          ? `Xoay sang phải ${Math.round(turnGuidance.absDeg)}°`
+                          : `Turn right ${Math.round(turnGuidance.absDeg)}°`
+                        : isVi
+                        ? `Xoay sang trái ${Math.round(turnGuidance.absDeg)}°`
+                        : `Turn left ${Math.round(turnGuidance.absDeg)}°`}
+                    </p>
+                    <p className="truncate text-[11px] text-slate-300">
+                      {isVi ? 'Đang khóa: ' : 'Target: '}
+                      <span className="font-medium text-[#F5F2EA]">
+                        {lockedTargetLabel ?? `${lockedHeadingDeg}°`}
+                      </span>{' '}
+                      <span className="font-mono text-slate-400 tabular-nums">({lockedHeadingDeg}°)</span>
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="compass-clear-lock"
+                  onClick={clearLock}
+                  className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#F5F2EA]/15 bg-[#060913]/70 px-2.5 text-[11px] text-slate-300 transition hover:border-rose-400/45 hover:text-rose-200 cursor-pointer"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                  <span>{isVi ? 'Bỏ khóa' : 'Unlock'}</span>
+                </button>
+              </div>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#060913]">
+                <div
+                  className={`h-full rounded-full transition-all duration-150 ${
+                    turnGuidance.isAligned
+                      ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
+                      : 'bg-gradient-to-r from-[#D4AF37] to-emerald-400'
+                  }`}
+                  style={{ width: `${turnGuidance.accuracyPct}%` }}
+                />
+              </div>
             </div>
           )}
 
@@ -1251,21 +1648,32 @@ export function SolarCompassScreen({
                   )}
                 </div>
               </div>
-              <p className="mt-1 text-[11px] text-slate-400">
+              {/* Plain-language color legend directly under dial */}
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1 text-[11px] text-slate-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/60 ring-1 ring-emerald-300/70" aria-hidden="true" />
+                  {isVi ? 'Hướng thuận' : 'Favorable'}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-rose-400/50 ring-1 ring-rose-300/60" aria-hidden="true" />
+                  {isVi ? 'Lưu ý' : 'Caution'}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#FFE89A] shadow-[0_0_6px_rgba(255,232,154,0.8)]" aria-hidden="true" />
+                  {isVi ? 'Mặt Trời thực' : 'Live Sun'}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-0 w-0 border-x-[4px] border-b-[7px] border-x-transparent border-b-emerald-400" aria-hidden="true" />
+                  {isVi ? 'Mục tiêu khóa' : 'Locked target'}
+                </span>
+              </div>
+              <p className="mt-1 text-center text-[11px] text-slate-500">
                 {sensorStatus === 'live'
                   ? isVi
-                    ? `Đang định vị tự động · ${northRefMode === 'true' ? 'Bắc Thực' : 'Bắc Từ'} · ${
-                        sensorQuality.stability === 'high'
-                          ? 'Ổn định cao'
-                          : sensorQuality.stability === 'medium'
-                          ? 'Ổn định vừa'
-                          : sensorQuality.stability === 'low'
-                          ? 'Cần hiệu chuẩn'
-                          : 'Đang lấy mẫu'
-                      }`
-                    : `Auto-tracking · ${northRefMode === 'true' ? 'True North' : 'Magnetic'} · ${sensorQuality.stability}`
+                    ? `Đang dùng ${northRefMode === 'true' ? 'Bắc Thực' : 'Bắc Từ'} · Kéo tay nếu muốn xem thử góc khác`
+                    : `Using ${northRefMode === 'true' ? 'True North' : 'Magnetic North'} · Drag dial to preview`
                   : isVi
-                  ? 'Có thể kéo xoay trực tiếp mặt la bàn bằng tay/chuột'
+                  ? 'Chạm giữ và xoay trực tiếp mặt la bàn bằng tay/chuột'
                   : 'Drag directly on the dial to rotate manually'}
               </p>
             </div>
@@ -1360,116 +1768,243 @@ export function SolarCompassScreen({
             </div>
           )}
 
-          {/* Manual rotation control for desktop / precision room checks */}
+          {/* One-tap Smart Target Quick-Locks */}
+          <div className="space-y-2 border-t border-[#F5F2EA]/10 pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-slate-300">
+                {isVi ? 'Khóa nhanh hướng đích (có mũi tên chỉ đường)' : 'Quick-lock target (turn-by-turn arrow)'}
+              </span>
+              {lockedHeadingDeg !== null && (
+                <button
+                  type="button"
+                  onClick={clearLock}
+                  className="text-[11px] text-slate-400 underline underline-offset-2 hover:text-[#F8E8B0] cursor-pointer"
+                >
+                  {isVi ? 'Bỏ khóa' : 'Clear'}
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                {
+                  id: 'sun',
+                  label: isVi ? 'Mặt Trời' : 'Live Sun',
+                  deg: Math.round(sunPos.azimuthDeg) % 360,
+                  isGold: true,
+                },
+                { id: 'n', label: isVi ? 'Bắc 0°' : 'N 0°', deg: 0 },
+                { id: 'e', label: isVi ? 'Đông 90°' : 'E 90°', deg: 90 },
+                { id: 's', label: isVi ? 'Nam 180°' : 'S 180°', deg: 180 },
+                { id: 'w', label: isVi ? 'Tây 270°' : 'W 270°', deg: 270 },
+              ].map((btn) => {
+                const isActive = lockedHeadingDeg !== null && Math.abs(signedAngleDiff(btn.deg, lockedHeadingDeg)) <= 1;
+                return (
+                  <button
+                    key={btn.id}
+                    type="button"
+                    data-testid={`compass-quicklock-${btn.id}`}
+                    onClick={() => lockTarget(btn.deg, btn.label)}
+                    className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium transition cursor-pointer ${
+                      isActive
+                        ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-200'
+                        : btn.isGold
+                        ? 'border-[#D4AF37]/40 bg-[#D4AF37]/12 text-[#F8E8B0] hover:bg-[#D4AF37]/20'
+                        : 'border-[#F5F2EA]/12 bg-[#060913]/65 text-slate-300 hover:border-[#D4AF37]/45 hover:text-[#F8E8B0]'
+                    }`}
+                  >
+                    {btn.isGold && <Sun className="h-3 w-3" aria-hidden="true" />}
+                    <span>{btn.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Manual rotation control with precision -15° / +15° nudges */}
           <div className="space-y-2 pt-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-300">
-                {isVi ? 'Góc ngắm thủ công (máy tính / kiểm tra trước)' : 'Manual heading angle (desktop preview)'}
+              <span className="text-slate-400">
+                {isVi ? 'Xoay thử góc ngắm (máy tính / kiểm tra phòng)' : 'Manual heading angle (desktop / room check)'}
               </span>
               <span className="font-mono tabular-nums text-[#F8E8B0]">{Math.round(headingDeg)}°</span>
             </div>
-            <input
-              type="range"
-              min={0}
-              max={359}
-              step={1}
-              data-testid="solar-heading-slider"
-              value={Math.round(headingDeg)}
-              onChange={(e) => setManualHeading(Number(e.target.value))}
-              aria-label={isVi ? 'Chỉnh góc phương vị la bàn' : 'Adjust compass heading angle'}
-              className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[#1C263B] accent-[#D4AF37]"
-            />
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {[
-                { label: isVi ? 'Bắc 0°' : 'N 0°', deg: 0 },
-                { label: isVi ? 'Đông 90°' : 'E 90°', deg: 90 },
-                { label: isVi ? 'Nam 180°' : 'S 180°', deg: 180 },
-                { label: isVi ? 'Tây 270°' : 'W 270°', deg: 270 },
-                { label: isVi ? 'Hướng nắng' : 'Aim Sun', deg: Math.round(sunPos.azimuthDeg) % 360 },
-              ].map((btn) => (
-                <button
-                  key={btn.label}
-                  type="button"
-                  onClick={() => setManualHeading(btn.deg)}
-                  className="rounded-lg border border-[#F5F2EA]/12 bg-[#060913]/65 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-[#D4AF37]/45 hover:text-[#F8E8B0] cursor-pointer"
-                >
-                  {btn.label}
-                </button>
-              ))}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label={isVi ? 'Giảm góc 15 độ' : 'Rotate left 15 degrees'}
+                onClick={() => setManualHeading(headingDeg - 15)}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#F5F2EA]/14 bg-[#060913]/75 text-slate-300 transition hover:border-[#D4AF37]/45 hover:text-[#F8E8B0] cursor-pointer"
+              >
+                <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={359}
+                step={1}
+                data-testid="solar-heading-slider"
+                value={Math.round(headingDeg)}
+                onChange={(e) => setManualHeading(Number(e.target.value))}
+                aria-label={isVi ? 'Chỉnh góc phương vị la bàn' : 'Adjust compass heading angle'}
+                className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[#1C263B] accent-[#D4AF37]"
+              />
+              <button
+                type="button"
+                aria-label={isVi ? 'Tăng góc 15 độ' : 'Rotate right 15 degrees'}
+                onClick={() => setManualHeading(headingDeg + 15)}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#F5F2EA]/14 bg-[#060913]/75 text-slate-300 transition hover:border-[#D4AF37]/45 hover:text-[#F8E8B0] cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
             </div>
           </div>
         </Panel>
 
-        {/* Practical Glare, Desk Orientation & Bát Trạch Insights */}
+        {/* Practical Smart Use-Case Advisor, Glare & Bát Trạch Insights */}
         <div className="space-y-4">
-          <Panel className="space-y-3 p-5">
+          <Panel className="space-y-3.5 p-5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-lg font-semibold text-[#F5F2EA]">
-                {isVi ? 'Phân tích hướng đang ngắm' : 'Aimed Direction Analysis'}
+                {isVi ? 'Tư vấn nhanh theo nhu cầu' : 'Smart Placement Advisor'}
               </h3>
               <span className="font-mono text-xs tabular-nums text-[#E5C76B]">
                 {isVi ? headingInfo.labelVi : headingInfo.labelEn} · {headingInfo.mountain24Vi}
               </span>
             </div>
 
-            <div className="rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/65 p-3.5 space-y-1.5">
-              <p className="text-xs font-semibold text-[#F8E8B0]">
-                {isVi ? `Ánh sáng thực: ${glare.labelVi}` : `Natural Light: ${glare.labelEn}`}
+            {/* 4 Practical Use-Case Tabs (persisted across app close) */}
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              {(
+                [
+                  { id: 'desk', labelVi: 'Bàn làm việc', labelEn: 'Desk', icon: LampDesk },
+                  { id: 'door', labelVi: 'Cửa chính', labelEn: 'Entrance', icon: DoorOpen },
+                  { id: 'sleep', labelVi: 'Nghỉ ngơi', labelEn: 'Rest', icon: Moon },
+                  { id: 'sun', labelVi: 'Đón nắng', labelEn: 'Sunlight', icon: Sun },
+                ] as Array<{
+                  id: SmartUseCase;
+                  labelVi: string;
+                  labelEn: string;
+                  icon: typeof LampDesk;
+                }>
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = compassUi.useCase === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-testid={`compass-usecase-${tab.id}`}
+                    aria-pressed={active}
+                    onClick={() => updateCompassUi({ useCase: tab.id })}
+                    className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-medium transition cursor-pointer ${
+                      active
+                        ? 'border-[#D4AF37]/55 bg-[#D4AF37]/16 text-[#F8E8B0]'
+                        : 'border-[#F5F2EA]/10 bg-[#060913]/65 text-slate-400 hover:border-[#F5F2EA]/25 hover:text-slate-200'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{isVi ? tab.labelVi : tab.labelEn}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Dynamic Use-Case Verdict Card */}
+            <div
+              data-testid="compass-smart-advice"
+              className={`rounded-xl border p-3.5 space-y-1.5 ${
+                smartAdvice.tone === 'great'
+                  ? 'border-emerald-400/35 bg-emerald-950/25'
+                  : smartAdvice.tone === 'caution'
+                  ? 'border-amber-400/35 bg-amber-950/20'
+                  : 'border-[#D4AF37]/25 bg-[#060913]/65'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[#F5F2EA]">
+                  {isVi ? smartAdvice.titleVi : smartAdvice.titleEn}
+                </p>
+                <span
+                  className={`rounded-md px-2 py-0.5 text-[10.5px] font-semibold ${
+                    smartAdvice.tone === 'great'
+                      ? 'bg-emerald-500/20 text-emerald-200'
+                      : smartAdvice.tone === 'caution'
+                      ? 'bg-amber-500/20 text-amber-200'
+                      : 'bg-[#D4AF37]/15 text-[#F8E8B0]'
+                  }`}
+                >
+                  {isVi ? smartAdvice.badgeVi : smartAdvice.badgeEn}
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed text-slate-200">
+                {isVi ? smartAdvice.summaryVi : smartAdvice.summaryEn}
               </p>
-              <p className="text-xs leading-relaxed text-slate-300">
-                {isVi ? glare.tipVi : glare.tipEn}
+              <p className="text-[11.5px] leading-relaxed text-slate-300">
+                <span className="font-semibold text-[#E5C76B]">{isVi ? 'Gợi ý: ' : 'Tip: '}</span>
+                {isVi ? smartAdvice.actionVi : smartAdvice.actionEn}
               </p>
             </div>
 
-            <div
-              className={`rounded-xl border p-3.5 space-y-1.5 ${
-                headingInfo.batTrach.status === 'favorable'
-                  ? 'border-emerald-400/35 bg-emerald-950/25'
-                  : headingInfo.batTrach.status === 'caution'
-                  ? 'border-rose-400/30 bg-rose-950/20'
-                  : 'border-[#F5F2EA]/10 bg-[#060913]/60'
-              }`}
-            >
-              <p className="text-xs font-semibold text-[#F5F2EA]">
-                {headingInfo.batTrach.starName
-                  ? isVi
-                    ? `Bát Trạch (Biểu tượng): ${headingInfo.batTrach.starName}`
-                    : `Eight Mansions (Symbolic): ${headingInfo.batTrach.starName}`
-                  : isVi
-                  ? 'Bát Trạch cá nhân (Biểu tượng)'
-                  : 'Personal Eight Mansions (Symbolic)'}
-              </p>
-              <p className="text-xs leading-relaxed text-slate-300">
-                {isVi ? headingInfo.batTrach.noteVi : headingInfo.batTrach.noteEn}
-              </p>
+            {/* Concise Live Sunlight & Symbolic Bát Trạch Details */}
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <div className="rounded-xl border border-[#F5F2EA]/10 bg-[#060913]/60 p-3 space-y-1">
+                <p className="text-[11px] font-semibold text-[#F8E8B0]">
+                  {isVi ? `Ánh sáng thực: ${glare.labelVi}` : `Light: ${glare.labelEn}`}
+                </p>
+                <p className="text-[11.5px] leading-relaxed text-slate-400">
+                  {isVi ? glare.tipVi : glare.tipEn}
+                </p>
+              </div>
+              <div
+                className={`rounded-xl border p-3 space-y-1 ${
+                  headingInfo.batTrach.status === 'favorable'
+                    ? 'border-emerald-400/25 bg-emerald-950/15'
+                    : headingInfo.batTrach.status === 'caution'
+                    ? 'border-rose-400/25 bg-rose-950/15'
+                    : 'border-[#F5F2EA]/10 bg-[#060913]/60'
+                }`}
+              >
+                <p className="text-[11px] font-semibold text-[#F5F2EA]">
+                  {headingInfo.batTrach.starName
+                    ? isVi
+                      ? `Bát Trạch: ${headingInfo.batTrach.starName}`
+                      : `Eight Mansions: ${headingInfo.batTrach.starName}`
+                    : isVi
+                    ? 'Bát Trạch (Biểu tượng)'
+                    : 'Eight Mansions (Symbolic)'}
+                </p>
+                <p className="text-[11.5px] leading-relaxed text-slate-400">
+                  {isVi ? headingInfo.batTrach.noteVi : headingInfo.batTrach.noteEn}
+                </p>
+              </div>
             </div>
 
             {auspiciousDirs.length > 0 && (
               <div className="space-y-2 pt-1">
                 <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400">
-                  {isVi ? '4 hướng thuận mệnh của bạn' : 'Your 4 Favorable Directions'}
+                  {isVi ? 'Chạm khóa nhanh 4 hướng thuận mệnh' : 'Tap to lock your 4 favorable directions'}
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   {auspiciousDirs.map((d) => {
-                    const degMap: Record<string, number> = {
-                      Bắc: 0,
-                      'Đông Bắc': 45,
-                      Đông: 90,
-                      'Đông Nam': 135,
-                      Nam: 180,
-                      'Tây Nam': 225,
-                      Tây: 270,
-                      'Tây Bắc': 315,
-                    };
-                    const targetDeg = degMap[d.direction] ?? 0;
+                    const targetDeg = DIRECTION_DEG_MAP[d.direction] ?? 0;
+                    const isLockedHere =
+                      lockedHeadingDeg !== null &&
+                      Math.abs(signedAngleDiff(targetDeg, lockedHeadingDeg)) <= 1;
                     return (
                       <button
                         key={d.direction}
                         type="button"
-                        onClick={() => setManualHeading(targetDeg)}
-                        className="flex flex-col items-start rounded-xl border border-emerald-400/20 bg-[#060913]/65 px-3 py-2 text-left transition hover:border-emerald-400/50 cursor-pointer"
+                        onClick={() => lockTarget(targetDeg, `${d.direction} · ${d.star}`)}
+                        className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                          isLockedHere
+                            ? 'border-emerald-400/60 bg-emerald-500/18'
+                            : 'border-emerald-400/20 bg-[#060913]/65 hover:border-emerald-400/50'
+                        }`}
                       >
-                        <span className="text-xs font-semibold text-emerald-200">{d.direction}</span>
+                        <span className="inline-flex w-full items-center justify-between text-xs font-semibold text-emerald-200">
+                          <span>{d.direction}</span>
+                          {isLockedHere && <Lock className="h-3 w-3" aria-hidden="true" />}
+                        </span>
                         <span className="text-[11px] text-slate-400">
                           {d.star} · {targetDeg}°
                         </span>
@@ -1486,8 +2021,8 @@ export function SolarCompassScreen({
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
               <p className="leading-relaxed">
                 {isVi
-                  ? 'Riêng tư tuyệt đối: toàn bộ khung hình Camera và tọa độ GPS đều xử lý trực tiếp ngay trên trình duyệt của bạn — không tải ảnh hay vị trí lên bất kỳ máy chủ nào.'
-                  : 'Privacy-first: camera frames and GPS coordinates are processed strictly on your device — zero images or locations are uploaded anywhere.'}
+                  ? 'Riêng tư tuyệt đối & tham khảo văn hóa: hình ảnh Camera và tọa độ GPS xử lý hoàn toàn trên máy bạn; Bát Trạch chỉ mang ý nghĩa tham khảo biểu tượng.'
+                  : 'Privacy-first & cultural framing: camera frames and GPS stay strictly on your device; Eight Mansions tags are symbolic references only.'}
               </p>
             </div>
           </Panel>

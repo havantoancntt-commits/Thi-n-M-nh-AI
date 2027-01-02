@@ -682,6 +682,26 @@
   ],
   "visitEvents": [
     {
+      "id": "26e317ac-2c46-4224-91d5-a9837bf14988",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:13:37.147Z"
+    },
+    {
+      "id": "56fda84b-fc44-457f-a7fd-3d11028f4d84",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "dashboard",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:10:10.661Z"
+    },
+    {
       "id": "4bf44b07-56b9-473f-9b99-91d9c032b12d",
       "sessionHash": "69b1aa2eb7495f4c",
       "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
@@ -9598,9 +9618,18 @@
     "2027-01-01": 1,
     "2027-01-02": 1
   },
-  "activePresence": [],
+  "activePresence": [
+    {
+      "sessionHash": "69b1aa2eb7495f4c",
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "authenticated": true,
+      "lastSeenMs": 1798877667229
+    }
+  ],
   "archivedVisitsBeforeWindow": 0,
-  "totalScreenViewsLifetime": 875,
+  "totalScreenViewsLifetime": 877,
   "lastVisitCountedBySession": {
     "69b1aa2eb7495f4c": 1798877020507
   },
