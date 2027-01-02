@@ -6,10 +6,13 @@ import {
   computeAccountScopeKey,
   formatStorageBytes,
   parseSettingsBackupSnapshot,
+  reconcileBirthState,
   reconcileConsentState,
   reconcileNotifPrefsState,
   resolveInitialPWAScreen,
   sanitizeAppPrefs,
+  sanitizeBirthProfile,
+  sanitizeBirthRecord,
   sanitizeConsentDraft,
   sanitizeConsentRecord,
   sanitizeNotifPrefsRecord,
@@ -450,4 +453,98 @@ test('computeAccountScopeKey preserves consent & notif prefs across serverless u
   assert.equal(survivedNotif.shouldSyncToServer, true);
   assert.equal(survivedNotif.effective.dailyBriefing, false);
   assert.equal(survivedNotif.effective.preferredHour, 9);
+});
+
+test('birth profile sanitizes strictly and reconciles across serverless resets without leaking between accounts or guests', () => {
+  assert.equal(sanitizeBirthProfile(null), null);
+  assert.equal(sanitizeBirthProfile({ year: 1800, month: 5, day: 10, hour: 8, minute: 0 }), null);
+
+  const validProfile = sanitizeBirthProfile({
+    id: 'bp-1',
+    userId: 'user-a',
+    fullName: 'Nguyen Van A',
+    inputType: 'solar',
+    year: 1994,
+    month: 8,
+    day: 15,
+    hour: 9,
+    minute: 30,
+    timeCertainty: 'exact',
+    genderConvention: 'male',
+    birthPlace: 'Hà Nội, Việt Nam',
+    latitude: 21.0285,
+    longitude: 105.8542,
+    timezoneOffsetHours: 7,
+    timezoneIana: 'Asia/Ho_Chi_Minh',
+    updatedAt: '2027-01-02T16:50:00.000Z',
+  });
+  assert.ok(validProfile);
+  assert.equal(validProfile.year, 1994);
+  assert.equal(validProfile.fullName, 'Nguyen Van A');
+
+  const keyA = computeAccountScopeKey('usera@gmail.com');
+  const keyB = computeAccountScopeKey('userb@gmail.com');
+  const localRec = sanitizeBirthRecord({
+    profile: validProfile,
+    scope: 'old-uuid-a',
+    accountKey: keyA,
+    dirty: true,
+    updatedAt: '2027-01-02T16:50:00.000Z',
+  });
+  assert.ok(localRec);
+
+  // Serverless cold start returns server === null -> local birth survives for same Gmail and triggers re-sync
+  const survivedColdStart = reconcileBirthState({
+    local: localRec,
+    server: null,
+    userId: 'new-uuid-a',
+    accountKey: keyA,
+  });
+  assert.equal(survivedColdStart.source, 'local');
+  assert.equal(survivedColdStart.shouldSyncToServer, true);
+  assert.equal(survivedColdStart.effective?.fullName, 'Nguyen Van A');
+
+  // Different Gmail NEVER inherits User A's birth profile
+  const blockedOtherAccount = reconcileBirthState({
+    local: localRec,
+    server: null,
+    userId: 'uuid-b',
+    accountKey: keyB,
+  });
+  assert.equal(blockedOtherAccount.source, 'none');
+  assert.equal(blockedOtherAccount.shouldSyncToServer, false);
+  assert.equal(blockedOtherAccount.effective, null);
+
+  // Guest draft NEVER auto-leaks into a signed-in account
+  const guestRec = sanitizeBirthRecord({
+    profile: validProfile,
+    scope: 'guest',
+    accountKey: keyA,
+    dirty: false,
+    updatedAt: '2027-01-02T16:50:00.000Z',
+  });
+  const blockedGuest = reconcileBirthState({
+    local: guestRec,
+    server: null,
+    userId: 'new-uuid-a',
+    accountKey: keyA,
+  });
+  assert.equal(blockedGuest.source, 'none');
+  assert.equal(blockedGuest.effective, null);
+
+  // Newer server profile wins cleanly without redundant re-sync
+  const newerServer = sanitizeBirthProfile({
+    ...validProfile,
+    fullName: 'Nguyen Van A (Updated)',
+    updatedAt: '2027-01-02T17:10:00.000Z',
+  });
+  const serverWins = reconcileBirthState({
+    local: localRec,
+    server: newerServer,
+    userId: 'new-uuid-a',
+    accountKey: keyA,
+  });
+  assert.equal(serverWins.source, 'server');
+  assert.equal(serverWins.shouldSyncToServer, false);
+  assert.equal(serverWins.effective?.fullName, 'Nguyen Van A (Updated)');
 });

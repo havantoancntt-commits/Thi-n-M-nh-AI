@@ -3504,6 +3504,14 @@ function loginUser(email, password) {
   saveState(state);
   return { user: toPublicUser(found), token: rawToken };
 }
+function deriveStableGoogleUserId(params) {
+  const normalized = params.email.trim().toLowerCase();
+  const sub = params.googleSub?.trim();
+  const seed = sub ? `tm-google-sub-v1:${sub}` : `tm-google-email-v1:${normalized}`;
+  const hex = crypto3.createHash("sha256").update(seed).digest("hex");
+  const variant = (parseInt(hex.slice(16, 18), 16) & 63 | 128).toString(16).padStart(2, "0");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(18, 20)}-${hex.slice(20, 32)}`;
+}
 function loginOrCreateGoogleUser(params) {
   const state = loadState();
   const normalized = params.email.trim().toLowerCase();
@@ -3517,7 +3525,7 @@ function loginOrCreateGoogleUser(params) {
   if (!found) {
     isNewUser = true;
     const storedUser = {
-      id: crypto3.randomUUID(),
+      id: deriveStableGoogleUserId({ googleSub: params.googleSub, email: normalized }),
       email: normalized,
       fullName: params.fullName.trim() || normalized.split("@")[0],
       role: isAdminEmail ? "admin" : "user",
@@ -3609,7 +3617,7 @@ function getOrCreateVerifiedGoogleUser(params) {
   );
   if (!found) {
     found = {
-      id: crypto3.randomUUID(),
+      id: deriveStableGoogleUserId({ googleSub: params.googleSub, email: normalized }),
       email: normalized,
       fullName: params.fullName.trim() || normalized.split("@")[0],
       role: expectedRole,
@@ -7706,7 +7714,8 @@ var loginSchema = z5.object({
   password: z5.string().min(1).max(128)
 });
 var googleAuthSchema = z5.object({
-  idToken: z5.string().min(20).max(4096)
+  idToken: z5.string().min(20).max(4096),
+  includeWorkspace: z5.boolean().optional()
 });
 var birthProfileSchema = z5.object({
   label: z5.string().min(1).max(80).default("H\u1ED3 s\u01A1 ch\xEDnh"),
@@ -8159,9 +8168,11 @@ function createApiApp() {
         avatarUrl: gUser.photoUrl || googleProvider.photoUrl,
         emailVerified: true
       });
+      const extraWorkspace = parsed.data.includeWorkspace ? { workspace: getUserWorkspace(result.user.id) } : {};
       if (!hasStableSessionSecret()) {
         res.json({
           ...result,
+          ...extraWorkspace,
           token: parsed.data.idToken,
           authStrategy: "firebase-rs256"
         });
@@ -8169,6 +8180,7 @@ function createApiApp() {
       }
       res.json({
         ...result,
+        ...extraWorkspace,
         authStrategy: "hmac-tm1"
       });
     } catch (err) {

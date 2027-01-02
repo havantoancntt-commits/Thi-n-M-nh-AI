@@ -19,6 +19,24 @@ export interface BirthValidationResult {
   errorEn?: string;
 }
 
+export interface CityPreset {
+  label: string;
+  lat: number;
+  lon: number;
+  tz: number;
+  iana: string;
+}
+
+export const CITY_PRESETS: readonly CityPreset[] = [
+  { label: 'TP. Hồ Chí Minh, Việt Nam', lat: 10.7769, lon: 106.7009, tz: 7, iana: 'Asia/Ho_Chi_Minh' },
+  { label: 'Hà Nội, Việt Nam', lat: 21.0285, lon: 105.8542, tz: 7, iana: 'Asia/Ho_Chi_Minh' },
+  { label: 'Đà Nẵng, Việt Nam', lat: 16.0544, lon: 108.2022, tz: 7, iana: 'Asia/Ho_Chi_Minh' },
+  { label: 'Singapore', lat: 1.3521, lon: 103.8198, tz: 8, iana: 'Asia/Singapore' },
+  { label: 'Tokyo, Japan', lat: 35.6762, lon: 139.6503, tz: 9, iana: 'Asia/Tokyo' },
+  { label: 'London, UK', lat: 51.5072, lon: -0.1276, tz: 0, iana: 'Europe/London' },
+  { label: 'San Francisco, USA', lat: 37.7749, lon: -122.4194, tz: -8, iana: 'America/Los_Angeles' },
+];
+
 /** Strict calendar & coordinate validation — prevents silent rollover of impossible dates. */
 export function isValidSolarDate(year: number, month: number, day: number): boolean {
   if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;

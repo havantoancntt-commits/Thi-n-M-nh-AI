@@ -63,7 +63,12 @@ import { calculateBatTrach, calculateNumerology } from '../lib/calculations/nume
 import { build12LifeCategories } from '../lib/knowledge/graph';
 import { NAV_LABELS } from '../lib/i18n';
 import { UserAvatar } from './ui/GoogleBrand';
-import { BirthRequiredCard } from './ui/BirthRequiredCard';
+import {
+  BirthActionProvider,
+  BirthRequiredCard,
+  type BirthPayloadInput,
+  type BirthSaveResult,
+} from './ui/BirthRequiredCard';
 import { SmartGmailPrompt } from './ui/SmartGmailPrompt';
 import { useAppPrefs } from '../hooks/useAppPrefs';
 import {
@@ -98,6 +103,7 @@ import {
   NOTIF_PREFS_EVENT,
   SETTINGS_VAULT_RESTORED_EVENT,
   computeAccountScopeKey,
+  loadBirthProfileForScope,
   loadNotifPrefsDraft,
   loadNotifPrefsRecord,
   reconcileNotifPrefsState,
@@ -276,7 +282,7 @@ export default function WorkspaceShell({
   behavior: BehaviorProfile | null;
   predictions: PredictionRecord[];
   councilSessions: CouncilSession[];
-  onSaveBirth: (p: Omit<BirthProfile, 'id' | 'userId' | 'updatedAt'>) => Promise<void>;
+  onSaveBirth: (p: Omit<BirthProfile, 'id' | 'userId' | 'updatedAt'>) => Promise<BirthSaveResult | void>;
   onSaveBigFive: (s: BigFiveScores) => Promise<void>;
   onSaveBehavior: (b: BehaviorProfile) => Promise<void>;
   onCreatePrediction: (input: {
@@ -331,6 +337,8 @@ export default function WorkspaceShell({
   });
   const [astrolabeTargetYear, setAstrolabeTargetYear] = useState<number | null>(null);
   const [chronicleTargetYear, setChronicleTargetYear] = useState<number | null>(null);
+  const [birthReturnScreen, setBirthReturnScreen] = useState<ScreenId | null>(null);
+  const [birthSyncToast, setBirthSyncToast] = useState<string | null>(null);
   const [exploredScreens, setExploredScreens] = useState<string[]>([screen]);
   const [gmailDismissedSession, setGmailDismissedSession] = useState(false);
   const { appPrefs } = useAppPrefs();
@@ -717,10 +725,54 @@ export default function WorkspaceShell({
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
+    if (next === 'birth-input' && screen !== 'birth-input') {
+      setBirthReturnScreen(screen);
+    }
     transitionScreen(() => {
       setScreen(next);
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     });
+  };
+
+  useEffect(() => {
+    if (!birthSyncToast) return;
+    const t = window.setTimeout(() => setBirthSyncToast(null), 5500);
+    return () => window.clearTimeout(t);
+  }, [birthSyncToast]);
+
+  const guestBirthDraft = useMemo(
+    () => (user && !birth ? loadBirthProfileForScope('guest') : null),
+    [user, birth]
+  );
+
+  const handleQuickSaveBirth = async (payload: BirthPayloadInput) => {
+    const res = await onSaveBirth(payload);
+    if (res?.syncStatus === 'local-consent-needed') {
+      setBirthSyncToast(
+        lang === 'vi'
+          ? 'Đã lưu trên thiết bị & mở khóa toàn bộ chuyên mục. Bật đồng ý trong Cài đặt nếu muốn đồng bộ tài khoản.'
+          : 'Saved on device & unlocked all charts. Enable consent in Settings to sync with your account.'
+      );
+    } else if (res?.syncStatus === 'local-offline') {
+      setBirthSyncToast(
+        lang === 'vi'
+          ? 'Đã lưu bền vững trên thiết bị & mở khóa toàn bộ chuyên mục (sẽ tự đồng bộ khi có mạng).'
+          : 'Saved durably on device & unlocked all charts (will sync when online).'
+      );
+    } else {
+      setBirthSyncToast(
+        lang === 'vi'
+          ? 'Đã lưu 1 lần & đồng bộ toàn bộ lá số Đông – Tây.'
+          : 'Saved once & synchronized across all charts.'
+      );
+    }
+    return res;
+  };
+
+  const handleApplyGuestBirthDraft = async () => {
+    if (!guestBirthDraft) return;
+    const { id: _id, userId: _uid, updatedAt: _u, ...payload } = guestBirthDraft;
+    await handleQuickSaveBirth(payload);
   };
 
   const openAstrolabeAtYear = (year: number) => {
@@ -764,7 +816,16 @@ export default function WorkspaceShell({
           />
         );
       case 'birth-input':
-        return <BirthInputScreen lang={lang} initial={birth} onSave={onSaveBirth} onNavigate={navigate} />;
+        return (
+          <BirthInputScreen
+            lang={lang}
+            initial={birth}
+            defaultFullName={user?.fullName}
+            returnScreen={birthReturnScreen}
+            onSave={onSaveBirth}
+            onNavigate={navigate}
+          />
+        );
       case 'birth-chart':
         return birth && batTu && tuVi && natal && numerology ? (
           <BirthChartGraphScreen
@@ -1345,9 +1406,36 @@ export default function WorkspaceShell({
                 onLater={() => handleDismissGmailPrompt(LATER_COOLDOWN_MS)}
               />
             )}
-            <Suspense fallback={<ModuleFallback />}>
-              {renderMain()}
-            </Suspense>
+            {birthSyncToast && (
+              <div
+                role="status"
+                data-testid="birth-sync-toast"
+                className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-400/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200"
+              >
+                <span>{birthSyncToast}</span>
+                <button
+                  type="button"
+                  onClick={() => setBirthSyncToast(null)}
+                  aria-label="Đóng thông báo"
+                  className="shrink-0 text-emerald-200/80 hover:text-emerald-100 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+            <BirthActionProvider
+              value={{
+                defaultFullName: user?.fullName,
+                guestDraft: guestBirthDraft,
+                onQuickSaveBirth: handleQuickSaveBirth,
+                onApplyGuestDraft: handleApplyGuestBirthDraft,
+                onOpenFullBirthEntry: () => navigate('birth-input'),
+              }}
+            >
+              <Suspense fallback={<ModuleFallback />}>
+                {renderMain()}
+              </Suspense>
+            </BirthActionProvider>
           </div>
         </main>
       </div>

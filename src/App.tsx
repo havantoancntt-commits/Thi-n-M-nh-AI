@@ -18,18 +18,24 @@ import { InAppBrowserGuide, openInAppBrowserGuide } from './components/ui/InAppB
 import { detectInAppBrowserInfo } from './lib/pwa/pwaCore';
 import {
   SETTINGS_VAULT_RESTORED_EVENT,
+  clearBirthRecordForScope,
   clearConsentDraftForScope,
   clearNotifPrefsForScope,
   computeAccountScopeKey,
   hydrateMissingPrefsFromVault,
   idbMirrorSet,
   loadAppPrefs,
+  loadBirthProfileForScope,
+  loadBirthRecord,
   loadConsentRecord,
   loadLastScreenLocal,
+  reconcileBirthState,
   resolveInitialPWAScreen,
+  saveBirthRecord,
   saveConsentRecord,
   saveLastScreenLocal,
 } from './lib/pwa/appPrefs';
+import type { BirthSaveResult } from './components/ui/BirthRequiredCard';
 import { applyDocumentSeo } from './lib/seo/seoMeta';
 import { LANGUAGE_STORAGE_KEY, detectPreferredLanguage, parseLanguageParam } from './lib/i18n/languages';
 import type { LegalTab } from './components/ui/LegalModal';
@@ -223,12 +229,53 @@ export default function App() {
     tab: 'terms',
   });
 
-  // Zero fake/demo seed data: strictly empty until the user authenticates or enters real input
-  const [birth, setBirth] = useState<BirthProfile | null>(null);
+  // Zero fake/demo seed data: hydrate only real user-entered birth data for the active guest scope
+  // (when a Google session restore is pending, wait for handleAuthenticated to reconcile cleanly)
+  const [birth, setBirth] = useState<BirthProfile | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const hasGoogleHint = readRedirectPendingSafe() || readGoogleHintSafe();
+    return hasGoogleHint ? null : loadBirthProfileForScope('guest');
+  });
   const [bigFive, setBigFive] = useState<BigFiveScores | null>(null);
   const [behavior, setBehavior] = useState<BehaviorProfile | null>(null);
   const [predictions, setPredictions] = useState<PredictionRecord[]>([]);
   const [councilSessions, setCouncilSessions] = useState<CouncilSession[]>([]);
+  const birthRef = useRef<BirthProfile | null>(birth);
+  birthRef.current = birth;
+  const userRef = useRef<UserAccount | null>(user);
+  userRef.current = user;
+  const tokenRef = useRef<string | null>(token);
+  tokenRef.current = token;
+  const birthSyncSeqRef = useRef(0);
+
+  const syncBirthProfileToServerBackground = useCallback(
+    async (profile: BirthProfile, authedUser: UserAccount, bearer: string) => {
+      const seq = birthSyncSeqRef.current;
+      const accountKey = computeAccountScopeKey(authedUser.email);
+      const { id: _id, userId: _userId, updatedAt: _updatedAt, ...payload } = profile;
+      try {
+        const res = await fetch('/api/birth-profile', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data?.birthProfile) return;
+        if (birthSyncSeqRef.current !== seq) return;
+        setBirth(data.birthProfile);
+        saveBirthRecord(data.birthProfile, {
+          scope: authedUser.id,
+          accountKey,
+          updatedAt: data.birthProfile.updatedAt,
+          dirty: false,
+        });
+      } catch {
+        // Keep local birth vault intact with dirty: true for next sync attempt
+      }
+    },
+    []
+  );
 
   const handleAuthenticated = useCallback(
     async (
@@ -247,8 +294,13 @@ export default function App() {
       setToken(bearer);
       setGuestMode(false);
       setAuthNotice(null);
+      const accountKey = computeAccountScopeKey(authedUser.email);
+      let serverBirth: BirthProfile | null = null;
+      let loadedFromServer = false;
+
       if (preloadedWorkspace) {
-        setBirth(preloadedWorkspace.birthProfile ?? null);
+        serverBirth = preloadedWorkspace.birthProfile ?? null;
+        loadedFromServer = true;
         setBigFive(preloadedWorkspace.bigFive ?? null);
         setBehavior(preloadedWorkspace.behavior ?? null);
         setPredictions(Array.isArray(preloadedWorkspace.predictions) ? preloadedWorkspace.predictions : []);
@@ -262,26 +314,45 @@ export default function App() {
           });
           if (res.ok) {
             const ws = await res.json();
-            setBirth(ws.birthProfile ?? null);
+            serverBirth = ws.birthProfile ?? null;
+            loadedFromServer = true;
             setBigFive(ws.bigFive ?? null);
             setBehavior(ws.behavior ?? null);
             setPredictions(Array.isArray(ws.predictions) ? ws.predictions : []);
             setCouncilSessions(Array.isArray(ws.councilSessions) ? ws.councilSessions : []);
           } else {
-            setBirth(null);
             setBigFive(null);
             setBehavior(null);
             setPredictions([]);
             setCouncilSessions([]);
           }
         } catch {
-          setBirth(null);
           setBigFive(null);
           setBehavior(null);
           setPredictions([]);
           setCouncilSessions([]);
         }
       }
+
+      // Reconcile server vs account-scoped local/IDB birth vault so cold starts never wipe saved birth info
+      const reconciled = reconcileBirthState({
+        local: loadBirthRecord(),
+        server: serverBirth,
+        userId: authedUser.id,
+        accountKey,
+      });
+      setBirth(reconciled.effective);
+      if (reconciled.source === 'server' && reconciled.effective) {
+        saveBirthRecord(reconciled.effective, {
+          scope: authedUser.id,
+          accountKey,
+          updatedAt: reconciled.effective.updatedAt,
+          dirty: false,
+        });
+      } else if (reconciled.source === 'local' && reconciled.effective && reconciled.shouldSyncToServer && loadedFromServer) {
+        void syncBirthProfileToServerBackground(reconciled.effective, authedUser, bearer);
+      }
+
       const nextScreen = targetScreenOverride ?? 'dashboard';
       const safeNext: ScreenId =
         nextScreen === 'admin' &&
@@ -291,7 +362,7 @@ export default function App() {
       setScreen(safeNext);
       writeSavedScreen(safeNext);
     },
-    []
+    [syncBirthProfileToServerBackground]
   );
 
   const refreshPromiseRef = useRef<Promise<string | null> | null>(null);
@@ -484,18 +555,42 @@ export default function App() {
     void idbMirrorSet(LANGUAGE_STORAGE_KEY, lang);
   }, [lang]);
 
-  // Apply restored language from IndexedDB vault if localStorage was evicted while closed
+  // Apply restored language & birth profile from IndexedDB vault if localStorage was evicted while closed
   useEffect(() => {
     const onVaultRestored = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ langRestored?: Language | null }>).detail;
+      const detail = (ev as CustomEvent<{ langRestored?: Language | null; birthRestored?: boolean }>).detail;
       if (detail?.langRestored) {
         langPersistedRef.current = true;
         setLang(detail.langRestored);
       }
+      if (detail?.birthRestored) {
+        const currentUser = userRef.current;
+        const currentToken = tokenRef.current;
+        if (!currentUser) {
+          if (!birthRef.current) {
+            const restoredGuest = loadBirthProfileForScope('guest');
+            if (restoredGuest) setBirth(restoredGuest);
+          }
+        } else {
+          const accountKey = computeAccountScopeKey(currentUser.email);
+          const reconciled = reconcileBirthState({
+            local: loadBirthRecord(),
+            server: birthRef.current,
+            userId: currentUser.id,
+            accountKey,
+          });
+          if (reconciled.source === 'local' && reconciled.effective) {
+            setBirth(reconciled.effective);
+            if (currentToken && reconciled.shouldSyncToServer) {
+              void syncBirthProfileToServerBackground(reconciled.effective, currentUser, currentToken);
+            }
+          }
+        }
+      }
     };
     window.addEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
     return () => window.removeEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
-  }, []);
+  }, [syncBirthProfileToServerBackground]);
 
   // Sync language across multiple open browser tabs / PWA windows
   useEffect(() => {
@@ -603,20 +698,27 @@ export default function App() {
     setGuestMode(true);
     setToken(null);
     setUser(null);
+    if (!birthRef.current) {
+      const savedGuest = loadBirthProfileForScope('guest');
+      if (savedGuest) setBirth(savedGuest);
+    }
     setScreen('dashboard');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const startGuestWithBirth = (draft: InstantBirthDraft) => {
-    setGuestMode(true);
-    setToken(null);
-    setUser(null);
-    setBirth({
+    const nowIso = new Date().toISOString();
+    const newProfile: BirthProfile = {
       ...draft,
       id: `local-${Date.now()}`,
       userId: 'local-guest',
-      updatedAt: new Date().toISOString(),
-    });
+      updatedAt: nowIso,
+    };
+    setGuestMode(true);
+    setToken(null);
+    setUser(null);
+    setBirth(newProfile);
+    saveBirthRecord(newProfile, { scope: 'guest', updatedAt: nowIso, dirty: false });
     setScreen('dashboard');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -705,28 +807,61 @@ export default function App() {
     }
   };
 
-  const handleSaveBirth = async (payload: Omit<BirthProfile, 'id' | 'userId' | 'updatedAt'>) => {
-    if (token && user) {
+  const handleSaveBirth = async (
+    payload: Omit<BirthProfile, 'id' | 'userId' | 'updatedAt'>
+  ): Promise<BirthSaveResult> => {
+    const nowIso = new Date().toISOString();
+    const seq = ++birthSyncSeqRef.current;
+    const isAuthed = Boolean(token && user);
+    const scope = user?.id ?? 'guest';
+    const accountKey = user ? computeAccountScopeKey(user.email) : undefined;
+    const localProfile: BirthProfile = {
+      ...payload,
+      id: birth?.id ?? `local-${Date.now()}`,
+      userId: user?.id ?? 'local-guest',
+      updatedAt: nowIso,
+    };
+
+    // Always commit locally first so ALL 30+ screens unlock instantaneously (zero re-entry, zero blocking)
+    setBirth(localProfile);
+    saveBirthRecord(localProfile, {
+      scope,
+      accountKey,
+      updatedAt: nowIso,
+      dirty: isAuthed,
+    });
+
+    if (!isAuthed || !token || !user) {
+      return { syncStatus: 'local-guest' };
+    }
+
+    try {
       const res = await fetch('/api/birth-profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) {
-        throw new Error(
-          await extractError(res, lang === 'vi' ? 'Không thể lưu hồ sơ sinh.' : 'Could not save birth profile.')
-        );
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.birthProfile && birthSyncSeqRef.current === seq) {
+          setBirth(data.birthProfile);
+          saveBirthRecord(data.birthProfile, {
+            scope: user.id,
+            accountKey,
+            updatedAt: data.birthProfile.updatedAt,
+            dirty: false,
+          });
+        }
+        return { syncStatus: 'synced' };
       }
-      const data = await res.json();
-      setBirth(data.birthProfile);
-      return;
+      const errBody = await res.json().catch(() => null);
+      if (res.status === 403 && errBody?.error === 'CONSENT_REQUIRED') {
+        return { syncStatus: 'local-consent-needed' };
+      }
+      return { syncStatus: 'local-offline' };
+    } catch {
+      return { syncStatus: 'local-offline' };
     }
-    setBirth({
-      ...payload,
-      id: birth?.id ?? `local-${Date.now()}`,
-      userId: 'local-guest',
-      updatedAt: new Date().toISOString(),
-    });
   };
 
   const handleSaveBigFive = async (scores: BigFiveScores) => {
@@ -928,12 +1063,14 @@ export default function App() {
 
   const handleDeleteAccount = async () => {
     const deletedUserId = user?.id ?? null;
+    const deletedAccountKey = computeAccountScopeKey(user?.email);
     if (token && user) {
       await fetch('/api/user/account', { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
     }
     if (deletedUserId) {
       clearConsentDraftForScope(deletedUserId);
       clearNotifPrefsForScope(deletedUserId);
+      clearBirthRecordForScope(deletedUserId, deletedAccountKey);
     }
     await safeSignOutGoogle();
     resetWorkspaceState();
@@ -1027,6 +1164,10 @@ export default function App() {
           onSkip={() => {
             setRestoringAuth(false);
             setGuestMode(true);
+            if (!birthRef.current) {
+              const savedGuest = loadBirthProfileForScope('guest');
+              if (savedGuest) setBirth(savedGuest);
+            }
             setScreen((prev) => (WORKSPACE_SCREENS.has(prev) ? prev : readSavedScreen() ?? 'dashboard'));
           }}
         />

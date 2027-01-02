@@ -10,7 +10,13 @@
  * 5. Portable JSON Export / Import settings snapshot (preferences only — zero secrets/tokens)
  */
 
-import type { Language, NotificationPreferences, ScreenId, UserConsent } from '../types';
+import type {
+  BirthProfile,
+  Language,
+  NotificationPreferences,
+  ScreenId,
+  UserConsent,
+} from '../types';
 import {
   DEFAULT_DISPLAY_PREFS,
   DISPLAY_PREFS_STORAGE_KEY,
@@ -29,6 +35,7 @@ export const SUPPORT_PREFS_STORAGE_KEY = 'tm_support_prefs_v1';
 export const COMPASS_PREFS_STORAGE_KEY = 'tm_compass_prefs_v1';
 export const SOLAR_GPS_STORAGE_KEY = 'tm_solar_compass_gps_v1';
 export const ICHING_HISTORY_STORAGE_KEY = 'tm_iching_history_v1';
+export const BIRTH_PROFILE_STORAGE_KEY = 'tm_birth_profile_v1';
 export const NOTIF_PREFS_EVENT = 'tm:notif-prefs-changed';
 export const SETTINGS_VAULT_RESTORED_EVENT = 'tm:settings-vault-restored';
 export const LAST_SCREEN_LOCAL_KEY = 'tm_last_screen_v1';
@@ -437,6 +444,154 @@ export function reconcileNotifPrefsState(params: {
   return {
     effective: { ...DEFAULT_NOTIFICATION_PREFERENCES },
     source: 'default',
+    shouldSyncToServer: false,
+  };
+}
+
+// =====================================================================
+// Birth Profile Dual-Layer Persistence & Account-Isolated Reconciliation
+// =====================================================================
+
+export interface StoredBirthRecord {
+  profile: BirthProfile;
+  scope: string; // 'guest' or exact account userId
+  accountKey?: string;
+  dirty: boolean;
+  updatedAt: string;
+}
+
+export function sanitizeBirthProfile(raw: unknown): BirthProfile | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const year = Math.round(Number(obj.year));
+  const month = Math.round(Number(obj.month));
+  const day = Math.round(Number(obj.day));
+  const hour = Math.round(Number(obj.hour));
+  const minute = Math.round(Number(obj.minute));
+  if (
+    !Number.isInteger(year) || year < 1900 || year > 2100 ||
+    !Number.isInteger(month) || month < 1 || month > 12 ||
+    !Number.isInteger(day) || day < 1 || day > 31 ||
+    !Number.isInteger(hour) || hour < 0 || hour > 23 ||
+    !Number.isInteger(minute) || minute < 0 || minute > 59
+  ) {
+    return null;
+  }
+  const lat = Number(obj.latitude);
+  const lon = Number(obj.longitude);
+  const tz = Number(obj.timezoneOffsetHours);
+  const inputType = obj.inputType === 'lunar' ? 'lunar' : 'solar';
+  const genderConvention = obj.genderConvention === 'female' ? 'female' : 'male';
+  const timeCertainty: BirthProfile['timeCertainty'] =
+    obj.timeCertainty === 'exact' || obj.timeCertainty === 'unknown' ? obj.timeCertainty : 'approximate';
+  const updatedMs = parseValidTimestampMs(obj.updatedAt);
+  const goals = Array.isArray(obj.currentGoals)
+    ? obj.currentGoals.filter((g): g is string => typeof g === 'string' && g.trim().length > 0).map((g) => g.trim()).slice(0, 10)
+    : [];
+
+  return {
+    id: typeof obj.id === 'string' && obj.id.trim().length > 0 ? obj.id.trim() : `local-${Date.now()}`,
+    userId: typeof obj.userId === 'string' && obj.userId.trim().length > 0 ? obj.userId.trim() : 'local-guest',
+    label: typeof obj.label === 'string' && obj.label.trim().length > 0 ? obj.label.trim().slice(0, 60) : 'Hồ sơ chính',
+    fullName: typeof obj.fullName === 'string' ? obj.fullName.trim().slice(0, 120) : '',
+    inputType,
+    year,
+    month,
+    day,
+    hour,
+    minute,
+    ...(obj.isLunarLeapMonth ? { isLunarLeapMonth: true } : {}),
+    timeCertainty,
+    genderConvention,
+    birthPlace: typeof obj.birthPlace === 'string' && obj.birthPlace.trim().length > 0 ? obj.birthPlace.trim().slice(0, 120) : 'TP. Hồ Chí Minh, Việt Nam',
+    latitude: Number.isFinite(lat) && lat >= -90 && lat <= 90 ? lat : 10.7769,
+    longitude: Number.isFinite(lon) && lon >= -180 && lon <= 180 ? lon : 106.7009,
+    timezoneOffsetHours: Number.isFinite(tz) && tz >= -12 && tz <= 14 ? tz : 7,
+    timezoneIana: typeof obj.timezoneIana === 'string' && obj.timezoneIana.trim().length > 0 ? obj.timezoneIana.trim().slice(0, 60) : 'Asia/Ho_Chi_Minh',
+    currentGoals: goals,
+    updatedAt: updatedMs > 0 ? new Date(updatedMs).toISOString() : new Date().toISOString(),
+  };
+}
+
+export function sanitizeBirthRecord(raw: unknown): StoredBirthRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const profile = sanitizeBirthProfile(obj.profile);
+  if (!profile) return null;
+  const scope = typeof obj.scope === 'string' && obj.scope.trim().length > 0 ? obj.scope.trim() : 'guest';
+  const accountKey = sanitizeAccountKey(obj.accountKey);
+  const updatedMs = parseValidTimestampMs(obj.updatedAt ?? profile.updatedAt);
+  return {
+    profile,
+    scope,
+    ...(accountKey ? { accountKey } : {}),
+    dirty: Boolean(obj.dirty),
+    updatedAt: updatedMs > 0 ? new Date(updatedMs).toISOString() : profile.updatedAt,
+  };
+}
+
+/**
+ * Pure timestamp-aware BirthProfile reconciliation.
+ * Privacy rule (PDPL 91/2025 & Decree 13/2023):
+ * - A different account or guest draft NEVER auto-leaks into an authenticated user.
+ * - For the same account (matching userId or non-PII accountKey), a saved local profile
+ *   survives cold serverless resets (`server === null`) and newer/dirty edits auto-sync back.
+ */
+export function reconcileBirthState(params: {
+  local: StoredBirthRecord | null;
+  server: BirthProfile | null;
+  userId: string;
+  accountKey?: string;
+}): {
+  effective: BirthProfile | null;
+  source: 'local' | 'server' | 'none';
+  shouldSyncToServer: boolean;
+} {
+  const matchesAccount =
+    params.local &&
+    (params.local.scope === params.userId ||
+      (Boolean(params.accountKey) &&
+        params.local.scope !== 'guest' &&
+        params.local.accountKey === params.accountKey));
+  const localForUser = matchesAccount ? params.local : null;
+  const server = params.server ? sanitizeBirthProfile(params.server) : null;
+  const localMs = localForUser ? parseValidTimestampMs(localForUser.updatedAt) : 0;
+  const serverMs = server ? parseValidTimestampMs(server.updatedAt) : 0;
+
+  if (localForUser && server) {
+    if ((localForUser.dirty && localMs >= serverMs) || localMs > serverMs) {
+      return {
+        effective: localForUser.profile,
+        source: 'local',
+        shouldSyncToServer: true,
+      };
+    }
+    return {
+      effective: server,
+      source: 'server',
+      shouldSyncToServer: false,
+    };
+  }
+
+  if (localForUser) {
+    return {
+      effective: localForUser.profile,
+      source: 'local',
+      shouldSyncToServer: true,
+    };
+  }
+
+  if (server) {
+    return {
+      effective: server,
+      source: 'server',
+      shouldSyncToServer: false,
+    };
+  }
+
+  return {
+    effective: null,
+    source: 'none',
     shouldSyncToServer: false,
   };
 }
@@ -904,6 +1059,70 @@ export function clearNotifPrefsForScope(scope: string): void {
   }
 }
 
+export function loadBirthRecord(): StoredBirthRecord | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(BIRTH_PROFILE_STORAGE_KEY);
+    if (!raw) return null;
+    return sanitizeBirthRecord(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+export function saveBirthRecord(
+  profile: BirthProfile,
+  opts?: { scope?: string; accountKey?: string; updatedAt?: string; dirty?: boolean }
+): StoredBirthRecord | null {
+  const clean = sanitizeBirthProfile(profile);
+  if (!clean) return null;
+  const accountKey = sanitizeAccountKey(opts?.accountKey);
+  const updatedAt = opts?.updatedAt ?? clean.updatedAt ?? new Date().toISOString();
+  const record: StoredBirthRecord = {
+    profile: { ...clean, updatedAt },
+    scope: opts?.scope && opts.scope.trim().length > 0 ? opts.scope.trim() : 'guest',
+    ...(accountKey ? { accountKey } : {}),
+    dirty: Boolean(opts?.dirty),
+    updatedAt,
+  };
+  if (typeof window !== 'undefined') {
+    const serialized = JSON.stringify(record);
+    try {
+      window.localStorage.setItem(BIRTH_PROFILE_STORAGE_KEY, serialized);
+    } catch {
+      // ignore quota errors
+    }
+    void idbMirrorSet(BIRTH_PROFILE_STORAGE_KEY, serialized);
+  }
+  return record;
+}
+
+export function loadBirthProfileForScope(scope: string, accountKey?: string): BirthProfile | null {
+  const record = loadBirthRecord();
+  if (!record) return null;
+  if (record.scope === scope) return record.profile;
+  if (scope !== 'guest' && accountKey && record.scope !== 'guest' && record.accountKey === accountKey) {
+    return record.profile;
+  }
+  return null;
+}
+
+export function clearBirthRecordForScope(scope: string, accountKey?: string): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const current = loadBirthRecord();
+    if (!current) return;
+    const matches =
+      current.scope === scope ||
+      (scope !== 'guest' && Boolean(accountKey) && current.scope !== 'guest' && current.accountKey === accountKey);
+    if (!matches) return;
+    window.localStorage.removeItem(BIRTH_PROFILE_STORAGE_KEY);
+    void idbMirrorSet(BIRTH_PROFILE_STORAGE_KEY, '');
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function loadSettingsUiPrefs(): SettingsUiPrefs {
   if (typeof window === 'undefined' || !window.localStorage) {
     return { ...DEFAULT_SETTINGS_UI_PREFS };
@@ -1029,6 +1248,7 @@ export async function hydrateMissingPrefsFromVault(): Promise<{
   appPrefsRestored: boolean;
   consentRestored: boolean;
   notifPrefsRestored: boolean;
+  birthRestored: boolean;
 }> {
   const restoredKeys: string[] = [];
   let langRestored: Language | null = null;
@@ -1036,6 +1256,7 @@ export async function hydrateMissingPrefsFromVault(): Promise<{
   let appPrefsRestored = false;
   let consentRestored = false;
   let notifPrefsRestored = false;
+  let birthRestored = false;
   if (typeof window === 'undefined' || !window.localStorage) {
     return {
       restoredKeys,
@@ -1044,6 +1265,7 @@ export async function hydrateMissingPrefsFromVault(): Promise<{
       appPrefsRestored,
       consentRestored,
       notifPrefsRestored,
+      birthRestored,
     };
   }
 
@@ -1058,6 +1280,7 @@ export async function hydrateMissingPrefsFromVault(): Promise<{
     COMPASS_PREFS_STORAGE_KEY,
     SOLAR_GPS_STORAGE_KEY,
     ICHING_HISTORY_STORAGE_KEY,
+    BIRTH_PROFILE_STORAGE_KEY,
     LAST_SCREEN_LOCAL_KEY,
   ];
 
@@ -1088,6 +1311,8 @@ export async function hydrateMissingPrefsFromVault(): Promise<{
         consentRestored = true;
       } else if (key === NOTIFICATION_PREFS_STORAGE_KEY) {
         notifPrefsRestored = true;
+      } else if (key === BIRTH_PROFILE_STORAGE_KEY) {
+        birthRestored = true;
       }
     } catch {
       // ignore quota errors
@@ -1101,5 +1326,6 @@ export async function hydrateMissingPrefsFromVault(): Promise<{
     appPrefsRestored,
     consentRestored,
     notifPrefsRestored,
+    birthRestored,
   };
 }

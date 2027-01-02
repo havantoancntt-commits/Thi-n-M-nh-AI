@@ -122,12 +122,12 @@ export function getGmailPromptContext(screen: ScreenId): GmailPromptContext {
       priority: screen === 'profile' ? 'high' : 'normal',
       eyebrowVi: 'Bảo Toàn Hồ Sơ Bản Mệnh',
       eyebrowEn: 'Preserve Your Profile',
-      titleVi: 'Đăng nhập Gmail để không mất lá số khi tải lại trang',
-      titleEn: 'Sign in with Google so your birth chart is never lost',
+      titleVi: 'Đăng nhập Gmail để sao lưu & đồng bộ mọi thiết bị',
+      titleEn: 'Sign in with Google to back up & sync across devices',
       descriptionVi:
-        'Chế độ khách chỉ lưu tạm thời trên thiết bị hiện tại. Liên kết Gmail một chạm để sao lưu hồ sơ sinh, đồng bộ mọi lá số và mở khóa Hội Đồng AI.',
+        'Hồ sơ sinh đã được lưu bền vững trên thiết bị này. Liên kết Gmail một chạm để sao lưu đám mây, chuyển đổi mượt mà điện thoại / máy tính và mở khóa Hội Đồng AI.',
       descriptionEn:
-        'Guest entries stay temporary in browser memory. Connect Google in one tap to back up your birth chart across devices and unlock AI Council.',
+        'Your birth details are already saved safely on this device. Connect Google in one tap for cloud backup across devices and AI Council access.',
       benefitsVi: [
         'Sao lưu lá số Bát Tự, Tử Vi & Bản đồ sao',
         'Mở khóa Hội Đồng AI & nhắc lịch hàng ngày',

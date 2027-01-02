@@ -15,9 +15,9 @@ import type { TuViChart } from '../../lib/calculations/tuvi';
 import type { NatalChart } from '../../lib/calculations/astrology';
 import type { NumerologyReport } from '../../lib/calculations/numerology';
 import { evaluatePredictions } from '../../lib/forecast/metrics';
-import { validateBirthInput } from '../../lib/calculations/birthValidation';
+import { CITY_PRESETS, validateBirthInput } from '../../lib/calculations/birthValidation';
 import { KNOWLEDGE_SOURCES, buildKnowledgeGraph } from '../../lib/knowledge/graph';
-import { formatNum, formatPct } from '../../lib/i18n';
+import { NAV_LABELS, formatNum, formatPct } from '../../lib/i18n';
 import { ElementBalanceChart, KnowledgeGraphSVG, NatalWheelSVG } from '../charts/CosmicCharts';
 import { EpistemicText, Panel, SectionHeader } from '../ui/Primitives';
 import { UserAvatar } from '../ui/GoogleBrand';
@@ -30,16 +30,7 @@ import { EveningReflectionWidget } from '../ui/EveningReflectionWidget';
 import { ConvergencePanel } from '../ui/ConvergencePanel';
 import { UpcomingEventsStrip } from '../ui/UpcomingEventsStrip';
 import type { ShareCardVariant } from '../../lib/share/destinyCard';
-
-const CITY_PRESETS = [
-  { label: 'TP. Hồ Chí Minh, Việt Nam', lat: 10.7769, lon: 106.7009, tz: 7, iana: 'Asia/Ho_Chi_Minh' },
-  { label: 'Hà Nội, Việt Nam', lat: 21.0285, lon: 105.8542, tz: 7, iana: 'Asia/Ho_Chi_Minh' },
-  { label: 'Đà Nẵng, Việt Nam', lat: 16.0544, lon: 108.2022, tz: 7, iana: 'Asia/Ho_Chi_Minh' },
-  { label: 'Singapore', lat: 1.3521, lon: 103.8198, tz: 8, iana: 'Asia/Singapore' },
-  { label: 'Tokyo, Japan', lat: 35.6762, lon: 139.6503, tz: 9, iana: 'Asia/Tokyo' },
-  { label: 'London, UK', lat: 51.5072, lon: -0.1276, tz: 0, iana: 'Europe/London' },
-  { label: 'San Francisco, USA', lat: 37.7749, lon: -122.4194, tz: -8, iana: 'America/Los_Angeles' },
-];
+import type { BirthSaveResult } from '../ui/BirthRequiredCard';
 
 export function DashboardScreen({
   lang,
@@ -696,8 +687,8 @@ export function ProfileScreen({
               </h2>
               <p className="text-xs leading-relaxed text-slate-400">
                 {isVi
-                  ? 'Dữ liệu bạn nhập hiện chỉ lưu trong bộ nhớ trình duyệt và sẽ được xóa khi tải lại trang. Đăng nhập Google (Gmail) hoặc Email để đồng bộ an toàn.'
-                  : 'Entered data stays strictly in memory until reload. Sign in to save securely.'}
+                  ? 'Hồ sơ sinh và tùy chọn của bạn được lưu bền vững ngay trên thiết bị này (kể cả khi reload hoặc đóng ứng dụng). Đăng nhập Google (Gmail) để đồng bộ đám mây.'
+                  : 'Your birth profile and preferences stay durably saved on this device even after closing the app. Sign in to sync across devices.'}
               </p>
               <button
                 type="button"
@@ -748,18 +739,22 @@ export function ProfileScreen({
 export function BirthInputScreen({
   lang,
   initial,
+  defaultFullName,
+  returnScreen,
   onSave,
   onNavigate,
 }: {
   lang: Language;
   initial: BirthProfile | null;
-  onSave: (p: Omit<BirthProfile, 'id' | 'userId' | 'updatedAt'>) => Promise<void>;
+  defaultFullName?: string;
+  returnScreen?: ScreenId | null;
+  onSave: (p: Omit<BirthProfile, 'id' | 'userId' | 'updatedAt'>) => Promise<BirthSaveResult | void>;
   onNavigate?: (s: ScreenId) => void;
 }) {
   const isVi = lang === 'vi';
   const [form, setForm] = useState({
     label: initial?.label ?? 'Hồ sơ chính',
-    fullName: initial?.fullName ?? '',
+    fullName: initial?.fullName ?? defaultFullName?.trim() ?? '',
     inputType: initial?.inputType ?? ('solar' as 'solar' | 'lunar'),
     year: initial?.year ?? ('' as number | ''),
     month: initial?.month ?? ('' as number | ''),
@@ -779,6 +774,41 @@ export function BirthInputScreen({
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const syncedInitialIdRef = React.useRef<string | null>(initial?.id ?? null);
+  const autoReturnTimerRef = React.useRef<number | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (autoReturnTimerRef.current !== null) {
+        window.clearTimeout(autoReturnTimerRef.current);
+      }
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (initial && initial.id !== syncedInitialIdRef.current) {
+      syncedInitialIdRef.current = initial.id;
+      setForm({
+        label: initial.label,
+        fullName: initial.fullName || defaultFullName?.trim() || '',
+        inputType: initial.inputType,
+        year: initial.year,
+        month: initial.month,
+        day: initial.day,
+        hour: initial.hour,
+        minute: initial.minute,
+        isLunarLeapMonth: Boolean(initial.isLunarLeapMonth),
+        timeCertainty: initial.timeCertainty,
+        genderConvention: initial.genderConvention,
+        birthPlace: initial.birthPlace,
+        latitude: initial.latitude,
+        longitude: initial.longitude,
+        timezoneOffsetHours: initial.timezoneOffsetHours,
+        timezoneIana: initial.timezoneIana,
+        goalsText: initial.currentGoals.join('\n'),
+      });
+    }
+  }, [initial, defaultFullName]);
 
   const handleCityPreset = (label: string) => {
     const city = CITY_PRESETS.find((c) => c.label === label);
@@ -823,7 +853,7 @@ export function BirthInputScreen({
         setError(isVi ? validation.errorVi || 'Dữ liệu ngày giờ sinh không hợp lệ.' : validation.errorEn || 'Invalid birth details.');
         return;
       }
-      await onSave({
+      const saveRes = await onSave({
         label: form.label,
         fullName: form.fullName.trim(),
         inputType: form.inputType,
@@ -846,7 +876,28 @@ export function BirthInputScreen({
           .filter(Boolean)
           .slice(0, 10),
       });
-      setNotice(isVi ? 'Đã lưu dữ liệu sinh và tính toán lại toàn bộ lá số Đông – Tây.' : 'Saved and recalculated all Eastern & Western charts.');
+      const syncStatus = saveRes?.syncStatus;
+      setNotice(
+        syncStatus === 'local-consent-needed'
+          ? isVi
+            ? 'Đã lưu bền vững trên thiết bị & mở khóa toàn bộ chuyên mục. Bật đồng ý trong Cài đặt nếu muốn đồng bộ tài khoản.'
+            : 'Saved on this device & unlocked all charts. Enable consent in Settings to sync to cloud.'
+          : syncStatus === 'local-offline'
+            ? isVi
+              ? 'Đã lưu trên thiết bị & tính toán lại toàn bộ lá số (sẽ tự đồng bộ khi có mạng).'
+              : 'Saved on device & recalculated all charts (will sync when online).'
+            : isVi
+              ? 'Đã lưu bền vững & đồng bộ toàn bộ lá số Đông – Tây.'
+              : 'Saved and synchronized across all Eastern & Western charts.'
+      );
+      if (returnScreen && returnScreen !== 'birth-input' && onNavigate) {
+        if (autoReturnTimerRef.current !== null) {
+          window.clearTimeout(autoReturnTimerRef.current);
+        }
+        autoReturnTimerRef.current = window.setTimeout(() => {
+          onNavigate(returnScreen);
+        }, 650);
+      }
     } catch (err) {
       setError((err as Error).message || (isVi ? 'Không thể lưu dữ liệu. Vui lòng kiểm tra lại.' : 'Failed to save birth profile.'));
     } finally {
@@ -1021,20 +1072,35 @@ export function BirthInputScreen({
                 <span className="text-emerald-300">{notice}</span>
                 {onNavigate && (
                   <>
+                    {returnScreen && returnScreen !== 'birth-input' ? (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate(returnScreen)}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/20 cursor-pointer"
+                      >
+                        <span>
+                          {isVi
+                            ? `Quay lại ${NAV_LABELS[returnScreen][lang]}`
+                            : `Back to ${NAV_LABELS[returnScreen][lang]}`}
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('dashboard')}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/20 cursor-pointer"
+                      >
+                        <span>{isVi ? 'Mở Tổng quan' : 'Open Dashboard'}</span>
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => onNavigate('dashboard')}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 font-medium text-[#E5C76B] transition hover:bg-[#D4AF37]/20 cursor-pointer"
-                    >
-                      <span>{isVi ? 'Mở Tổng quan' : 'Open Dashboard'}</span>
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('astrolabe')}
+                      onClick={() => onNavigate('birth-chart')}
                       className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#F5F2EA]/15 px-3 font-medium text-[#F5F2EA] transition hover:border-[#D4AF37]/40 hover:text-[#E5C76B] cursor-pointer"
                     >
-                      <span>{isVi ? 'Xoay Thiên Cầu' : 'Launch Astrolabe'}</span>
+                      <span>{isVi ? 'Biểu đồ & Graph' : 'Birth Chart Graph'}</span>
                     </button>
                   </>
                 )}
