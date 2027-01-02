@@ -86,9 +86,23 @@ export default defineConfig(() => {
         },
         workbox: {
           importScripts: ['/push-sw.js'],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
-          globIgnores: ['**/assets/aistudio/**'],
-          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+          // Minimal App Shell precache: instant install & update (~300KB instead of 3.43MB).
+          // Lazy route chunks (assets/m-*.js) and images cache on-demand via CacheFirst below.
+          globPatterns: [
+            'index.html',
+            'manifest.webmanifest',
+            'icon.svg',
+            'apple-touch-icon.png',
+            'pwa-192x192.png',
+            'pwa-512x512.png',
+            'pwa-maskable-512x512.png',
+            'push-sw.js',
+            'assets/c-*.js',
+            'assets/v-*.js',
+            'assets/a-*.css',
+          ],
+          globIgnores: ['**/assets/aistudio/**', '**/cam-nang/**', '**/og-share-card.jpg', '**/src/assets/**'],
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
@@ -136,11 +150,31 @@ export default defineConfig(() => {
               },
             },
             {
+              urlPattern: ({ url }) =>
+                url.origin === self.location.origin && /^\/assets\/m-.*\.js$/i.test(url.pathname),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'tm-lazy-chunks-v1',
+                expiration: { maxEntries: 90, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponse: { statuses: [200] },
+              },
+            },
+            {
               urlPattern: ({ request, url }) =>
                 url.origin === self.location.origin &&
                 (request.destination === 'image' ||
-                  request.destination === 'style' ||
-                  request.destination === 'script'),
+                  url.pathname.startsWith('/src/assets/')),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'tm-images-v1',
+                expiration: { maxEntries: 40, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponse: { statuses: [200] },
+              },
+            },
+            {
+              urlPattern: ({ request, url }) =>
+                url.origin === self.location.origin &&
+                (request.destination === 'style' || request.destination === 'script'),
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'tm-static-assets',
@@ -163,7 +197,11 @@ export default defineConfig(() => {
           const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+            fs.cpSync(srcAssets, distAssets, {
+              recursive: true,
+              force: true,
+              filter: (srcPath) => !path.basename(srcPath).startsWith('og_share_card_'),
+            });
           }
         },
       },
@@ -175,8 +213,39 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           entryFileNames: 'assets/c-[hash].js',
-          chunkFileNames: 'assets/m-[hash].js',
+          chunkFileNames: (chunkInfo) =>
+            chunkInfo.name.startsWith('v-') ||
+            chunkInfo.name.includes('rolldown') ||
+            chunkInfo.moduleIds.some((m) => m.includes('rolldown') || m.includes('commonjsHelpers'))
+              ? 'assets/v-[name]-[hash].js'
+              : 'assets/m-[hash].js',
           assetFileNames: 'assets/a-[hash][extname]',
+          manualChunks(id) {
+            if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
+              return 'firebase-sdk';
+            }
+            if (
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/react-dom/') ||
+              id.includes('node_modules/scheduler/')
+            ) {
+              return 'v-react';
+            }
+            if (id.includes('node_modules/lucide-react/')) {
+              return 'v-icons';
+            }
+            if (
+              id.includes('/src/lib/pwa/pwaCore') ||
+              id.includes('/src/lib/calculations/calendar') ||
+              id.includes('/src/lib/notifications/smartEngine') ||
+              id.includes('/src/lib/i18n') ||
+              id.includes('commonjsHelpers') ||
+              id.includes('rolldown:runtime')
+            ) {
+              return 'v-core';
+            }
+            return undefined;
+          },
         },
       },
     },

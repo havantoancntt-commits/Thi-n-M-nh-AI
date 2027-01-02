@@ -128,14 +128,55 @@ function detectInitialLang(): Language {
   });
 }
 
+function resolveInitialScreenSync(): { screen: ScreenId; guestMode: boolean } {
+  if (typeof window === 'undefined') return { screen: 'landing', guestMode: false };
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qsRaw = params.get('screen') as ScreenId | null;
+    const qsScreen = qsRaw && WORKSPACE_SCREENS.has(qsRaw) && qsRaw !== 'admin' ? qsRaw : null;
+    const isStandalone =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.matchMedia?.('(display-mode: window-controls-overlay)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    const isPwaSourceParam = params.get('source') === 'pwa';
+    const hasGoogleHint = readRedirectPendingSafe() || readGoogleHintSafe();
+    const initialTarget = resolveInitialPWAScreen({
+      queryScreen: qsScreen,
+      isStandalone,
+      isPwaSourceParam,
+      lastSavedScreen: readSavedScreen(),
+      appPrefs: loadAppPrefs(),
+      hasGoogleHint,
+    });
+    if (initialTarget && !hasGoogleHint) {
+      return { screen: initialTarget, guestMode: true };
+    }
+    if (qsScreen) {
+      return { screen: qsScreen, guestMode: true };
+    }
+  } catch {
+    // fallback to landing
+  }
+  return { screen: 'landing', guestMode: false };
+}
+
+function createFetchSignal(timeoutMs: number): { signal: AbortSignal; clear: () => void } {
+  const controller = new AbortController();
+  const id = window.setTimeout(() => controller.abort(), timeoutMs);
+  return { signal: controller.signal, clear: () => window.clearTimeout(id) };
+}
+
 export default function App() {
+  const [initialRoute] = useState<{ screen: ScreenId; guestMode: boolean }>(() =>
+    resolveInitialScreenSync()
+  );
   const [lang, setLang] = useState<Language>(() =>
     typeof window !== 'undefined' ? detectInitialLang() : 'vi'
   );
-  const [screen, setScreen] = useState<ScreenId>('landing');
+  const [screen, setScreen] = useState<ScreenId>(initialRoute.screen);
   const [user, setUser] = useState<UserAccount | null>(null);
   const [token, setToken] = useState<string | null>(null); // held strictly in JS memory
-  const [guestMode, setGuestMode] = useState(false);
+  const [guestMode, setGuestMode] = useState(initialRoute.guestMode);
   const [configStatus, setConfigStatus] = useState<AppConfigStatus | null>(null);
   const [supportOpen, setSupportOpen] = useState(false);
   const [authNotice, setAuthNotice] = useState<{
@@ -256,7 +297,7 @@ export default function App() {
         }
 
         if (!idToken && mod.hasGoogleSessionHint()) {
-          const persisted = await mod.waitForGoogleSessionIdToken(7000);
+          const persisted = await mod.waitForGoogleSessionIdToken(3500);
           idToken = persisted?.idToken ?? null;
         }
 
@@ -266,11 +307,18 @@ export default function App() {
           return;
         }
 
-        const verify = await fetch('/api/auth/google', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idToken }),
-        });
+        const authAbort = createFetchSignal(4500);
+        let verify: Response;
+        try {
+          verify = await fetch('/api/auth/google', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idToken }),
+            signal: authAbort.signal,
+          });
+        } finally {
+          authAbort.clear();
+        }
 
         if (verify.status === 401 || verify.status === 403) {
           const errData = await verify.json().catch(() => null);
@@ -475,7 +523,11 @@ export default function App() {
       })
       .catch(() => {});
 
-    // Quietly prefetch WorkspaceShell during browser idle time so entering the app feels instant
+    // Skip eager background prefetch on Save-Data or slow 2G connections
+    const conn = (navigator as unknown as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    const isConstrained = Boolean(conn?.saveData) || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g';
+    if (isConstrained) return;
+
     const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number })
       .requestIdleCallback;
     const timer = idle

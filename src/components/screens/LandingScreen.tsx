@@ -24,8 +24,12 @@ import {
   SacredMandala,
 } from '../ui/SacredEffects';
 import { GoogleGIcon } from '../ui/GoogleBrand';
-import { InstantDestinyPreview, type InstantBirthDraft } from '../ui/InstantDestinyPreview';
+import type { InstantBirthDraft } from '../ui/InstantDestinyPreview';
 import { LiveStatsBar } from '../ui/LiveStatsBar';
+
+const InstantDestinyPreview = React.lazy(() =>
+  import('../ui/InstantDestinyPreview').then((m) => ({ default: m.InstantDestinyPreview }))
+);
 import { AccessibilityQuickButton } from '../ui/AccessibilityControl';
 import { LanguageSwitcher } from '../ui/LanguageSwitcher';
 import { SocialChannels } from '../ui/SocialChannels';
@@ -242,8 +246,18 @@ export function LandingScreen({
           </div>
         </section>
 
-        {/* Zero-Friction Live Interactive Preview (5-second global hook) */}
-        <InstantDestinyPreview lang={lang} onOpenFullWorkspace={onStartWithBirth} />
+        {/* Zero-Friction Live Interactive Preview (lazy-loaded to keep initial boot blazing fast) */}
+        <React.Suspense
+          fallback={
+            <section
+              id="instant-preview"
+              className="min-h-[420px] border-b border-[#D4AF37]/15 bg-[#080D1B]/90"
+              aria-hidden="true"
+            />
+          }
+        >
+          <InstantDestinyPreview lang={lang} onOpenFullWorkspace={onStartWithBirth} />
+        </React.Suspense>
 
         {/* Founder Vision Section — Giáo Sư - Prof.TOAN */}
         <section
