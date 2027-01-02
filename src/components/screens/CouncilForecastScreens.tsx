@@ -28,8 +28,11 @@ import {
   SETTINGS_VAULT_RESTORED_EVENT,
   loadConsentDraftForScope,
   loadConsentRecord,
+  loadSettingsUiPrefs,
   reconcileConsentState,
   saveConsentRecord,
+  saveSettingsUiPrefs,
+  type SettingsSectionId,
 } from '../../lib/pwa/appPrefs';
 import { runLocalExpertCouncil } from '../../lib/council/localExpertEngine';
 import type { BatTuChart } from '../../lib/calculations/battu';
@@ -955,6 +958,15 @@ export function SettingsScreen({
     if (onSelectLang) onSelectLang(next);
     else if (next !== lang) onToggleLang();
   };
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>(
+    () => loadSettingsUiPrefs().activeSection
+  );
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(() => {
+    const rec = loadConsentRecord();
+    if (rec && rec.updatedAt && Date.parse(rec.updatedAt) > 0) return rec.updatedAt;
+    if (user?.consent?.updatedAt && Date.parse(user.consent.updatedAt) > 0) return user.consent.updatedAt;
+    return null;
+  });
   const [consent, setConsent] = useState<Omit<UserConsent, 'updatedAt'>>(() => {
     if (user?.id) {
       return reconcileConsentState({
@@ -1169,8 +1181,73 @@ export function SettingsScreen({
     return () => window.removeEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
   }, [pushConsentToServer]);
 
+  const settingsUiReadyRef = useRef<boolean>((() => {
+    try {
+      return Boolean(window.localStorage.getItem('tm_settings_ui_v1'));
+    } catch {
+      return false;
+    }
+  })());
+
+  // Restore Settings scroll position & active section after closing/reopening the app
+  useEffect(() => {
+    const savedUi = loadSettingsUiPrefs();
+    if (savedUi.activeSection === 'all' && savedUi.scrollY > 40) {
+      const t = window.setTimeout(() => {
+        window.scrollTo({ top: savedUi.scrollY, behavior: 'auto' });
+      }, 120);
+      return () => window.clearTimeout(t);
+    }
+    return undefined;
+  }, []);
+
+  useEffect(() => {
+    let scrollTimer: number | null = null;
+    const persistScroll = () => {
+      if (scrollTimer !== null) {
+        window.clearTimeout(scrollTimer);
+        scrollTimer = null;
+      }
+      if (!settingsUiReadyRef.current) return;
+      saveSettingsUiPrefs({ scrollY: Math.max(0, Math.round(window.scrollY || 0)) });
+    };
+    const onScroll = () => {
+      if (!settingsUiReadyRef.current) return;
+      if (scrollTimer !== null) window.clearTimeout(scrollTimer);
+      scrollTimer = window.setTimeout(() => {
+        scrollTimer = null;
+        if (!settingsUiReadyRef.current) return;
+        saveSettingsUiPrefs({ scrollY: Math.max(0, Math.round(window.scrollY || 0)) });
+      }, 280);
+    };
+    const onVaultRestored = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ restoredKeys?: string[] }>).detail;
+      settingsUiReadyRef.current = true;
+      if (detail?.restoredKeys?.includes('tm_settings_ui_v1')) {
+        setActiveSection(loadSettingsUiPrefs().activeSection);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('pagehide', persistScroll);
+    window.addEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
+    return () => {
+      if (scrollTimer !== null) window.clearTimeout(scrollTimer);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('pagehide', persistScroll);
+      window.removeEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
+    };
+  }, []);
+
+  const handleSelectSection = (sec: SettingsSectionId) => {
+    settingsUiReadyRef.current = true;
+    setActiveSection(sec);
+    saveSettingsUiPrefs({ activeSection: sec, scrollY: 0 });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleConsentToggle = (key: keyof Omit<UserConsent, 'updatedAt'>, checked: boolean) => {
     const nowIso = new Date().toISOString();
+    setLastSavedAt(nowIso);
     setConsent((prev) => {
       const next = { ...prev, [key]: checked };
       saveConsentRecord(next, {
@@ -1184,12 +1261,40 @@ export function SettingsScreen({
     setNotice('');
   };
 
+  const handleSetAllConsent = (value: boolean) => {
+    const nowIso = new Date().toISOString();
+    const next: Omit<UserConsent, 'updatedAt'> = {
+      storeBirthData: value,
+      storeAssessmentData: value,
+      personalIntelligenceMemory: value,
+      aiCouncilProcessing: value,
+    };
+    setConsent(next);
+    setLastSavedAt(nowIso);
+    saveConsentRecord(next, {
+      scope: user?.id ?? 'guest',
+      updatedAt: nowIso,
+      dirty: Boolean(user),
+    });
+    scheduleAutoSync(next, nowIso);
+    setNotice(
+      value
+        ? isVi
+          ? 'Đã bật và tự động lưu toàn bộ tùy chọn đồng ý.'
+          : 'Enabled and auto-saved all consent options.'
+        : isVi
+          ? 'Đã tắt và tự động lưu toàn bộ tùy chọn đồng ý.'
+          : 'Disabled and auto-saved all consent options.'
+    );
+  };
+
   const handleSaveConsent = async () => {
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
     const nowIso = new Date().toISOString();
+    setLastSavedAt(nowIso);
     saveConsentRecord(consent, {
       scope: user?.id ?? 'guest',
       updatedAt: nowIso,
@@ -1244,202 +1349,378 @@ export function SettingsScreen({
     URL.revokeObjectURL(url);
   };
 
+  const showDisplay = activeSection === 'all' || activeSection === 'display';
+  const showApp = activeSection === 'all' || activeSection === 'app';
+  const showPrivacy = activeSection === 'all' || activeSection === 'privacy';
+  const showSupport = activeSection === 'all' || activeSection === 'support';
+  const formattedLastSaved =
+    lastSavedAt && Date.parse(lastSavedAt) > 0
+      ? new Date(lastSavedAt).toLocaleString(isVi ? 'vi-VN' : 'en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+          day: '2-digit',
+          month: '2-digit',
+        })
+      : null;
+
+  const sectionTabs: ReadonlyArray<{ id: SettingsSectionId; vi: string; en: string }> = [
+    { id: 'all', vi: 'Tất cả', en: 'All' },
+    { id: 'display', vi: 'Hiển thị', en: 'Display' },
+    { id: 'app', vi: 'Ứng dụng', en: 'App & PWA' },
+    { id: 'privacy', vi: 'Riêng tư', en: 'Privacy' },
+    { id: 'support', vi: 'Ủng hộ', en: 'Support' },
+  ];
+
+  const consentItems: ReadonlyArray<{
+    key: keyof Omit<UserConsent, 'updatedAt'>;
+    titleVi: string;
+    titleEn: string;
+    descVi: string;
+    descEn: string;
+  }> = [
+    {
+      key: 'storeBirthData',
+      titleVi: 'Lưu dữ liệu ngày/giờ/nơi sinh',
+      titleEn: 'Store birth date, time & place',
+      descVi: 'Tự tính nhanh Tử Vi, Bát Tự & Chiêm Tinh khi mở lại',
+      descEn: 'Reload your charts instantly across sessions',
+    },
+    {
+      key: 'storeAssessmentData',
+      titleVi: 'Lưu kết quả khảo sát Big Five & hành vi',
+      titleEn: 'Store Big Five & behavioral results',
+      descVi: 'Theo dõi xu hướng tính cách và tiến bộ theo thời gian',
+      descEn: 'Track personality and behavioral insights over time',
+    },
+    {
+      key: 'personalIntelligenceMemory',
+      titleVi: 'Bật bộ nhớ so sánh thay đổi cá nhân',
+      titleEn: 'Enable personal change memory',
+      descVi: 'Đối chiếu dữ liệu cũ & mới để gợi ý phù hợp hơn',
+      descEn: 'Compare past and current reflections accurately',
+    },
+    {
+      key: 'aiCouncilProcessing',
+      titleVi: 'Cho phép gửi tóm tắt tới Hội đồng AI khi bấm chạy',
+      titleEn: 'Allow AI Council summary processing on request',
+      descVi: 'Chỉ kích hoạt khi bạn chủ động bấm nút phân tích',
+      descEn: 'Triggered strictly when you press Run Council',
+    },
+  ];
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <SectionHeader
         eyebrow={isVi ? 'Quản trị hệ thống & Quyền riêng tư' : 'Settings & Privacy'}
         title={isVi ? 'Cài đặt, Ngôn ngữ & Dữ liệu cá nhân' : 'Settings, Language & Privacy'}
-        subtitle={isVi ? 'Toàn quyền kiểm soát cỡ chữ dễ đọc, lưu trữ dữ liệu, xuất JSON và cài đặt PWA.' : 'Full control over reading comfort, consent, exports, and PWA installation.'}
+        subtitle={
+          isVi
+            ? 'Mọi tùy chọn được tự động lưu bền vững trên thiết bị — đóng app không bao giờ bị đặt lại.'
+            : 'Every preference is auto-saved durably on your device — closing the app never resets it.'
+        }
         lang={lang}
       />
 
-      <DisplayPreferencesPanel lang={lang} />
+      {/* Persistent Section Filter Bar (remembers active tab & scroll position across closes) */}
+      <nav
+        aria-label={isVi ? 'Chuyển nhanh mục cài đặt' : 'Settings sections'}
+        data-testid="settings-section-tabs"
+        className="sticky top-[60px] z-20 -mx-1 flex gap-1.5 overflow-x-auto rounded-2xl border border-[#D4AF37]/20 bg-[#060913]/92 p-1.5 backdrop-blur-md sm:static sm:mx-0 sm:flex-wrap"
+      >
+        {sectionTabs.map((t) => {
+          const active = activeSection === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              data-testid={`settings-tab-${t.id}`}
+              onClick={() => handleSelectSection(t.id)}
+              className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-xl px-3.5 text-xs font-medium transition cursor-pointer ${
+                active
+                  ? 'bg-[#D4AF37] text-[#060913] font-semibold shadow-[0_6px_18px_-8px_rgba(212,175,55,0.65)]'
+                  : 'text-slate-300 hover:bg-[#F5F2EA]/8 hover:text-[#F8E8B0]'
+              }`}
+            >
+              {isVi ? t.vi : t.en}
+            </button>
+          );
+        })}
+      </nav>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Panel className="space-y-4">
-          <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">{isVi ? 'Trạng thái môi trường' : 'Environment Status'}</h2>
-          <dl className="space-y-2 text-xs">
-            <div className="flex justify-between gap-2 border-b border-[#F5F2EA]/5 pb-2">
-              <dt className="text-slate-400">{isVi ? 'Động cơ Hội đồng AI' : 'AI Council Engine'}</dt>
-              <dd className="text-emerald-300 text-right">
-                {configStatus?.aiProviderMode === 'OPENAI_COMPAT'
-                  ? `${configStatus.aiProviderLabel || 'OpenAI-Compatible'} (+ dự phòng nội bộ)`
-                  : configStatus?.aiProviderMode === 'GEMINI' || configStatus?.geminiConfigured
-                  ? 'Google Gemini (+ dự phòng nội bộ)'
-                  : isVi ? 'ODF Expert Engine (0 API Key)' : 'Local ODF Expert Engine (0 Key)'}
-              </dd>
-            </div>
-            <div className="flex justify-between border-b border-[#F5F2EA]/5 pb-2">
-              <dt className="text-slate-400">Google Sign-In (Gmail)</dt>
-              <dd className={configStatus?.googleAuthEnabled ? 'text-emerald-300' : 'text-amber-300'}>
-                {configStatus?.googleAuthEnabled
-                  ? isVi ? 'Đã kích hoạt (Email & Hồ sơ cơ bản)' : 'Enabled (Email & Profile)'
-                  : isVi ? 'Chưa cấu hình' : 'Not configured'}
-              </dd>
-            </div>
-            <div className="flex justify-between border-b border-[#F5F2EA]/5 pb-2">
-              <dt className="text-slate-400">Web Push (PWA)</dt>
-              <dd className={configStatus?.webPushConfigured ? 'text-emerald-300' : 'text-amber-300'}>
-                {configStatus?.webPushConfigured
-                  ? isVi ? 'Đã sẵn sàng (Chuông thông báo góc trên)' : 'Ready (Notification bell)'
-                  : isVi ? 'Chưa kích hoạt' : 'Not enabled'}
-              </dd>
-            </div>
-            <div className="flex flex-col gap-1 border-b border-[#F5F2EA]/5 pb-2">
-              <div className="flex justify-between gap-2">
-                <dt className="text-slate-400">{isVi ? 'Lưu trữ dữ liệu' : 'Data storage'}</dt>
-                <dd className="font-mono text-slate-300">{configStatus?.storageMode ?? 'SERVER_JSON_STORE'}</dd>
-              </div>
-              {configStatus?.storageMode === 'SERVERLESS_TMP_STORE' && (
-                <p className="text-[11px] leading-relaxed text-amber-300/90">
-                  {isVi
-                    ? 'Đang chạy trên môi trường Serverless (Vercel /tmp). Để lưu trữ bền vững đa phiên, hãy kết nối PostgreSQL/Supabase bằng tệp Schema SQL 19 bảng bên dưới.'
-                    : 'Running on Serverless (/tmp). Connect PostgreSQL/Supabase using the 19-table SQL schema below for durable multi-instance persistence.'}
-                </p>
-              )}
-            </div>
-            <div className="space-y-2.5 pt-1">
-              <dt className="text-slate-400">{isVi ? 'Ngôn ngữ giao diện' : 'Display language'}</dt>
-              <dd>
-                <LanguageSwitcher lang={lang} onSelectLang={handleSelectLang} variant="panel" />
-              </dd>
-            </div>
-          </dl>
-          <div className="space-y-3 pt-2">
-            <PWASettingsCard
-              lang={lang}
-              consentDraft={consent}
-              onRestoreLang={handleSelectLang}
-              onRestoreConsent={(restored) => {
-                const nowIso = new Date().toISOString();
-                setConsent(restored);
-                saveConsentRecord(restored, {
-                  scope: user?.id ?? 'guest',
-                  updatedAt: nowIso,
-                  dirty: Boolean(user),
-                });
-                scheduleAutoSync(restored, nowIso);
-              }}
-            />
-            {isSystemAdminUser && (
-              <button
-                type="button"
-                onClick={() => void handleDownloadSchema()}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#F5F2EA]/15 px-4 text-xs font-medium text-[#F5F2EA] hover:border-[#D4AF37]/40 cursor-pointer"
-              >
-                <Download className="h-4 w-4" aria-hidden="true" />
-                <span>Tải Supabase SQL Schema (19 bảng · Admin)</span>
-              </button>
-            )}
-          </div>
-        </Panel>
+      {showDisplay && <DisplayPreferencesPanel lang={lang} />}
 
-        <Panel className="space-y-4">
-          <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">{isVi ? 'Đồng ý xử lý dữ liệu' : 'Data Consent'}</h2>
-          <div className="space-y-2.5 text-xs text-slate-300">
-            {[
-              ['storeBirthData', 'Lưu dữ liệu ngày/giờ/nơi sinh'],
-              ['storeAssessmentData', 'Lưu kết quả khảo sát Big Five & hành vi'],
-              ['personalIntelligenceMemory', 'Cho phép Personal Intelligence Memory so sánh thay đổi'],
-              ['aiCouncilProcessing', 'Cho phép gửi ngữ cảnh tóm tắt tới Hội đồng AI khi tôi bấm chạy'],
-            ].map(([key, label]) => (
-              <label key={key} className="flex items-center gap-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={consent[key as keyof typeof consent]}
-                  onChange={(e) =>
-                    handleConsentToggle(
-                      key as keyof Omit<UserConsent, 'updatedAt'>,
-                      e.target.checked
-                    )
-                  }
-                  className="h-4 w-4 accent-[#D4AF37] cursor-pointer"
+      {(showApp || showPrivacy) && (
+        <div className={`grid gap-6 ${showApp && showPrivacy ? 'lg:grid-cols-2' : ''}`}>
+          {showApp && (
+            <Panel className="space-y-4">
+              <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
+                {isVi ? 'Trạng thái môi trường' : 'Environment Status'}
+              </h2>
+              <dl className="space-y-2 text-xs">
+                <div className="flex justify-between gap-2 border-b border-[#F5F2EA]/5 pb-2">
+                  <dt className="text-slate-400">{isVi ? 'Động cơ Hội đồng AI' : 'AI Council Engine'}</dt>
+                  <dd className="text-right text-emerald-300">
+                    {configStatus?.aiProviderMode === 'OPENAI_COMPAT'
+                      ? `${configStatus.aiProviderLabel || 'OpenAI-Compatible'} (+ dự phòng nội bộ)`
+                      : configStatus?.aiProviderMode === 'GEMINI' || configStatus?.geminiConfigured
+                      ? 'Google Gemini (+ dự phòng nội bộ)'
+                      : isVi
+                        ? 'ODF Expert Engine (0 API Key)'
+                        : 'Local ODF Expert Engine (0 Key)'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2 border-b border-[#F5F2EA]/5 pb-2">
+                  <dt className="text-slate-400">Google Sign-In (Gmail)</dt>
+                  <dd className={configStatus?.googleAuthEnabled ? 'text-emerald-300' : 'text-amber-300'}>
+                    {configStatus?.googleAuthEnabled
+                      ? isVi
+                        ? 'Đã kích hoạt (Email & Hồ sơ)'
+                        : 'Enabled (Email & Profile)'
+                      : isVi
+                        ? 'Chưa cấu hình'
+                        : 'Not configured'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2 border-b border-[#F5F2EA]/5 pb-2">
+                  <dt className="text-slate-400">Web Push (PWA)</dt>
+                  <dd className={configStatus?.webPushConfigured ? 'text-emerald-300' : 'text-amber-300'}>
+                    {configStatus?.webPushConfigured
+                      ? isVi
+                        ? 'Sẵn sàng (Chuông thông báo)'
+                        : 'Ready (Notification bell)'
+                      : isVi
+                        ? 'Chưa kích hoạt'
+                        : 'Not enabled'}
+                  </dd>
+                </div>
+                <div className="flex flex-col gap-1 border-b border-[#F5F2EA]/5 pb-2">
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-400">{isVi ? 'Bảo vệ cài đặt' : 'Settings storage'}</dt>
+                    <dd className="text-right text-emerald-300">
+                      {isVi ? 'Lưu kép (localStorage + IndexedDB)' : 'Dual-layer vault active'}
+                    </dd>
+                  </div>
+                  {isSystemAdminUser && configStatus?.storageMode === 'SERVERLESS_TMP_STORE' && (
+                    <p className="text-[11px] leading-relaxed text-amber-300/90">
+                      {isVi
+                        ? 'Admin · SERVERLESS_TMP_STORE (/tmp): Tùy chọn đã được thiết bị tự bảo vệ chống reset. Để lưu trữ đa thiết bị dài hạn, hãy kết nối PostgreSQL/Supabase bằng Schema SQL 19 bảng bên dưới.'
+                        : 'Admin · SERVERLESS_TMP_STORE (/tmp): Client vault guards settings against resets. Connect PostgreSQL/Supabase using the 19-table SQL schema below for multi-device durability.'}
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-2.5 pt-1">
+                  <dt className="text-slate-400">{isVi ? 'Ngôn ngữ giao diện' : 'Display language'}</dt>
+                  <dd>
+                    <LanguageSwitcher lang={lang} onSelectLang={handleSelectLang} variant="panel" />
+                  </dd>
+                </div>
+              </dl>
+              <div className="space-y-3 pt-2">
+                <PWASettingsCard
+                  lang={lang}
+                  consentDraft={consent}
+                  onRestoreLang={handleSelectLang}
+                  onRestoreConsent={(restored) => {
+                    const nowIso = new Date().toISOString();
+                    setConsent(restored);
+                    setLastSavedAt(nowIso);
+                    saveConsentRecord(restored, {
+                      scope: user?.id ?? 'guest',
+                      updatedAt: nowIso,
+                      dirty: Boolean(user),
+                    });
+                    scheduleAutoSync(restored, nowIso);
+                  }}
                 />
-                <span>{label}</span>
-              </label>
-            ))}
-          </div>
-          <p className="text-[11px] leading-relaxed text-slate-400">
-            {user
-              ? syncState === 'saving'
-                ? isVi
-                  ? 'Đã lưu ngay trên thiết bị · Đang tự đồng bộ lên tài khoản…'
-                  : 'Saved on device · Auto-syncing to your account…'
-                : syncState === 'offline-pending'
-                  ? isVi
-                    ? 'Đã lưu bền vững trên thiết bị (đóng app không bị mất). Sẽ tự đồng bộ lên tài khoản khi kết nối ổn định.'
-                    : 'Saved durably on this device. Will auto-sync to your account when back online.'
-                  : isVi
-                    ? 'Tự động lưu kép trên thiết bị & đã đồng bộ với tài khoản.'
-                    : 'Auto-saved on this device & synced with your account.'
-              : isVi
-                ? 'Mọi tùy chọn được tự động lưu bền vững ngay trên thiết bị này (kể cả khi đóng ứng dụng).'
-                : 'All choices are auto-saved durably on this device even after closing the app.'}
-          </p>
-          {notice && <p className="text-xs text-emerald-300">{notice}</p>}
-          <div className="flex flex-wrap gap-2 pt-2">
-            {user ? (
-              <>
-                <button type="button" onClick={handleSaveConsent} className="min-h-[42px] rounded-xl bg-[#D4AF37] px-4 text-xs font-semibold text-[#060913] cursor-pointer">
-                  {isVi ? 'Lưu tùy chọn' : 'Save Preferences'}
-                </button>
-                <button type="button" onClick={handleExport} className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#F5F2EA]/15 px-4 text-xs text-[#F5F2EA] cursor-pointer">
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  {isVi ? 'Xuất dữ liệu JSON' : 'Export JSON'}
+                {isSystemAdminUser && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadSchema()}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#F5F2EA]/15 px-4 text-xs font-medium text-[#F5F2EA] hover:border-[#D4AF37]/40 cursor-pointer"
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    <span>Tải Supabase SQL Schema (19 bảng · Admin)</span>
+                  </button>
+                )}
+              </div>
+            </Panel>
+          )}
+
+          {showPrivacy && (
+            <Panel className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <h2 className="font-display text-2xl font-semibold text-[#F5F2EA]">
+                  {isVi ? 'Đồng ý xử lý dữ liệu' : 'Data Consent'}
+                </h2>
+                <div className="flex items-center gap-3 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => handleSetAllConsent(true)}
+                    className="font-medium text-[#E5C76B] hover:underline cursor-pointer"
+                  >
+                    {isVi ? 'Bật tất cả' : 'Enable all'}
+                  </button>
+                  <span className="text-slate-600">·</span>
+                  <button
+                    type="button"
+                    onClick={() => handleSetAllConsent(false)}
+                    className="font-medium text-slate-400 hover:text-slate-200 hover:underline cursor-pointer"
+                  >
+                    {isVi ? 'Tắt tất cả' : 'Disable all'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {consentItems.map((item) => {
+                  const checked = consent[item.key];
+                  return (
+                    <label
+                      key={item.key}
+                      className={`flex min-h-[58px] cursor-pointer items-center justify-between gap-3 rounded-xl border px-4 py-2.5 transition ${
+                        checked
+                          ? 'border-[#D4AF37]/45 bg-[#D4AF37]/8'
+                          : 'border-[#F5F2EA]/10 bg-[#060913]/65 hover:border-[#D4AF37]/30'
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <span className="block text-xs font-semibold text-[#F5F2EA]">
+                          {isVi ? item.titleVi : item.titleEn}
+                        </span>
+                        <span className="block text-[11px] leading-relaxed text-slate-400">
+                          {isVi ? item.descVi : item.descEn}
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        data-testid={`consent-toggle-${item.key}`}
+                        onChange={(e) => handleConsentToggle(item.key, e.target.checked)}
+                        className="h-5 w-5 shrink-0 accent-[#D4AF37] cursor-pointer"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-0.5 text-[11px] leading-relaxed">
+                <p
+                  className={
+                    syncState === 'offline-pending' ? 'text-amber-300/90' : 'text-emerald-300/90'
+                  }
+                >
+                  {user
+                    ? syncState === 'saving'
+                      ? isVi
+                        ? 'Đã lưu ngay trên thiết bị · Đang tự đồng bộ lên tài khoản…'
+                        : 'Saved on device · Auto-syncing to your account…'
+                      : syncState === 'offline-pending'
+                        ? isVi
+                          ? 'Đã lưu bền vững trên thiết bị (đóng app không bị mất). Sẽ tự đồng bộ khi có mạng.'
+                          : 'Saved durably on this device. Will auto-sync when back online.'
+                        : isVi
+                          ? 'Tự động lưu kép trên thiết bị & đã đồng bộ với tài khoản.'
+                          : 'Auto-saved on this device & synced with your account.'
+                    : isVi
+                      ? 'Mọi tùy chọn được tự động lưu bền vững ngay trên thiết bị này (kể cả khi đóng ứng dụng).'
+                      : 'All choices are auto-saved durably on this device even after closing the app.'}
+                </p>
+                {formattedLastSaved && (
+                  <p className="font-mono text-[10px] text-slate-400">
+                    {isVi
+                      ? `Lần lưu gần nhất: ${formattedLastSaved}`
+                      : `Last saved: ${formattedLastSaved}`}
+                  </p>
+                )}
+              </div>
+
+              {notice && <p className="text-xs text-emerald-300">{notice}</p>}
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                {user ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleSaveConsent}
+                      className="min-h-[42px] rounded-xl bg-[#D4AF37] px-4 text-xs font-semibold text-[#060913] cursor-pointer"
+                    >
+                      {isVi ? 'Lưu tùy chọn' : 'Save Preferences'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExport}
+                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#F5F2EA]/15 px-4 text-xs text-[#F5F2EA] cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      {isVi ? 'Xuất dữ liệu JSON' : 'Export JSON'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onLogout}
+                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#F5F2EA]/15 px-4 text-xs font-medium text-slate-200 transition hover:border-rose-400/40 hover:bg-rose-500/10 hover:text-rose-200 cursor-pointer"
+                    >
+                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {isVi ? (user.authProvider === 'google' ? 'Đăng xuất Gmail' : 'Đăng xuất') : 'Sign out'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onDeleteAccount}
+                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-rose-500/40 px-4 text-xs text-rose-300 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      {isVi ? 'Xóa tài khoản & dữ liệu' : 'Delete Account'}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onOpenAuth}
+                    className="min-h-[42px] rounded-xl bg-[#D4AF37] px-5 text-xs font-semibold text-[#060913] cursor-pointer"
+                  >
+                    {isVi ? 'Đăng nhập để quản lý dữ liệu máy chủ' : 'Sign in to manage server data'}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 border-t border-[#F5F2EA]/10 pt-3 text-xs text-slate-400">
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal('terms')}
+                  className="inline-flex items-center gap-1.5 text-[#E5C76B] hover:underline cursor-pointer"
+                >
+                  <Scale className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isVi ? 'Điều khoản & NĐ 147/2024' : 'Terms & Disclaimer'}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={onLogout}
-                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#F5F2EA]/15 px-4 text-xs font-medium text-slate-200 transition hover:border-rose-400/40 hover:bg-rose-500/10 hover:text-rose-200 cursor-pointer"
+                  onClick={() => onOpenLegal('privacy')}
+                  className="text-[#E5C76B] hover:underline cursor-pointer"
                 >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{isVi ? (user.authProvider === 'google' ? 'Đăng xuất Gmail' : 'Đăng xuất') : 'Sign out'}</span>
+                  {isVi ? 'Chính sách dữ liệu (Luật 91/2025 & NĐ 13)' : 'Privacy Policy'}
                 </button>
-                <button
-                  type="button"
-                  onClick={onDeleteAccount}
-                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-rose-500/40 px-4 text-xs text-rose-300 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  {isVi ? 'Xóa tài khoản & dữ liệu' : 'Delete Account'}
-                </button>
-              </>
-            ) : (
-              <button type="button" onClick={onOpenAuth} className="min-h-[42px] rounded-xl bg-[#D4AF37] px-5 text-xs font-semibold text-[#060913] cursor-pointer">
-                {isVi ? 'Đăng nhập để quản lý dữ liệu máy chủ' : 'Sign in to manage server data'}
-              </button>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-4 border-t border-[#F5F2EA]/10 pt-3 text-xs text-slate-400">
-            <button
-              type="button"
-              onClick={() => onOpenLegal('terms')}
-              className="inline-flex items-center gap-1.5 text-[#E5C76B] hover:underline cursor-pointer"
-            >
-              <Scale className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isVi ? 'Điều khoản & NĐ 147/2024' : 'Terms & Disclaimer'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenLegal('privacy')}
-              className="text-[#E5C76B] hover:underline cursor-pointer"
-            >
-              {isVi ? 'Chính sách dữ liệu (Luật 91/2025 & NĐ 13)' : 'Privacy Policy'}
-            </button>
-          </div>
-        </Panel>
-      </div>
-
-      <SocialChannels lang={lang} variant="settings" />
-
-      {/* Voluntary Support / Donate Section */}
-      <Panel id="support-donate" className="border-[#D4AF37]/25">
-        <div className="mb-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-[#E5C76B]">
-          <Heart className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Vietcombank · ZaloPay</span>
+              </div>
+            </Panel>
+          )}
         </div>
-        <SupportPanel lang={lang} onOpenLegal={onOpenLegal} />
-      </Panel>
+      )}
+
+      {showSupport && (
+        <>
+          <SocialChannels lang={lang} variant="settings" />
+          {/* Voluntary Support / Donate Section */}
+          <Panel id="support-donate" className="border-[#D4AF37]/25">
+            <div className="mb-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-[#E5C76B]">
+              <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Vietcombank · ZaloPay</span>
+            </div>
+            <SupportPanel lang={lang} onOpenLegal={onOpenLegal} />
+          </Panel>
+        </>
+      )}
     </div>
   );
 }

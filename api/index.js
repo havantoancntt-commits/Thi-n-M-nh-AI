@@ -3535,7 +3535,7 @@ function loginOrCreateGoogleUser(params) {
         storeAssessmentData: false,
         personalIntelligenceMemory: false,
         aiCouncilProcessing: false,
-        updatedAt: now
+        updatedAt: "1970-01-01T00:00:00.000Z"
       }
     };
     state.users.push(storedUser);
@@ -3627,7 +3627,7 @@ function getOrCreateVerifiedGoogleUser(params) {
         storeAssessmentData: false,
         personalIntelligenceMemory: false,
         aiCouncilProcessing: false,
-        updatedAt: now
+        updatedAt: "1970-01-01T00:00:00.000Z"
       }
     };
     state.users.push(found);
@@ -3705,7 +3705,7 @@ function getUserByToken(rawToken) {
         storeAssessmentData: false,
         personalIntelligenceMemory: false,
         aiCouncilProcessing: false,
-        updatedAt: nowIso
+        updatedAt: "1970-01-01T00:00:00.000Z"
       }
     };
     state.users.push(rehydrated);
@@ -4056,8 +4056,7 @@ function getPublicLiveStats() {
 function getUserNotificationPrefs(userId) {
   const state = loadState();
   return state.notificationPrefs[userId] ?? {
-    ...DEFAULT_NOTIFICATION_PREFERENCES,
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    ...DEFAULT_NOTIFICATION_PREFERENCES
   };
 }
 function saveUserNotificationPrefs(userId, prefs) {

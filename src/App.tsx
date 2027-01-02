@@ -20,6 +20,7 @@ import {
   SETTINGS_VAULT_RESTORED_EVENT,
   clearConsentDraftForScope,
   clearNotifPrefsForScope,
+  hydrateMissingPrefsFromVault,
   idbMirrorSet,
   loadAppPrefs,
   loadLastScreenLocal,
@@ -295,7 +296,31 @@ export default function App() {
 
         const data = await verify.json();
         if (data?.user && data?.token) {
-          const restoreTarget = preferredScreen ?? readSavedScreen() ?? 'dashboard';
+          await hydrateMissingPrefsFromVault().catch(() => {});
+          const queryParamScreen = (() => {
+            try {
+              const raw = new URLSearchParams(window.location.search).get('screen') as ScreenId | null;
+              return raw && WORKSPACE_SCREENS.has(raw) ? raw : null;
+            } catch {
+              return null;
+            }
+          })();
+          const isStandalone =
+            typeof window !== 'undefined' &&
+            (window.matchMedia?.('(display-mode: standalone)').matches ||
+              window.matchMedia?.('(display-mode: window-controls-overlay)').matches ||
+              (window.navigator as unknown as { standalone?: boolean }).standalone === true);
+          const resolved = resolveInitialPWAScreen({
+            queryScreen: queryParamScreen,
+            isStandalone,
+            isPwaSourceParam:
+              typeof window !== 'undefined' &&
+              new URLSearchParams(window.location.search).get('source') === 'pwa',
+            lastSavedScreen: readSavedScreen(),
+            appPrefs: loadAppPrefs(),
+            hasGoogleHint: true,
+          });
+          const restoreTarget = resolved ?? preferredScreen ?? readSavedScreen() ?? 'dashboard';
           await handleAuthenticated(data.user, data.token, restoreTarget);
         }
       } catch (err) {

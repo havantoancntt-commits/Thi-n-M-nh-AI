@@ -20,7 +20,7 @@
         "updatedAt": "2026-12-25T03:37:41.053Z"
       },
       "status": "active",
-      "lastActiveAt": "2027-01-01T11:30:02.822Z"
+      "lastActiveAt": "2027-01-02T08:03:40.507Z"
     }
   ],
   "sessions": [
@@ -681,6 +681,26 @@
     }
   ],
   "visitEvents": [
+    {
+      "id": "4bf44b07-56b9-473f-9b99-91d9c032b12d",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "council",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:03:46.898Z"
+    },
+    {
+      "id": "e75989b8-b9c7-4cea-aa94-2b79b685d806",
+      "sessionHash": "69b1aa2eb7495f4c",
+      "userId": "d2e96c72-9890-4a1f-8117-ecd5beb2801c",
+      "screen": "synthesis",
+      "device": "mobile",
+      "lang": "vi",
+      "referrerHost": "aistudio.google.com",
+      "timestamp": "2027-01-02T08:03:40.507Z"
+    },
     {
       "id": "fb78d469-b30c-4a47-84bf-4a82c22eb4db",
       "sessionHash": "69b1aa2eb7495f4c",
@@ -9558,7 +9578,7 @@
   ],
   "notificationPrefs": {},
   "pushSubscriptions": [],
-  "totalVisitsLifetime": 146,
+  "totalVisitsLifetime": 147,
   "dailyVisitCounts": {
     "2026-12-27": 8,
     "2026-12-26": 16,
@@ -9566,7 +9586,8 @@
     "2026-12-29": 44,
     "2026-12-30": 31,
     "2026-12-31": 16,
-    "2027-01-01": 4
+    "2027-01-01": 4,
+    "2027-01-02": 1
   },
   "peakOnlineByDate": {
     "2026-12-27": 3,
@@ -9574,22 +9595,14 @@
     "2026-12-29": 7,
     "2026-12-30": 5,
     "2026-12-31": 4,
-    "2027-01-01": 1
+    "2027-01-01": 1,
+    "2027-01-02": 1
   },
-  "activePresence": [
-    {
-      "sessionHash": "69b1aa2eb7495f4c",
-      "screen": "council",
-      "device": "mobile",
-      "lang": "vi",
-      "authenticated": true,
-      "lastSeenMs": 1798803319866
-    }
-  ],
+  "activePresence": [],
   "archivedVisitsBeforeWindow": 0,
-  "totalScreenViewsLifetime": 873,
+  "totalScreenViewsLifetime": 875,
   "lastVisitCountedBySession": {
-    "69b1aa2eb7495f4c": 1798802998756
+    "69b1aa2eb7495f4c": 1798877020507
   },
   "visitMetricsVersion": 2
 }

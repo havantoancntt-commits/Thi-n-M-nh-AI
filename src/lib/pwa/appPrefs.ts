@@ -24,6 +24,8 @@ export const APP_PREFS_STORAGE_KEY = 'tm_pwa_app_prefs_v1';
 export const APP_PREFS_EVENT = 'tm:app-prefs-changed';
 export const GUEST_CONSENT_STORAGE_KEY = 'tm_guest_consent_v1';
 export const NOTIFICATION_PREFS_STORAGE_KEY = 'tm_notif_prefs_v1';
+export const SETTINGS_UI_STORAGE_KEY = 'tm_settings_ui_v1';
+export const SUPPORT_PREFS_STORAGE_KEY = 'tm_support_prefs_v1';
 export const NOTIF_PREFS_EVENT = 'tm:notif-prefs-changed';
 export const SETTINGS_VAULT_RESTORED_EVENT = 'tm:settings-vault-restored';
 export const LAST_SCREEN_LOCAL_KEY = 'tm_last_screen_v1';
@@ -385,6 +387,90 @@ export function reconcileNotifPrefsState(params: {
     effective: { ...DEFAULT_NOTIFICATION_PREFERENCES },
     source: 'default',
     shouldSyncToServer: false,
+  };
+}
+
+export type SettingsSectionId = 'all' | 'display' | 'app' | 'privacy' | 'support';
+
+export interface SettingsUiPrefs {
+  activeSection: SettingsSectionId;
+  scrollY: number;
+  updatedAt: string;
+}
+
+export const DEFAULT_SETTINGS_UI_PREFS: SettingsUiPrefs = {
+  activeSection: 'all',
+  scrollY: 0,
+  updatedAt: '1970-01-01T00:00:00.000Z',
+};
+
+const ALLOWED_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
+  'all',
+  'display',
+  'app',
+  'privacy',
+  'support',
+]);
+
+export function sanitizeSettingsUiPrefs(raw: unknown): SettingsUiPrefs {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_SETTINGS_UI_PREFS };
+  }
+  const obj = raw as Record<string, unknown>;
+  const sec = obj.activeSection;
+  const activeSection: SettingsSectionId =
+    typeof sec === 'string' && ALLOWED_SETTINGS_SECTIONS.has(sec as SettingsSectionId)
+      ? (sec as SettingsSectionId)
+      : 'all';
+  const scrollRaw = typeof obj.scrollY === 'number' ? obj.scrollY : Number(obj.scrollY);
+  const scrollY = Number.isFinite(scrollRaw) && scrollRaw >= 0 ? Math.min(20000, Math.round(scrollRaw)) : 0;
+  const updatedMs = parseValidTimestampMs(obj.updatedAt);
+  return {
+    activeSection,
+    scrollY,
+    updatedAt: updatedMs > 0 ? new Date(updatedMs).toISOString() : DEFAULT_SETTINGS_UI_PREFS.updatedAt,
+  };
+}
+
+export interface SupportDraftPrefs {
+  channel: 'vcb' | 'zalopay';
+  selectedPreset: number;
+  customAmount: string;
+  senderNote: string;
+  updatedAt: string;
+}
+
+export const DEFAULT_SUPPORT_PREFS: SupportDraftPrefs = {
+  channel: 'vcb',
+  selectedPreset: 50000,
+  customAmount: '',
+  senderNote: '',
+  updatedAt: '1970-01-01T00:00:00.000Z',
+};
+
+const ALLOWED_DONATE_PRESETS = new Set([0, 20000, 50000, 100000, 200000, 500000]);
+
+export function sanitizeSupportPrefs(raw: unknown): SupportDraftPrefs {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_SUPPORT_PREFS };
+  }
+  const obj = raw as Record<string, unknown>;
+  const channel: 'vcb' | 'zalopay' = obj.channel === 'zalopay' ? 'zalopay' : 'vcb';
+  const presetRaw = typeof obj.selectedPreset === 'number' ? obj.selectedPreset : Number(obj.selectedPreset);
+  const selectedPreset = ALLOWED_DONATE_PRESETS.has(presetRaw) ? presetRaw : 50000;
+  const customAmount =
+    typeof obj.customAmount === 'string'
+      ? obj.customAmount.replace(/[^\d]/g, '').slice(0, 9)
+      : '';
+  const senderNote =
+    typeof obj.senderNote === 'string' ? obj.senderNote.slice(0, 24) : '';
+  const updatedMs = parseValidTimestampMs(obj.updatedAt);
+  return {
+    channel,
+    selectedPreset,
+    customAmount,
+    senderNote,
+    updatedAt: updatedMs > 0 ? new Date(updatedMs).toISOString() : DEFAULT_SUPPORT_PREFS.updatedAt,
   };
 }
 
@@ -763,6 +849,70 @@ export function clearNotifPrefsForScope(scope: string): void {
   }
 }
 
+export function loadSettingsUiPrefs(): SettingsUiPrefs {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return { ...DEFAULT_SETTINGS_UI_PREFS };
+  }
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_UI_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS_UI_PREFS };
+    return sanitizeSettingsUiPrefs(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_SETTINGS_UI_PREFS };
+  }
+}
+
+export function saveSettingsUiPrefs(patch: Partial<SettingsUiPrefs>): SettingsUiPrefs {
+  const current = loadSettingsUiPrefs();
+  const next = sanitizeSettingsUiPrefs({
+    ...current,
+    ...patch,
+    updatedAt: new Date().toISOString(),
+  });
+  if (typeof window !== 'undefined') {
+    const serialized = JSON.stringify(next);
+    try {
+      window.localStorage.setItem(SETTINGS_UI_STORAGE_KEY, serialized);
+    } catch {
+      // ignore quota errors
+    }
+    void idbMirrorSet(SETTINGS_UI_STORAGE_KEY, serialized);
+  }
+  return next;
+}
+
+export function loadSupportPrefs(): SupportDraftPrefs {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return { ...DEFAULT_SUPPORT_PREFS };
+  }
+  try {
+    const raw = window.localStorage.getItem(SUPPORT_PREFS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_SUPPORT_PREFS };
+    return sanitizeSupportPrefs(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_SUPPORT_PREFS };
+  }
+}
+
+export function saveSupportPrefs(patch: Partial<SupportDraftPrefs>): SupportDraftPrefs {
+  const current = loadSupportPrefs();
+  const next = sanitizeSupportPrefs({
+    ...current,
+    ...patch,
+    updatedAt: new Date().toISOString(),
+  });
+  if (typeof window !== 'undefined') {
+    const serialized = JSON.stringify(next);
+    try {
+      window.localStorage.setItem(SUPPORT_PREFS_STORAGE_KEY, serialized);
+    } catch {
+      // ignore quota errors
+    }
+    void idbMirrorSet(SUPPORT_PREFS_STORAGE_KEY, serialized);
+  }
+  return next;
+}
+
 export interface StoragePersistenceInfo {
   supported: boolean;
   persisted: boolean;
@@ -848,6 +998,8 @@ export async function hydrateMissingPrefsFromVault(): Promise<{
     APP_PREFS_STORAGE_KEY,
     GUEST_CONSENT_STORAGE_KEY,
     NOTIFICATION_PREFS_STORAGE_KEY,
+    SETTINGS_UI_STORAGE_KEY,
+    SUPPORT_PREFS_STORAGE_KEY,
     LAST_SCREEN_LOCAL_KEY,
   ];
 

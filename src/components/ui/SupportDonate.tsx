@@ -27,6 +27,11 @@ import {
   saveSupportSnoozeDays,
   type DonateChannel,
 } from '../../lib/support/donateConfig';
+import {
+  SETTINGS_VAULT_RESTORED_EVENT,
+  loadSupportPrefs,
+  saveSupportPrefs,
+} from '../../lib/pwa/appPrefs';
 import type { LegalTab } from './LegalModal';
 
 export { DONATE_INFO };
@@ -106,14 +111,26 @@ export function SupportPanel({
   onOpenLegal?: (tab: LegalTab) => void;
 }) {
   const isVi = lang === 'vi';
-  const [channel, setChannel] = useState<DonateChannel>('vcb');
-  const [selectedPreset, setSelectedPreset] = useState<number>(50000);
-  const [customAmount, setCustomAmount] = useState<string>('');
-  const [senderNote, setSenderNote] = useState<string>('');
+  const [channel, setChannel] = useState<DonateChannel>(() => loadSupportPrefs().channel);
+  const [selectedPreset, setSelectedPreset] = useState<number>(() => loadSupportPrefs().selectedPreset);
+  const [customAmount, setCustomAmount] = useState<string>(() => loadSupportPrefs().customAmount);
+  const [senderNote, setSenderNote] = useState<string>(() => loadSupportPrefs().senderNote);
   const [qrFailed, setQrFailed] = useState(false);
   const [savingQr, setSavingQr] = useState(false);
   const [downloadNote, setDownloadNote] = useState<string>('');
   const [thanked, setThanked] = useState(false);
+
+  useEffect(() => {
+    const onVaultRestored = () => {
+      const saved = loadSupportPrefs();
+      setChannel(saved.channel);
+      setSelectedPreset(saved.selectedPreset);
+      setCustomAmount(saved.customAmount);
+      setSenderNote(saved.senderNote);
+    };
+    window.addEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
+    return () => window.removeEventListener(SETTINGS_VAULT_RESTORED_EVENT, onVaultRestored);
+  }, []);
 
   const numericCustom = sanitizeAmountVnd(customAmount);
   const effectiveAmount = customAmount.trim() !== '' ? numericCustom : selectedPreset;
@@ -249,7 +266,10 @@ export function SupportPanel({
           type="button"
           role="tab"
           aria-selected={channel === 'vcb'}
-          onClick={() => setChannel('vcb')}
+          onClick={() => {
+            setChannel('vcb');
+            saveSupportPrefs({ channel: 'vcb' });
+          }}
           className={`seg-tab flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-3 cursor-pointer ${
             channel === 'vcb'
               ? 'seg-tab-active'
@@ -263,7 +283,10 @@ export function SupportPanel({
           type="button"
           role="tab"
           aria-selected={channel === 'zalopay'}
-          onClick={() => setChannel('zalopay')}
+          onClick={() => {
+            setChannel('zalopay');
+            saveSupportPrefs({ channel: 'zalopay' });
+          }}
           className={`seg-tab flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-3 cursor-pointer ${
             channel === 'zalopay'
               ? 'seg-tab-active'
@@ -297,6 +320,7 @@ export function SupportPanel({
                 onClick={() => {
                   setSelectedPreset(p.value);
                   setCustomAmount('');
+                  saveSupportPrefs({ selectedPreset: p.value, customAmount: '' });
                 }}
                 className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 font-mono text-[11.5px] tabular-nums tracking-tight transition cursor-pointer ${
                   isActive
@@ -321,7 +345,11 @@ export function SupportPanel({
             type="text"
             inputMode="numeric"
             value={customAmount}
-            onChange={(e) => setCustomAmount(e.target.value.replace(/[^\d]/g, '').slice(0, 9))}
+            onChange={(e) => {
+              const next = e.target.value.replace(/[^\d]/g, '').slice(0, 9);
+              setCustomAmount(next);
+              saveSupportPrefs({ customAmount: next });
+            }}
             placeholder={isVi ? 'Hoặc nhập số tiền VND khác (vd: 150000)' : 'Or enter custom VND amount'}
             aria-label={isVi ? 'Số tiền ủng hộ tùy chọn (VND)' : 'Custom amount (VND)'}
             className="min-h-[40px] rounded-xl border border-[#F5F2EA]/12 bg-[#060913] px-3.5 font-mono text-xs text-[#F5F2EA] focus:border-[#D4AF37] focus:outline-none"
@@ -330,7 +358,11 @@ export function SupportPanel({
             type="text"
             value={senderNote}
             maxLength={24}
-            onChange={(e) => setSenderNote(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setSenderNote(next);
+              saveSupportPrefs({ senderNote: next });
+            }}
             placeholder={isVi ? 'Tên / lời nhắn ngắn (không bắt buộc)' : 'Optional name or short note'}
             aria-label={isVi ? 'Lời nhắn chuyển khoản tùy chọn' : 'Optional transfer note'}
             className="min-h-[40px] rounded-xl border border-[#F5F2EA]/12 bg-[#060913] px-3.5 text-xs text-[#F5F2EA] focus:border-[#D4AF37] focus:outline-none"

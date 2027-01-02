@@ -606,14 +606,21 @@ export function PWASettingsCard({
             onChange={(e) =>
               updateAppPrefs({ startupScreen: e.target.value as PWAStartupScreenMode })
             }
-            className="min-h-[42px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3 text-xs font-medium text-[#F5F2EA] focus:border-[#D4AF37]/60 focus:outline-none cursor-pointer"
+            className="min-h-[44px] w-full rounded-xl border border-[#F5F2EA]/15 bg-[#060913] px-3.5 text-xs font-medium text-[#F5F2EA] focus:border-[#D4AF37]/60 focus:outline-none cursor-pointer"
           >
             {STARTUP_SCREEN_OPTIONS.map((opt) => (
               <option key={opt.id} value={opt.id}>
-                {isVi ? `${opt.labelVi} — ${opt.descVi}` : `${opt.labelEn} — ${opt.descEn}`}
+                {isVi ? opt.labelVi : opt.labelEn}
               </option>
             ))}
           </select>
+          <span className="block text-[11px] leading-relaxed text-slate-400">
+            {(() => {
+              const activeOpt = STARTUP_SCREEN_OPTIONS.find((o) => o.id === appPrefs.startupScreen);
+              if (!activeOpt) return '';
+              return isVi ? activeOpt.descVi : activeOpt.descEn;
+            })()}
+          </span>
         </label>
 
         <div className="grid gap-2">

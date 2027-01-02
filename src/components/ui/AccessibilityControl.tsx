@@ -131,10 +131,17 @@ export function DisplayPreferencesPanel({ lang }: { lang: Language }) {
       </div>
 
       {/* Live Preview Sentence */}
-      <div className="rounded-xl border border-[#D4AF37]/20 bg-[#060913]/80 px-4 py-3 text-sm leading-relaxed text-[#F5F2EA]">
-        {isVi
-          ? 'Xem trước: Chúc bạn một ngày bình an, sáng suốt và nhiều năng lượng tốt lành.'
-          : 'Preview: Wishing you a calm, clear, and energized day ahead.'}
+      <div className="space-y-1.5 rounded-xl border border-[#D4AF37]/20 bg-[#060913]/80 px-4 py-3">
+        <p className="text-sm leading-relaxed text-[#F5F2EA]">
+          {isVi
+            ? 'Xem trước: Chúc bạn một ngày bình an, sáng suốt và nhiều năng lượng tốt lành.'
+            : 'Preview: Wishing you a calm, clear, and energized day ahead.'}
+        </p>
+        <p className="text-[11px] text-emerald-300/90">
+          {isVi
+            ? 'Đã tự động khóa lưu kép (localStorage + IndexedDB) — đóng ứng dụng không bị reset.'
+            : 'Auto-saved in dual-layer vault (localStorage + IndexedDB) — persists after closing.'}
+        </p>
       </div>
     </div>
   );

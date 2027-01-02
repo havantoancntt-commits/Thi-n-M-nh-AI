@@ -14,6 +14,8 @@ import {
   sanitizeNotifPrefsRecord,
   sanitizeNotificationPrefs,
   sanitizeRestorableScreen,
+  sanitizeSettingsUiPrefs,
+  sanitizeSupportPrefs,
 } from './appPrefs';
 
 test('sanitizeAppPrefs guards invalid values and preserves valid choices', () => {
@@ -284,4 +286,59 @@ test('notification prefs sanitize bounds, reconcile timestamps, and round-trip i
   assert.ok(parsed?.notifPrefs);
   assert.equal(parsed.notifPrefs.dailyBriefing, false);
   assert.equal(parsed.notifPrefs.maxDailyAlerts, 8);
+});
+
+test('settings UI and support/donate prefs sanitize cleanly and protect against cold-start resets', () => {
+  const ui = sanitizeSettingsUiPrefs({
+    activeSection: 'privacy',
+    scrollY: 642.8,
+    updatedAt: '2027-01-02T00:00:00.000Z',
+  });
+  assert.equal(ui.activeSection, 'privacy');
+  assert.equal(ui.scrollY, 643);
+
+  const badUi = sanitizeSettingsUiPrefs({ activeSection: 'evil', scrollY: -20 });
+  assert.equal(badUi.activeSection, 'all');
+  assert.equal(badUi.scrollY, 0);
+
+  const sup = sanitizeSupportPrefs({
+    channel: 'zalopay',
+    selectedPreset: 200000,
+    customAmount: '150,000abc',
+    senderNote: 'Cam on Thien Menh AI rat nhieu 12345',
+    updatedAt: '2027-01-02T00:00:00.000Z',
+  });
+  assert.equal(sup.channel, 'zalopay');
+  assert.equal(sup.selectedPreset, 200000);
+  assert.equal(sup.customAmount, '150000');
+  assert.equal(sup.senderNote.length, 24);
+
+  const badSup = sanitizeSupportPrefs({ channel: 'crypto', selectedPreset: 9999 });
+  assert.equal(badSup.channel, 'vcb');
+  assert.equal(badSup.selectedPreset, 50000);
+
+  // Cold-start serverless /tmp user rehydration emits epoch timestamp; saved client consent MUST win
+  const afterColdStart = reconcileConsentState({
+    local: {
+      storeBirthData: true,
+      storeAssessmentData: true,
+      personalIntelligenceMemory: false,
+      aiCouncilProcessing: true,
+      scope: 'admin-1',
+      updatedAt: '2027-01-02T14:50:00.000Z',
+      dirty: false,
+    },
+    server: {
+      storeBirthData: false,
+      storeAssessmentData: false,
+      personalIntelligenceMemory: false,
+      aiCouncilProcessing: false,
+      updatedAt: '1970-01-01T00:00:00.000Z',
+    },
+    userId: 'admin-1',
+  });
+  assert.equal(afterColdStart.source, 'local');
+  assert.equal(afterColdStart.shouldSyncToServer, true);
+  assert.equal(afterColdStart.effective.storeBirthData, true);
+  assert.equal(afterColdStart.effective.aiCouncilProcessing, true);
 });
